@@ -24,6 +24,7 @@ import {
   candidateFeature,
   editTarget,
   newTarget,
+  sameReference,
   ValueSlots,
   writeFeature,
   type Built,
@@ -543,6 +544,48 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
     display = await settled(s);
     expect(display.pauses).toEqual([]);
     expect(volume(display, part)).toBeCloseTo(PLATE - (4 - Math.PI) * 10 - 0.5 * 40 - 0.5 * 30, 1);
+    s.dispose();
+  });
+
+  it('picks an edge that fillets on the preview trimmed as the edge it was, so every top edge can be filleted', async () => {
+    const { s, part } = await boot();
+    let display = await settled(s);
+    const fillet = newTarget(s.editor, part, 'Fillet');
+    const values = new ValueSlots(() => s.editor.newId('val'));
+    const top: PickedRef[] = [];
+    for (const near of [
+      [20, 0, 10],
+      [40, 15, 10],
+      [20, 30, 10],
+      [0, 15, 10],
+    ])
+      top.push(await picked(s, fillet, edgeNear(display, part, near)));
+    const form = { ...newFilletForm(), targets: top.slice(0, 3), radius: '1' };
+    const candidate = candidateFeature(
+      s.editor.document,
+      fillet,
+      'core.fillet',
+      buildFillet(s.editor.document, fillet, form, values) as Extract<Built, { ok: true }>,
+      (kind) => s.editor.newId(kind),
+    );
+    if (!candidate.ok) throw new Error(candidate.message);
+    s.scheduler.setPreview(candidate.doc);
+    display = await settled(s);
+    // The fillets on both its neighbours trimmed the last top edge, so the preview shows an edge the fillet made.
+    const trimmed = edgeNear(display, part, [0, 15, 10]);
+    const onPreview = await pickFor(s, fillet, { key: trimmed });
+    expect(onPreview && sameReference(onPreview.reference, (top[3] as PickedRef).reference)).toBe(true);
+    s.scheduler.setPreview(null);
+    await settled(s);
+    commit(
+      s,
+      fillet,
+      'core.fillet',
+      buildFillet(s.editor.document, fillet, { ...form, targets: [...form.targets, onPreview as PickedRef] }, values),
+    );
+    display = await settled(s);
+    expect(display.pauses).toEqual([]);
+    expect(() => edgeNear(display, part, [0, 15, 10])).toThrow();
     s.dispose();
   });
 

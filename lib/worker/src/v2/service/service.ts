@@ -1630,7 +1630,12 @@ export class EvaluationService {
         if (only) return done(writeRecord(only, state, ev.adapter));
         // One the edited feature made from a single entity of the state before (a shell's wall offset from a
         // face, its rim from the face it opened): that entity, as a click on the face before the feature would pick it.
-        const source = shownEntity.createdBy === options.before ? this.madeFrom(shownEntity, state) : undefined;
+        // An edge it made between two faces it changed (an edge a neighbouring blend trimmed): the edge between
+        // those faces before it.
+        const source =
+          shownEntity.createdBy === options.before
+            ? (this.madeFrom(shownEntity, state) ?? this.edgeBetween(shownEntity, def.shown.state, state))
+            : undefined;
         return source ? done(writeRecord(source, state, ev.adapter)) : null;
       }
     }
@@ -1666,6 +1671,40 @@ export class EvaluationService {
       case 'construction':
         return done(this.plainRecord(entry.output.ladder));
     }
+  }
+
+  /**
+   * The one edge of `state` between the two faces that `edge`'s faces in
+   * `shown` were in `state`, each found as the same face or the one face it
+   * was made from; undefined for none or several.
+   */
+  private edgeBetween(edge: NamedEntity, shown: NamedState, state: NamedState): NamedEntity | undefined {
+    if (edge.kind !== 'edge') return undefined;
+    const adapter = this.ev.adapter;
+    const around = adapter.topology(edge.body).edges.find((e) => e.edge === edge.key);
+    if (!around || around.form !== 'normal' || around.faces.length !== 2) return undefined;
+    const faces: NamedEntity[] = [];
+    for (const { face } of around.faces) {
+      const shownFace = shown.get(face);
+      if (!shownFace) return undefined;
+      const found = resolve(writeRecord(shownFace, shown, adapter), state, adapter);
+      const same = found.outcome === 'same' && found.entities.length === 1 ? found.entities[0] : undefined;
+      const held = same ?? this.madeFrom(shownFace, state);
+      if (held?.kind !== 'face') return undefined;
+      faces.push(held);
+    }
+    const [a, b] = faces as [NamedEntity, NamedEntity];
+    if (a.key === b.key || a.body !== b.body) return undefined;
+    const between = adapter
+      .topology(a.body)
+      .edges.filter(
+        (e) =>
+          e.form === 'normal' &&
+          e.faces.length === 2 &&
+          e.faces.some((f) => f.face === a.key) &&
+          e.faces.some((f) => f.face === b.key),
+      );
+    return between.length === 1 ? state.get((between[0] as (typeof between)[number]).edge) : undefined;
   }
 
   /** The one entity of `state`, of the same kind, that `entity`'s name says it was made from; undefined for none or several. */
