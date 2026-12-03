@@ -50,12 +50,23 @@ function resolvedSet(ctx: BuildContext, set: Json, what: string): NamedEntity[] 
   });
 }
 
+/**
+ * The kernel's reasons for refusing a shell or offset that came back empty, unhollowed or not
+ * valid: the walls do not fit the body. The checks below catch the same results from a kernel
+ * that returns them.
+ */
+const TOO_THICK =
+  /with no result|nothing is left of the solid|the solid is too thin for this depth|the result is not a valid solid/;
+
 /** A kernel call; a kernel failure pauses the feature. */
 function kernel(call: () => EvolutionData): EvolutionData {
   try {
     return call();
   } catch (e) {
-    if (e instanceof OcctError) throw new FeaturePause('the kernel cannot shell this body at this thickness');
+    if (e instanceof OcctError) {
+      if (TOO_THICK.test(e.message)) throw new FeaturePause('the shell is too thick for this body');
+      throw new FeaturePause('the kernel cannot shell this body at this thickness');
+    }
     throw e;
   }
 }
