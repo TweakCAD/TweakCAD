@@ -613,6 +613,25 @@ describe('attributes, sets and names', () => {
     expect(codes(result, 'refuse')).toEqual(['bad-value /parts/0/attributes/1/properties/color']);
   });
 
+  it("reads an origin item's attribute in its part: each part's own may set the same property", () => {
+    const origin = (n: number) => ({
+      id: id('attr', n),
+      target: { standard: { name: 'x' } },
+      properties: { visible: val('true') },
+    });
+    const other = id('part', 2);
+    const two = doc({
+      parts: [part({ attributes: [origin(1)] }), part({ id: other, name: 'Other', attributes: [origin(2)] })],
+    });
+    expect(codes(read(two), 'refuse')).toEqual([]);
+    // Twice in one part is still refused, naming what it is set on.
+    const result = read(doc({}, { attributes: [origin(3), origin(4)] }));
+    expect(codes(result, 'refuse')).toEqual(['bad-value /parts/0/attributes/1/properties/visible']);
+    expect(result.diagnostics.find((d) => d.severity === 'refuse')?.message).toBe(
+      `"visible" is set twice on the origin's x of ${PART}: also by the attribute at /parts/0/attributes/0`,
+    );
+  });
+
   it("reads a part's bill-of-materials kind as an attribute property", () => {
     const result = read(doc({}, { attributes: [attr(1, { bom: val('"purchased"') })] }));
     expect(result.refused).toBe(false);
