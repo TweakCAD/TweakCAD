@@ -33,7 +33,8 @@ export function colorAt(stops: readonly BackdropStop[], t: number): [number, num
     }
   const span = hi.at - lo.at;
   const f = span > 0 ? (t - lo.at) / span : 0;
-  const mix = (shift: number) => Math.round(channel(lo.color, shift) + (channel(hi.color, shift) - channel(lo.color, shift)) * f);
+  const mix = (shift: number) =>
+    Math.round(channel(lo.color, shift) + (channel(hi.color, shift) - channel(lo.color, shift)) * f);
   return [mix(16), mix(8), mix(0)];
 }
 

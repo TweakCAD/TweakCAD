@@ -385,10 +385,7 @@ export class ModelScene {
         made.setAttribute('position', new THREE.BufferAttribute(data.segments, 3));
         return made;
       });
-      edges = new THREE.LineSegments(
-        edgeGeom,
-        this.spareEdges.pop() ?? new THREE.LineBasicMaterial(),
-      );
+      edges = new THREE.LineSegments(edgeGeom, this.spareEdges.pop() ?? new THREE.LineBasicMaterial());
       edges.userData.pick = withInstance({ kind: 'edge', mesh: data }, instance) satisfies PickTag;
       parent.add(edges);
       this.pickables.push(edges);

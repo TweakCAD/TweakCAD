@@ -172,7 +172,6 @@ export function pictureFov(fov: number, sourceAspect: number, targetAspect: numb
 
 type Navigation = AppSettings['navigation'];
 
-
 export class Viewport {
   readonly model = new ModelScene();
   private readonly renderer: THREE.WebGLRenderer;
@@ -792,9 +791,15 @@ export class Viewport {
         this.pointerTaken = true;
         return;
       }
-      this.drag = dragAction(this.navigation.mouse, { button: e.button, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey });
+      this.drag = dragAction(this.navigation.mouse, {
+        button: e.button,
+        shift: e.shiftKey,
+        ctrl: e.ctrlKey || e.metaKey,
+      });
       this.orbitPivot =
-        this.drag === 'orbit' && this.navigation.orbitAround === 'pointer' ? this.pointOnBodies(e.clientX, e.clientY) : null;
+        this.drag === 'orbit' && this.navigation.orbitAround === 'pointer'
+          ? this.pointOnBodies(e.clientX, e.clientY)
+          : null;
       this.lastMouse = { x: e.clientX, y: e.clientY };
       this.downAt = e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
       e.preventDefault();

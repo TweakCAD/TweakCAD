@@ -236,8 +236,11 @@ describe('ModelScene', { timeout: 60_000 }, () => {
     const body = scene.root.getObjectByName(display.definitions[0]!.bodies[0]!.name) as THREE.Mesh;
     const materials = () => body.material as BodyMaterial[];
     const edges = () =>
-      (body.parent!.children.find((c) => c instanceof THREE.LineSegments && c.userData.pick?.kind === 'edge') as
-        THREE.LineSegments).material as THREE.LineBasicMaterial;
+      (
+        body.parent!.children.find(
+          (c) => c instanceof THREE.LineSegments && c.userData.pick?.kind === 'edge',
+        ) as THREE.LineSegments
+      ).material as THREE.LineBasicMaterial;
     // The house look: metal, steel.
     expect(materials().every(isMetal)).toBe(true);
     expect(display.definitions[0]!.bodies[0]!.color).toBeUndefined();

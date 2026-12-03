@@ -5,12 +5,7 @@
  * `HOUSE_LOOK` whatever the user chose, so shared pictures look alike.
  */
 import * as THREE from 'three';
-import {
-  defaultAppSettings,
-  type AppSettings,
-  type EdgeStyle,
-  type Shading,
-} from '../../storage/appSettings';
+import { defaultAppSettings, type AppSettings, type EdgeStyle, type Shading } from '../../storage/appSettings';
 import { SCENE_PALETTES, type ScenePalette } from '../theme/scene';
 import type { Theme } from '../theme/theme';
 import type { SketchScene } from '../../sketcher/host';

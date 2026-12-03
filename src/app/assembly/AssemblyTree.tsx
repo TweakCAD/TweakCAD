@@ -368,7 +368,11 @@ export function AssemblyTree({
           {row(
             `${a.id}/current`,
             3,
-            a.activePosition === null ? <CircleDot size={12} color={H.tealDeep} /> : <Circle size={12} color={H.tealDeep} />,
+            a.activePosition === null ? (
+              <CircleDot size={12} color={H.tealDeep} />
+            ) : (
+              <Circle size={12} color={H.tealDeep} />
+            ),
             'Current',
             {
               onClick: () => {

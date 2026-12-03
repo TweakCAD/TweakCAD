@@ -159,7 +159,12 @@ function open(s: AppServices, part: string, feature: string) {
     ?.frame as FrameDisplay;
   expect(frame).toBeDefined();
   const session = new SketchSession(
-    { editor: s.editor, part, feature, frame, group: new THREE.Group(),
+    {
+      editor: s.editor,
+      part,
+      feature,
+      frame,
+      group: new THREE.Group(),
       requestRender: () => undefined,
       scene: () => TEST_SCENE,
       onSceneChange: () => () => undefined,

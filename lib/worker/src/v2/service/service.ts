@@ -619,10 +619,7 @@ export class EvaluationService {
     // A document just opened shows each part as soon as it is built, while the rest build, even when
     // it resumes from the document open before it; a part taken over is reported as it is taken over.
     const opened =
-      progress !== undefined &&
-      options.preview !== true &&
-      options.meshes !== false &&
-      this.doc?.id !== doc.id;
+      progress !== undefined && options.preview !== true && options.meshes !== false && this.doc?.id !== doc.id;
     if (afresh) this.release();
     this.mark ??= k.checkpoint();
     this.reset();
