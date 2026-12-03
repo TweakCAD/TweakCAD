@@ -2530,7 +2530,8 @@ export class EvaluationService {
    * An assembly as a STEP assembly: one product per part definition, holding
    * its bodies with their colours, and one placed occurrence of it per
    * instance, named after the instance's part and number, as other CAD
-   * programs read and write assemblies.
+   * programs read and write assemblies. A part with several bodies is a
+   * sub-assembly with one named product per body.
    */
   private assemblyStep(assembly: string, options: ExportOptions): Uint8Array {
     const k = this.kernel;
@@ -2542,7 +2543,7 @@ export class EvaluationService {
     try {
       type Prototype = {
         handle: ShapeHandle;
-        bodies: { handle: ShapeHandle; props: Properties; faces: Map<ShapeKey, string> }[];
+        bodies: { handle: ShapeHandle; name: string; props: Properties; faces: Map<ShapeKey, string> }[];
       };
       const prototypes = new Map<Definition, Prototype>();
       const prototype = (def: Definition): Prototype => {
@@ -2550,7 +2551,9 @@ export class EvaluationService {
         if (known) return known;
         const bodies = shownBodies(ev, def.result.state, def.result.shapes, def.steps).flatMap((b) => {
           const e = this.exported(def, b, def.result.state);
-          return e.props.visible !== false ? [{ handle: b.handle, props: e.props, faces: e.faces }] : [];
+          // The body's solid, not a compound holding it: the document makes a compound a sub-assembly.
+          const handle = ev.adapter.handleOf(b.entity.key);
+          return e.props.visible !== false ? [{ handle, name: e.name, props: e.props, faces: e.faces }] : [];
         });
         let handle = bodies[0]?.handle;
         if (bodies.length !== 1) {
@@ -2585,18 +2588,20 @@ export class EvaluationService {
         named.add(proto);
         xcaf.setName(proto, part);
         const { bodies } = prototype(leaf.definition);
-        const single = bodies.length === 1;
-        for (const b of bodies) {
-          if (single) {
-            if (b.props.color) xcaf.setColor(proto, rgb(b.props.color));
-          } else
-            xcaf.addSubShape(proto, b.handle, {
-              ...(b.props.name ? { name: b.props.name } : {}),
-              ...(b.props.color ? { color: rgb(b.props.color) } : {}),
-            });
-          for (const [face, color] of b.faces)
-            xcaf.addSubShape(proto, ev.adapter.handleOf(face), { color: rgb(color) });
-        }
+        // A part of several bodies is a sub-assembly of one component per body, in order.
+        const components = bodies.length === 1 ? [] : xcaf.getChildren(proto);
+        if (bodies.length > 1 && components.length !== bodies.length)
+          throw new Error(`part ${part} was not written with one component per body`);
+        bodies.forEach((b, j) => {
+          const component = components[j];
+          const at = component === undefined ? proto : (xcaf.getReferredLabel(component) ?? component);
+          if (component !== undefined) {
+            xcaf.setName(component, b.name);
+            xcaf.setName(at, b.name);
+          }
+          if (b.props.color) xcaf.setColor(at, rgb(b.props.color));
+          for (const [face, color] of b.faces) xcaf.addSubShape(at, ev.adapter.handleOf(face), { color: rgb(color) });
+        });
       });
       return new TextEncoder().encode(xcaf.exportSTEP());
     } finally {

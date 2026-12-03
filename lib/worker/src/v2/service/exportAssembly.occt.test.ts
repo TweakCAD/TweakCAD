@@ -3,7 +3,8 @@
  * once per instance, so a part used twice is stored once.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { OcctKernel } from 'occt-wasm';
+import { OcctKernel, type LabelTag } from 'occt-wasm';
+import type { Json } from '../context';
 import { Docs } from '../assemblyDocs';
 import { EvaluationService } from './service';
 
@@ -53,6 +54,66 @@ describe('STEP export of an assembly', { timeout: 60_000 }, () => {
     expect(step.match(/MANIFOLD_SOLID_BREP/g)).toHaveLength(2);
     const whole = k.importStep(step);
     expect(k.getVolume(whole)).toBeCloseTo(40 * 40 * 10 + 2 * 4 * 4 * 20, 6);
+    k.release(whole);
+  });
+});
+
+describe('STEP export of an assembly with a part of several bodies', { timeout: 60_000 }, () => {
+  it('writes the part as a sub-assembly of its bodies, with their names and colours and a face colour', () => {
+    const d = new Docs();
+    const bracket = d.part('Bracket');
+    const left = bracket.box('10 mm', '10 mm', '10 mm');
+    const right = bracket.box('10 mm', '10 mm', '10 mm', [20, 0, 0]);
+    const style = (target: Json, properties: Record<string, string>) =>
+      (bracket.json.attributes as Json[]).push({
+        id: d.id('attr'),
+        target,
+        properties: Object.fromEntries(Object.entries(properties).map(([k, v]) => [k, d.val(JSON.stringify(v))])),
+      });
+    style({ object: { feature: { id: left } } }, { name: 'Left', color: '#ff0000' });
+    style({ object: { feature: { id: right } } }, { color: '#0000ff' });
+    style(d.ref('face', right, '+z'), { color: '#00ff00' });
+    const pin = d.part('Pin');
+    pin.box('4 mm', '4 mm', '20 mm');
+    const a = d.assembly('Fixture');
+    a.instance({ part: { id: bracket.id } }, { grounded: true });
+    a.instance({ part: { id: pin.id } }, { at: [10, 10, 10], grounded: true });
+    a.instance({ part: { id: bracket.id } }, { at: [0, 30, 0], turnZ: 90, grounded: true });
+    const display = service.evaluate(d.document({ assembly: { id: a.id } }));
+    expect(display.pauses).toEqual([]);
+
+    const step = new TextDecoder().decode(service.exportFile('step', { assembly: a.id }));
+    const xcaf = k.importXCAFFromSTEP(step);
+    const rgb = (label: number) => {
+      const info = xcaf.getLabelInfo(label as LabelTag);
+      return info.hasColor ? info.color.map((c) => Math.round(c * 255)) : null;
+    };
+    try {
+      const [root] = xcaf.getRoots();
+      const children = xcaf.getChildren(root as LabelTag);
+      expect(children.map((c) => xcaf.getLabelInfo(c).name)).toEqual(['Bracket (1)', 'Pin (2)', 'Bracket (3)']);
+      const prototypes = children.map((c) => xcaf.getReferredLabel(c) as LabelTag);
+      expect(prototypes[2]).toBe(prototypes[0]);
+      const part = prototypes[0] as LabelTag;
+      expect(xcaf.getLabelInfo(part).name).toBe('Bracket');
+      expect(xcaf.getLabelInfo(part).isAssembly).toBe(true);
+      const bodies = xcaf.getChildren(part).map((c) => xcaf.getReferredLabel(c) as LabelTag);
+      expect(bodies.map((b) => xcaf.getLabelInfo(b).name)).toEqual(['Left', 'Body 2']);
+      expect(bodies.map(rgb)).toEqual([
+        [255, 0, 0],
+        [0, 0, 255],
+      ]);
+      expect(xcaf.getSubShapes(bodies[0] as LabelTag)).toEqual([]);
+      expect(xcaf.getSubShapes(bodies[1] as LabelTag).map(rgb)).toEqual([[0, 255, 0]]);
+      expect(xcaf.getLabelInfo(prototypes[1] as LabelTag).name).toBe('Pin');
+      expect(xcaf.getLabelInfo(prototypes[1] as LabelTag).isAssembly).toBe(false);
+    } finally {
+      xcaf.close();
+    }
+    // Each body is written once, however often its part is placed.
+    expect(step.match(/MANIFOLD_SOLID_BREP/g)).toHaveLength(3);
+    const whole = k.importStep(step);
+    expect(k.getVolume(whole)).toBeCloseTo(2 * 2 * 10 * 10 * 10 + 4 * 4 * 20, 6);
     k.release(whole);
   });
 });
