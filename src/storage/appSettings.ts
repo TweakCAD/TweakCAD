@@ -84,7 +84,7 @@ const DEFAULTS: AppSettings = {
     systemDark: 'graphite',
     shading: 'metal',
     falloff: 10,
-    bodyColor: 'steel',
+    bodyColor: 'blue',
     edges: 'dark',
   },
   grid: {

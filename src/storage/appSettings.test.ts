@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { defaultAppSettings, mergeAppSettings } from './appSettings';
 
 describe('app settings', () => {
-  it('default to the system theme, metal shading at falloff 10, steel, dark edges and a 200 mm grid', () => {
+  it('default to the system theme, metal shading at falloff 10, blue, dark edges and a 200 mm grid', () => {
     const s = defaultAppSettings();
     expect(s.display).toEqual({
       theme: 'system',
       systemDark: 'graphite',
       shading: 'metal',
       falloff: 10,
-      bodyColor: 'steel',
+      bodyColor: 'blue',
       edges: 'dark',
     });
     expect(s.grid).toEqual({ size: 200, visible: true });
