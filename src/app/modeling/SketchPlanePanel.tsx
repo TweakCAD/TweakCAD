@@ -15,6 +15,8 @@ import { activePart, hoverNote, planeProblem, sketchOn } from './commands';
 import { bindPendingDrawing, dropPendingDrawing } from './sketchFiles';
 import { useTreeClicks } from './usePanel';
 import { takeClicks } from './viewportClicks';
+import { T } from '../theme/tokens';
+import { H } from '../theme/hues';
 
 /** The construction planes shown in the part a new sketch goes in. */
 function constructionPlanes(services: AppServices): number {
@@ -93,12 +95,12 @@ export function SketchPlanePanel({ services, viewport, close }: PanelProps) {
     <div style={styles.banner}>
       <div style={styles.bannerTitle}>Select a sketch plane</div>
       <div style={styles.bannerHint}>
-        Click <b style={{ color: '#3b82f6' }}>XY</b>, <b style={{ color: '#22c55e' }}>XZ</b>, or{' '}
-        <b style={{ color: '#ef4444' }}>YZ</b>
+        Click <b style={{ color: H.blue }}>XY</b>, <b style={{ color: H.green }}>XZ</b>, or{' '}
+        <b style={{ color: H.red }}>YZ</b>
         {planes > 0 ? (
           <>
             , or one of the{' '}
-            <b style={{ color: '#3b82f6' }}>
+            <b style={{ color: T.accentBright }}>
               {planes} construction plane{planes === 1 ? '' : 's'}
             </b>
           </>
@@ -106,7 +108,7 @@ export function SketchPlanePanel({ services, viewport, close }: PanelProps) {
         , or a flat face of a body
         {note ? `; ${note}` : problem ? `; ${problem.charAt(0).toLowerCase()}${problem.slice(1)}` : ''}.
         <br />
-        <span style={{ color: '#999' }}>Esc to cancel.</span>
+        <span style={{ color: T.textFaint }}>Esc to cancel.</span>
       </div>
       <button type="button" style={styles.cancelBtn} onClick={close}>
         Cancel
@@ -121,10 +123,10 @@ const styles: Record<string, React.CSSProperties> = {
     top: 12,
     left: '50%',
     transform: 'translateX(-50%)',
-    background: '#fff',
-    border: '1px solid #d8d8d8',
+    background: T.surface,
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 6,
-    boxShadow: '0 6px 18px rgba(0,0,0,0.08)',
+    boxShadow: `0 6px 18px ${T.shadowWeak}`,
     padding: '10px 16px',
     display: 'flex',
     flexDirection: 'column',
@@ -134,16 +136,16 @@ const styles: Record<string, React.CSSProperties> = {
     minWidth: 260,
     pointerEvents: 'auto',
   },
-  bannerTitle: { fontSize: 13, fontWeight: 600, color: '#222' },
-  bannerHint: { fontSize: 11, color: '#666', lineHeight: 1.4 },
+  bannerTitle: { fontSize: 13, fontWeight: 600, color: T.textStrong },
+  bannerHint: { fontSize: 11, color: T.textTertiary, lineHeight: 1.4 },
   cancelBtn: {
     marginTop: 4,
     padding: '4px 10px',
     fontSize: 11,
-    border: '1px solid #d0d0d0',
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 4,
-    background: '#f7f7f7',
-    color: '#333',
+    background: T.surface2,
+    color: T.text,
     cursor: 'pointer',
   },
 };

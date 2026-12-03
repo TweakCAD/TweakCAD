@@ -5,7 +5,8 @@ import { readDocument } from '@tweakcad/format';
 import { Editor, seededIds, type Json } from '@tweakcad/editor';
 import { PLACEMENT_TEXT, TestDoc } from '../../lib/editor/src/testDocs';
 import type { FrameDisplay } from '@tweakcad/worker/src/v2/service/types';
-import type { SketchHost, SketchPointer } from './host';
+import { SCENE_PALETTES } from '../app/theme/scene';
+import type { SketchHost, SketchPointer, SketchScene } from './host';
 import { sketchInputs } from './rows';
 import { SketchSession } from './session';
 
@@ -54,6 +55,9 @@ export interface TestSession {
 /** Millimetres per pixel the tests' pointer events report. */
 export const PIXEL = 0.1;
 
+/** The light theme's sketch colours and the default grid size. */
+export const TEST_SCENE: SketchScene = { palette: SCENE_PALETTES.light.sketchEditing, gridSize: 200 };
+
 export function openTestSession(
   gcs: GcsWrapper,
   doc?: Json,
@@ -73,6 +77,8 @@ export function openTestSession(
     requestRender() {
       host.renders++;
     },
+    scene: () => TEST_SCENE,
+    onSceneChange: () => () => undefined,
   } satisfies SketchHost & { renders: number };
   const session = new SketchSession(host, gcs);
   const event = (

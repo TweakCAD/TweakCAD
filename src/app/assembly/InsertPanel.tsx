@@ -18,6 +18,8 @@ import { startAssemblyPanel } from './commands';
 import { numberOf } from './joints';
 import { componentConfigurations, rowOverrides, type ComponentConfiguration } from './library';
 import { useAssemblyPanel, type AssemblyPanelSpec } from './usePanel';
+import { T } from '../theme/tokens';
+import { H } from '../theme/hues';
 
 /** The select entry that keeps a component's own configuration row. */
 const OWN_ROW = '\u0000own';
@@ -104,9 +106,9 @@ export function InsertPanel(props: PanelProps) {
   const options = sources(services.editor.document, panel.assembly);
   const configurations = sourceConfigurations(services.editor.document, form.source);
   return (
-    <PanelCard title="Insert" icon={<PackagePlus size={14} color="#6366f1" />} onClose={close}>
+    <PanelCard title="Insert" icon={<PackagePlus size={14} color={H.indigo} />} onClose={close}>
       {options.length === 0 ? (
-        <div style={{ fontSize: 12, color: '#666' }}>There is nothing to insert yet.</div>
+        <div style={{ fontSize: 12, color: T.textTertiary }}>There is nothing to insert yet.</div>
       ) : (
         <Select
           label="Insert"

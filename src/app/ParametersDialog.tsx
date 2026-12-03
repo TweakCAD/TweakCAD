@@ -46,6 +46,7 @@ import {
   type ParameterScope,
   type ParameterView,
 } from './parameters';
+import { T } from './theme/tokens';
 
 type Run = (what: string, r: ReturnType<typeof addParameter>) => boolean;
 type Ask = (options: ConfirmOptions) => Promise<boolean>;
@@ -105,7 +106,7 @@ function CommitField({
         ...styles.input,
         width,
         fontFamily: mono ? 'monospace' : 'inherit',
-        ...(invalid ? { border: '1px solid #f59e0b' } : {}),
+        ...(invalid ? { border: `1px solid ${T.warning}` } : {}),
       }}
     />
   );
@@ -422,7 +423,7 @@ export function AddParameterRow({
   };
   const unit = unitOf(kind);
   return (
-    <tr style={{ background: '#fafafa' }}>
+    <tr style={{ background: T.surface2 }}>
       <td style={{ ...styles.td, textAlign: 'center' }}>
         <input
           type="checkbox"
@@ -455,7 +456,7 @@ export function AddParameterRow({
               ...styles.input,
               width: 120,
               fontFamily: 'monospace',
-              ...(preview?.ok === false ? { border: '1px solid #f59e0b' } : {}),
+              ...(preview?.ok === false ? { border: `1px solid ${T.warning}` } : {}),
             }}
           />
           {unit && <span style={styles.unit}>{unit}</span>}
@@ -638,7 +639,7 @@ function Configurations({
                     <td style={styles.td}>
                       <button
                         type="button"
-                        style={{ ...styles.iconBtn, color: c.active === r.option ? '#1a6fd1' : '#bbb' }}
+                        style={{ ...styles.iconBtn, color: c.active === r.option ? T.accent : T.textDisabled }}
                         title={c.active === r.option ? 'Active' : 'Make active'}
                         onClick={() => run('Configuration', setActiveConfiguration(editor, c, r.option))}
                       >
@@ -713,16 +714,16 @@ const styles: Record<string, React.CSSProperties> = {
   backdrop: {
     position: 'fixed',
     inset: 0,
-    background: 'rgba(0,0,0,0.25)',
+    background: T.backdrop,
     zIndex: 900,
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
   },
   dialog: {
-    background: '#fff',
+    background: T.surface,
     borderRadius: 10,
-    boxShadow: '0 8px 32px rgba(0,0,0,0.2)',
+    boxShadow: `0 8px 32px ${T.shadowStrong}`,
     width: 820,
     maxWidth: 'calc(100vw - 40px)',
     maxHeight: 'calc(100vh - 80px)',
@@ -730,50 +731,50 @@ const styles: Record<string, React.CSSProperties> = {
     flexDirection: 'column',
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   },
-  header: { display: 'flex', alignItems: 'center', padding: '10px 14px', borderBottom: '1px solid #e8e8e8' },
-  title: { flex: 1, fontSize: 13, fontWeight: 600, color: '#333' },
-  tabs: { display: 'flex', gap: 2, padding: '6px 10px 0', borderBottom: '1px solid #e8e8e8' },
+  header: { display: 'flex', alignItems: 'center', padding: '10px 14px', borderBottom: `1px solid ${T.borderSubtle}` },
+  title: { flex: 1, fontSize: 13, fontWeight: 600, color: T.text },
+  tabs: { display: 'flex', gap: 2, padding: '6px 10px 0', borderBottom: `1px solid ${T.borderSubtle}` },
   tab: {
     border: 'none',
     background: 'transparent',
     padding: '6px 10px',
     fontSize: 12,
-    color: '#666',
+    color: T.textTertiary,
     cursor: 'pointer',
     borderBottom: '2px solid transparent',
   },
-  tabActive: { color: '#1a6fd1', borderBottom: '2px solid #1a6fd1', fontWeight: 600 },
+  tabActive: { color: T.accent, borderBottom: `2px solid ${T.accent}`, fontWeight: 600 },
   body: { padding: 12, overflow: 'auto' },
   table: { borderCollapse: 'collapse', width: '100%' },
   th: {
     textAlign: 'left',
     fontSize: 10,
     fontWeight: 600,
-    color: '#999',
+    color: T.textFaint,
     textTransform: 'uppercase',
     letterSpacing: 0.3,
     padding: '4px 6px',
   },
   td: { padding: '3px 6px', fontSize: 12, verticalAlign: 'top' },
-  empty: { padding: '6px', fontSize: 11, color: '#aaa', fontStyle: 'italic' },
+  empty: { padding: '6px', fontSize: 11, color: T.textDisabled, fontStyle: 'italic' },
   input: {
     height: 26,
     padding: '0 6px',
-    border: '1px solid #d0d0d0',
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 4,
     fontSize: 12,
-    color: '#333',
+    color: T.text,
     outline: 'none',
     display: 'block',
   },
-  select: { height: 26, border: '1px solid #d0d0d0', borderRadius: 4, fontSize: 12, background: '#fff' },
+  select: { height: 26, border: `1px solid ${T.borderStrong}`, borderRadius: 4, fontSize: 12, background: T.surface },
   nameCell: { display: 'flex', alignItems: 'center', gap: 2 },
-  pendingDot: { width: 8, display: 'inline-flex', color: '#f59e0b', flexShrink: 0 },
+  pendingDot: { width: 8, display: 'inline-flex', color: T.warning, flexShrink: 0 },
   valueCell: { display: 'flex', alignItems: 'center', gap: 4 },
-  unit: { fontSize: 11, color: '#999' },
-  resolved: { color: '#666', fontFamily: 'monospace', fontSize: 11, paddingTop: 9 },
-  kindText: { display: 'inline-block', color: '#888', fontSize: 11, paddingTop: 6 },
-  optionsLabel: { fontSize: 11, color: '#888', textAlign: 'right', paddingTop: 8 },
+  unit: { fontSize: 11, color: T.textFaint },
+  resolved: { color: T.textTertiary, fontFamily: 'monospace', fontSize: 11, paddingTop: 9 },
+  kindText: { display: 'inline-block', color: T.textMuted, fontSize: 11, paddingTop: 6 },
+  optionsLabel: { fontSize: 11, color: T.textMuted, textAlign: 'right', paddingTop: 8 },
   iconBtn: {
     width: 22,
     height: 22,
@@ -782,17 +783,17 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: 'center',
     border: 'none',
     background: 'transparent',
-    color: '#888',
+    color: T.textMuted,
     cursor: 'pointer',
     borderRadius: 3,
     padding: 0,
   },
-  section: { marginTop: 14, paddingTop: 10, borderTop: '1px solid #f0f0f0' },
+  section: { marginTop: 14, paddingTop: 10, borderTop: `1px solid ${T.borderSubtle}` },
   sectionHeader: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
   sectionTitle: {
     fontSize: 11,
     fontWeight: 600,
-    color: '#888',
+    color: T.textMuted,
     textTransform: 'uppercase',
     letterSpacing: 0.3,
     marginBottom: 6,
@@ -800,32 +801,32 @@ const styles: Record<string, React.CSSProperties> = {
   button: {
     height: 28,
     padding: '0 12px',
-    border: '1px solid #d0d0d0',
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 5,
-    background: '#f5f5f5',
-    color: '#555',
+    background: T.surface3,
+    color: T.textSecondary,
     cursor: 'pointer',
     fontSize: 12,
   },
   smallButton: {
     height: 24,
     padding: '0 10px',
-    border: '1px solid #d0d0d0',
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 4,
-    background: '#fff',
-    color: '#555',
+    background: T.surface,
+    color: T.textSecondary,
     cursor: 'pointer',
     fontSize: 11,
   },
-  error: { fontSize: 11, color: '#dc2626', marginTop: 8 },
-  featureCell: { padding: '6px 6px 2px', fontSize: 11, fontWeight: 600, color: '#555' },
+  error: { fontSize: 11, color: T.danger, marginTop: 8 },
+  featureCell: { padding: '6px 6px 2px', fontSize: 11, fontWeight: 600, color: T.textSecondary },
   modelName: {
     display: 'inline-block',
     paddingTop: 5,
     paddingLeft: 10,
     fontFamily: 'monospace',
     fontSize: 12,
-    color: '#333',
+    color: T.text,
   },
-  modelLabel: { display: 'inline-block', paddingTop: 5, paddingLeft: 10, fontSize: 12, color: '#888' },
+  modelLabel: { display: 'inline-block', paddingTop: 5, paddingLeft: 10, fontSize: 12, color: T.textMuted },
 };

@@ -5,6 +5,7 @@
  */
 import { useState } from 'react';
 import { Eye } from 'lucide-react';
+import { T } from '../theme/tokens';
 
 interface PreviewBannerProps {
   /** The revision, as the history names it. */
@@ -27,7 +28,7 @@ export function PreviewBanner({ label, onRestore, onClose }: PreviewBannerProps)
   };
   return (
     <div style={styles.bar} role="status" aria-label="Revision preview">
-      <Eye size={14} color="#92400e" style={{ flexShrink: 0 }} />
+      <Eye size={14} color={T.warningText} style={{ flexShrink: 0 }} />
       <span style={styles.text}>
         Preview of <b>{label}</b> — read-only
       </span>
@@ -63,20 +64,20 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: 'center',
     gap: 8,
     padding: '6px 12px',
-    background: '#fef3c7',
-    borderBottom: '1px solid #f59e0b',
-    color: '#78350f',
+    background: T.warningSoft,
+    borderBottom: `1px solid ${T.warning}`,
+    color: T.warningText,
     fontSize: 12,
   },
   text: { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
-  error: { color: '#b91c1c', marginLeft: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  error: { color: T.dangerStrong, marginLeft: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   primary: {
     height: 26,
     padding: '0 14px',
     border: 'none',
     borderRadius: 5,
-    background: '#3b82f6',
-    color: '#fff',
+    background: T.accentBright,
+    color: T.onAccent,
     fontSize: 12,
     fontWeight: 600,
     cursor: 'pointer',
@@ -84,10 +85,10 @@ const styles: Record<string, React.CSSProperties> = {
   secondary: {
     height: 26,
     padding: '0 12px',
-    border: '1px solid #d0d0d0',
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 5,
-    background: '#fff',
-    color: '#555',
+    background: T.surface,
+    color: T.textSecondary,
     fontSize: 12,
     cursor: 'pointer',
   },

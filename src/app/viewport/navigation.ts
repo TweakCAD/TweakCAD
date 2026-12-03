@@ -1,0 +1,70 @@
+/**
+ * What the mouse does to the view, by preset: which button and keys orbit,
+ * pan or zoom on a drag, and which way the wheel zooms. A left click picks
+ * under every preset; a left drag orbits only under TweakCAD's own.
+ */
+import type { MousePreset } from '../../storage/appSettings';
+
+export type DragAction = 'orbit' | 'pan' | 'zoom';
+
+export interface DragStart {
+  /** `MouseEvent.button`: 0 left, 1 middle, 2 right. */
+  button: number;
+  shift: boolean;
+  /** Ctrl, or Cmd on a Mac. */
+  ctrl: boolean;
+}
+
+/** What a drag that starts with this button and these keys does; null for nothing. */
+export function dragAction(preset: MousePreset, e: DragStart): DragAction | null {
+  switch (preset) {
+    case 'tweakcad':
+      // Middle pans; every other button orbits, the mouse's side buttons included.
+      return e.button === 1 ? 'pan' : 'orbit';
+    case 'fusion':
+      return e.button === 1 ? (e.shift ? 'orbit' : 'pan') : null;
+    case 'solidworks':
+      return e.button === 1 ? (e.ctrl ? 'pan' : e.shift ? 'zoom' : 'orbit') : null;
+    case 'onshape':
+      if (e.button === 2) return e.ctrl ? 'pan' : 'orbit';
+      return e.button === 1 ? 'pan' : null;
+  }
+}
+
+/** The presets as the settings list them, each with what its buttons do. */
+export const MOUSE_PRESETS: readonly { id: MousePreset; label: string; orbit: string; pan: string; zoom: string }[] = [
+  { id: 'tweakcad', label: 'TweakCAD', orbit: 'Left or right drag', pan: 'Middle drag', zoom: 'Wheel' },
+  { id: 'fusion', label: 'Fusion', orbit: 'Shift + middle drag', pan: 'Middle drag', zoom: 'Wheel' },
+  {
+    id: 'solidworks',
+    label: 'SolidWorks',
+    orbit: 'Middle drag',
+    pan: 'Ctrl + middle drag',
+    zoom: 'Wheel, or Shift + middle drag',
+  },
+  { id: 'onshape', label: 'Onshape', orbit: 'Right drag', pan: 'Middle drag, or Ctrl + right drag', zoom: 'Wheel' },
+];
+
+/** The factor one wheel step scales the camera's distance by: below 1 zooms in. */
+export function wheelZoom(deltaY: number, invert: boolean): number {
+  return deltaY < 0 !== invert ? 0.9 : 1.1;
+}
+
+/** The factor a zoom drag `dy` pixels down scales the camera's distance by: dragging up zooms in. */
+export function dragZoom(dy: number, invert: boolean): number {
+  return Math.exp((invert ? -dy : dy) * 0.005);
+}
+
+/** The nearest the camera comes to the view's centre, in millimetres. */
+export const MIN_RADIUS = 1;
+
+/**
+ * The camera's distance after a zoom from `current` toward `wanted`.
+ * Zooming in goes as far as asked, down to `MIN_RADIUS`; zooming out stops
+ * at `limit`, or stays put where the camera is already beyond it (a large
+ * model framed from far away), so a zoom never jumps the other way.
+ */
+export function zoomRadius(current: number, wanted: number, limit: number): number {
+  if (wanted <= current) return Math.max(MIN_RADIUS, wanted);
+  return Math.min(wanted, Math.max(limit, current));
+}

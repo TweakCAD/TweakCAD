@@ -4,8 +4,10 @@ import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import type { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { COLORS } from './draw';
-import { openTestSession, rowsOf } from './testKit';
+import { TEST_SCENE, openTestSession, rowsOf } from './testKit';
 import { loadTestSolver } from './testSetup';
+
+const SKETCH = TEST_SCENE.palette;
 
 let gcs: GcsWrapper;
 beforeAll(async () => {
@@ -36,7 +38,7 @@ describe('drawing', () => {
     t.click(10, 10);
     t.click(50, 30);
     let d = drawn(t.host.group);
-    expect(d.colors).toEqual([COLORS.line, COLORS.line, COLORS.line, COLORS.line]);
+    expect(d.colors).toEqual([SKETCH.line, SKETCH.line, SKETCH.line, SKETCH.line]);
     // Four corners and the origin's marker.
     expect(d.points).toBe(5);
     expect(d.regions).toBe(1);
@@ -89,7 +91,7 @@ describe('drawing', () => {
     const [first] = rowsOf(t.inputs(), 'curves');
     const horizontal = rowsOf(t.inputs(), 'constraints').find((c) => JSON.stringify(c).includes(first?.id as string));
     t.session.highlight(horizontal?.id as string);
-    expect(drawn(t.host.group).colors).toEqual([COLORS.hovered, COLORS.line, COLORS.line, COLORS.line]);
+    expect(drawn(t.host.group).colors).toEqual([COLORS.hovered, SKETCH.line, SKETCH.line, SKETCH.line]);
   });
 
   it('draws a dimension with arrowheads; hovering or selecting it lights it and the points it measures', () => {
@@ -115,8 +117,8 @@ describe('drawing', () => {
       return [1, 2].map((i) => new THREE.Color(fill.getX(i), fill.getY(i), fill.getZ(i)).getHex());
     };
     // The line, two extension lines and the dimension line.
-    expect(drawn(t.host.group).colors).toEqual([COLORS.line, COLORS.dimension, COLORS.dimension, COLORS.dimension]);
-    expect(arrows()).toEqual([COLORS.dimension, COLORS.dimension]);
+    expect(drawn(t.host.group).colors).toEqual([SKETCH.line, SKETCH.dimension, SKETCH.dimension, SKETCH.dimension]);
+    expect(arrows()).toEqual([SKETCH.dimension, SKETCH.dimension]);
 
     t.session.highlight(dim);
     expect(drawn(t.host.group).colors.slice(1)).toEqual([COLORS.hovered, COLORS.hovered, COLORS.hovered]);
@@ -130,7 +132,7 @@ describe('drawing', () => {
     expect(pointColors()).toEqual([COLORS.selected, COLORS.selected]);
 
     t.session.setOptions({ dimensions: false });
-    expect(drawn(t.host.group).colors).toEqual([COLORS.line]);
+    expect(drawn(t.host.group).colors).toEqual([SKETCH.line]);
     expect(arrows()).toEqual([]);
   });
 

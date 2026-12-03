@@ -9,6 +9,18 @@
       html, body, #root { width: 100%; height: 100%; overflow: hidden; }
       body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
     </style>
+    <script>
+      // The theme for the first frame, by the rule of src/app/theme/theme.ts.
+      try {
+        var display = (JSON.parse(localStorage.getItem('tweakcad-settings/v1') || '{}').display) || {};
+        var theme = display.theme || 'system';
+        if (theme === 'system') {
+          var dark = display.systemDark === 'navy' ? 'navy' : 'graphite';
+          theme = matchMedia('(prefers-color-scheme: dark)').matches ? dark : 'light';
+        }
+        if (theme === 'light' || theme === 'graphite' || theme === 'navy') document.documentElement.dataset.theme = theme;
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

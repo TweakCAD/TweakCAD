@@ -16,6 +16,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { RotateCcw, Eye } from 'lucide-react';
 import { PanelHeader } from '../../components/PanelHeader.tsx';
 import type { CloudRevision } from './cloud';
+import { T } from '../theme/tokens';
+import { H } from '../theme/hues';
 
 interface HistoryPanelProps {
   /** Loads a page of history. */
@@ -145,7 +147,7 @@ export function HistoryPanel({ list, onPreview, previewing, onRestore, onClose }
       <div style={styles.panel}>
         <PanelHeader
           title="History"
-          icon={<RotateCcw size={14} color="#0d9488" />}
+          icon={<RotateCcw size={14} color={H.tealDeep} />}
           onClose={onClose}
           closeTitle="Close (Esc)"
         />
@@ -183,7 +185,7 @@ export function HistoryPanel({ list, onPreview, previewing, onRestore, onClose }
                       type="button"
                       style={{
                         ...styles.revision,
-                        background: selected === rev.versionId ? '#e3effb' : 'transparent',
+                        background: selected === rev.versionId ? T.accentSoft : 'transparent',
                       }}
                       onClick={() => setSelected(rev.versionId)}
                     >
@@ -194,7 +196,7 @@ export function HistoryPanel({ list, onPreview, previewing, onRestore, onClose }
                       {previewing === rev.versionId && (
                         <Eye
                           size={11}
-                          color="#92400e"
+                          color={T.warningText}
                           aria-label="Previewed"
                           style={{ flexShrink: 0, alignSelf: 'center' }}
                         />
@@ -247,15 +249,15 @@ export function HistoryPanel({ list, onPreview, previewing, onRestore, onClose }
 const styles: Record<string, React.CSSProperties> = {
   overlay: { position: 'absolute', top: 12, right: 12, zIndex: 50, pointerEvents: 'auto' },
   panel: {
-    background: '#fff',
-    border: '1px solid #d0d0d0',
+    background: T.surface,
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 10,
-    boxShadow: '0 4px 20px rgba(0,0,0,0.12)',
+    boxShadow: `0 4px 20px ${T.shadow}`,
     width: 320,
     overflow: 'hidden',
   },
   list: { maxHeight: 320, overflowY: 'auto', padding: '4px 0' },
-  hint: { fontSize: 12, color: '#999', fontStyle: 'italic', padding: '8px 12px' },
+  hint: { fontSize: 12, color: T.textFaint, fontStyle: 'italic', padding: '8px 12px' },
   dayHeader: {
     display: 'flex',
     alignItems: 'center',
@@ -263,16 +265,16 @@ const styles: Record<string, React.CSSProperties> = {
     width: '100%',
     padding: '6px 12px',
     border: 'none',
-    background: '#fafafa',
-    borderTop: '1px solid #f0f0f0',
-    borderBottom: '1px solid #f0f0f0',
+    background: T.surface2,
+    borderTop: `1px solid ${T.borderSubtle}`,
+    borderBottom: `1px solid ${T.borderSubtle}`,
     cursor: 'pointer',
     fontSize: 11,
-    color: '#666',
+    color: T.textTertiary,
     textAlign: 'left',
   },
   dayLabel: { flex: 1, fontWeight: 600 },
-  dayCount: { color: '#aaa' },
+  dayCount: { color: T.textDisabled },
   revision: {
     display: 'flex',
     alignItems: 'baseline',
@@ -284,32 +286,32 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 12,
     textAlign: 'left',
   },
-  revTime: { fontFamily: 'monospace', color: '#555', flexShrink: 0 },
+  revTime: { fontFamily: 'monospace', color: T.textSecondary, flexShrink: 0 },
   revMessage: {
     flex: 1,
-    color: '#333',
+    color: T.text,
     overflow: 'hidden',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
-  unnamed: { color: '#bbb' },
-  revSize: { color: '#aaa', fontSize: 10, flexShrink: 0 },
+  unnamed: { color: T.textDisabled },
+  revSize: { color: T.textDisabled, fontSize: 10, flexShrink: 0 },
   more: {
     width: '100%',
     padding: '6px 12px',
     border: 'none',
     background: 'transparent',
-    color: '#1a6fd1',
+    color: T.accent,
     fontSize: 11,
     cursor: 'pointer',
   },
-  error: { fontSize: 11, color: '#dc2626', padding: '4px 12px' },
+  error: { fontSize: 11, color: T.danger, padding: '4px 12px' },
   actions: {
     display: 'flex',
     gap: 8,
     padding: '8px 12px 4px',
     justifyContent: 'flex-end',
-    borderTop: '1px solid #e8e8e8',
+    borderTop: `1px solid ${T.borderSubtle}`,
   },
   secondaryBtn: {
     height: 28,
@@ -317,10 +319,10 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 5,
-    border: '1px solid #d0d0d0',
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 5,
-    background: '#f5f5f5',
-    color: '#555',
+    background: T.surface3,
+    color: T.textSecondary,
     fontSize: 12,
     cursor: 'pointer',
   },
@@ -329,11 +331,11 @@ const styles: Record<string, React.CSSProperties> = {
     padding: '0 16px',
     border: 'none',
     borderRadius: 5,
-    background: '#3b82f6',
-    color: '#fff',
+    background: T.accentBright,
+    color: T.onAccent,
     fontSize: 12,
     fontWeight: 600,
     cursor: 'pointer',
   },
-  footnote: { fontSize: 10, color: '#999', padding: '0 12px 10px', textAlign: 'right' },
+  footnote: { fontSize: 10, color: T.textFaint, padding: '0 12px 10px', textAlign: 'right' },
 };

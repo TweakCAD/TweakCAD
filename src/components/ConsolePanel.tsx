@@ -11,6 +11,7 @@
 
 import { useRef, useEffect } from 'react';
 import { ChevronUp, ChevronDown, Trash2, Terminal, AlertTriangle, AlertCircle, CheckCircle, Info } from 'lucide-react';
+import { T } from '../app/theme/tokens';
 
 export type LogLevel = 'info' | 'warn' | 'error' | 'success';
 
@@ -33,10 +34,10 @@ function formatTime(ts: number): string {
 }
 
 const levelConfig: Record<LogLevel, { color: string; bg: string; icon: React.ReactNode }> = {
-  info: { color: '#666', bg: 'transparent', icon: <Info size={12} /> },
-  warn: { color: '#b45309', bg: '#fffbeb', icon: <AlertTriangle size={12} /> },
-  error: { color: '#dc2626', bg: '#fef2f2', icon: <AlertCircle size={12} /> },
-  success: { color: '#16a34a', bg: '#f0fdf4', icon: <CheckCircle size={12} /> },
+  info: { color: T.textTertiary, bg: 'transparent', icon: <Info size={12} /> },
+  warn: { color: T.warningText, bg: T.warningSoft, icon: <AlertTriangle size={12} /> },
+  error: { color: T.danger, bg: T.dangerSoft, icon: <AlertCircle size={12} /> },
+  success: { color: T.success, bg: T.successSoft, icon: <CheckCircle size={12} /> },
 };
 
 // ---- Types ----
@@ -75,23 +76,23 @@ export function ConsolePanel({ entries, collapsed, onToggle, onClear }: ConsoleP
         style={styles.header}
         onClick={onToggle}
         onMouseEnter={(e) => {
-          (e.currentTarget as HTMLButtonElement).style.background = '#eaeaea';
+          (e.currentTarget as HTMLButtonElement).style.background = T.surface4;
         }}
         onMouseLeave={(e) => {
-          (e.currentTarget as HTMLButtonElement).style.background = '#f0f0f0';
+          (e.currentTarget as HTMLButtonElement).style.background = T.surface4;
         }}
       >
-        <Terminal size={12} style={{ color: '#888' }} />
+        <Terminal size={12} style={{ color: T.textMuted }} />
         <span style={styles.headerTitle}>Console</span>
 
         {/* Status badges */}
         {errorCount > 0 && (
-          <span style={{ ...styles.statusBadge, color: '#dc2626', background: '#fef2f2' }}>
+          <span style={{ ...styles.statusBadge, color: T.danger, background: T.dangerSoft }}>
             {errorCount} error{errorCount > 1 ? 's' : ''}
           </span>
         )}
         {warnCount > 0 && (
-          <span style={{ ...styles.statusBadge, color: '#b45309', background: '#fffbeb' }}>
+          <span style={{ ...styles.statusBadge, color: T.warningText, background: T.warningSoft }}>
             {warnCount} warning{warnCount > 1 ? 's' : ''}
           </span>
         )}
@@ -109,10 +110,10 @@ export function ConsolePanel({ entries, collapsed, onToggle, onClear }: ConsoleP
             role="button"
             tabIndex={0}
             onMouseEnter={(e) => {
-              (e.currentTarget as HTMLSpanElement).style.color = '#dc2626';
+              (e.currentTarget as HTMLSpanElement).style.color = T.danger;
             }}
             onMouseLeave={(e) => {
-              (e.currentTarget as HTMLSpanElement).style.color = '#999';
+              (e.currentTarget as HTMLSpanElement).style.color = T.textFaint;
             }}
           >
             <Trash2 size={12} />
@@ -156,8 +157,8 @@ const styles: Record<string, React.CSSProperties> = {
   root: {
     display: 'flex',
     flexDirection: 'column',
-    background: '#fafafa',
-    borderTop: '1px solid #d8d8d8',
+    background: T.surface2,
+    borderTop: `1px solid ${T.borderStrong}`,
     transition: 'height 0.15s ease',
     overflow: 'hidden',
     flexShrink: 0,
@@ -169,11 +170,11 @@ const styles: Record<string, React.CSSProperties> = {
     height: 28,
     padding: '0 10px',
     border: 'none',
-    background: '#f0f0f0',
+    background: T.surface4,
     cursor: 'pointer',
     fontSize: 11,
     fontWeight: 600,
-    color: '#666',
+    color: T.textTertiary,
     textAlign: 'left',
     width: '100%',
     flexShrink: 0,
@@ -183,7 +184,7 @@ const styles: Record<string, React.CSSProperties> = {
     textTransform: 'uppercase',
     letterSpacing: 0.5,
     fontSize: 10,
-    color: '#888',
+    color: T.textMuted,
   },
   statusBadge: {
     fontSize: 9,
@@ -197,7 +198,7 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: 'center',
     width: 20,
     height: 20,
-    color: '#999',
+    color: T.textFaint,
     cursor: 'pointer',
     borderRadius: 3,
     transition: 'color 0.1s',
@@ -205,7 +206,7 @@ const styles: Record<string, React.CSSProperties> = {
   collapseIcon: {
     display: 'inline-flex',
     alignItems: 'center',
-    color: '#aaa',
+    color: T.textDisabled,
   },
   logArea: {
     flex: 1,
@@ -230,13 +231,13 @@ const styles: Record<string, React.CSSProperties> = {
   },
   logTime: {
     fontSize: 10,
-    color: '#bbb',
+    color: T.textDisabled,
     flexShrink: 0,
     marginTop: 1,
   },
   logSource: {
     fontSize: 10,
-    color: '#999',
+    color: T.textFaint,
     flexShrink: 0,
     marginTop: 1,
   },
@@ -246,7 +247,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   emptyText: {
     padding: '12px',
-    color: '#ccc',
+    color: T.textDisabled,
     fontStyle: 'italic',
     textAlign: 'center',
     fontSize: 11,

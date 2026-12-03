@@ -37,6 +37,18 @@ describe('origin visibility', () => {
     expect((((editor.document.parts as Json[])[0] as Json).attributes as Json[] | undefined) ?? []).toEqual([]);
   });
 
+  it("is each part's own: two parts can show the same item", () => {
+    const { editor, part } = setup();
+    const other = editor.newId('part');
+    expect(editor.dispatch({ type: 'addPart', part: emptyPart(other, 'Other') }).ok).toBe(true);
+    expect(setOriginShown(editor, part, ['x'], true).ok).toBe(true);
+    const second = setOriginShown(editor, other, ['x', 'y'], true);
+    expect(second.ok).toBe(true);
+    expect([...originShown(editor.document, part)]).toEqual(['x']);
+    expect([...originShown(editor.document, other)]).toEqual(['x', 'y']);
+    expect(readDocument(JSON.parse(editor.save())).refused).toBe(false);
+  });
+
   it('is one undo step each way', () => {
     const { editor, part } = setup();
     setOriginShown(editor, part, ORIGIN_ITEMS, true);

@@ -8,14 +8,18 @@
  *  - Hover highlighting
  *  - Click to snap camera to standard/edge/corner views
  *  - Completely independent from main viewport (own WebGL renderer)
+ *  - Colours from the theme's `ViewCubePalette`, applied after each build
+ *    and again whenever the palette changes
  */
 
 import { useEffect, useRef, useCallback } from 'react';
 import * as THREE from 'three';
+import type { ViewCubePalette } from '../app/theme/scene';
 
 interface ViewCubeOverlayProps {
   onViewChange: (theta: number, phi: number) => void;
   getMainCameraQuaternion: () => THREE.Quaternion | null;
+  palette: ViewCubePalette;
   size?: number;
 }
 
@@ -67,26 +71,57 @@ const VIEWS: Record<string, { theta: number; phi: number }> = {
 
 // ---- Colors ----
 
-const FACE_COLOR = 0xffffff;
-const HOVER_COLOR = 0xaaddff;
-const EDGE_NORMAL_COLOR = 0xe8e8e8;
-const CORNER_NORMAL_COLOR = 0xdddddd;
-const LABEL_COLOR = '#444444';
+/** A face's material leaves its texture's colours as they are; hover tints it. */
+const FACE_TINT = 0xffffff;
 
-export function ViewCubeOverlay({ onViewChange, getMainCameraQuaternion, size = 112 }: ViewCubeOverlayProps) {
+type CubePart = 'face' | 'edge' | 'corner';
+
+interface CubeState {
+  renderer: THREE.WebGLRenderer;
+  scene: THREE.Scene;
+  camera: THREE.OrthographicCamera;
+  allHitTargets: THREE.Mesh[]; // faces + edges + corners for raycasting
+  meshToView: Map<string, string>;
+  /** What each hit target is, by mesh uuid. */
+  meshPart: Map<string, CubePart>;
+  outline: THREE.LineBasicMaterial;
+  hoveredMesh: THREE.Mesh | null;
+  raycaster: THREE.Raycaster;
+  palette: ViewCubePalette | null;
+  disposed: boolean;
+  needsRender: boolean;
+}
+
+/** A part's colour when not hovered. */
+function restingColor(part: CubePart, palette: ViewCubePalette): number {
+  return part === 'face' ? FACE_TINT : part === 'edge' ? palette.edge : palette.corner;
+}
+
+/** Colours the cube: face labels drawn again, edges, corners and outline, the hovered part kept hovered. */
+function applyPalette(state: CubeState, palette: ViewCubePalette): void {
+  if (state.palette === palette) return;
+  state.palette = palette;
+  for (const mesh of state.allHitTargets) {
+    const part = state.meshPart.get(mesh.uuid) ?? 'face';
+    const material = mesh.material as THREE.MeshBasicMaterial;
+    if (part === 'face') {
+      material.map?.dispose();
+      material.map = createFaceTexture(state.meshToView.get(mesh.uuid) ?? '', palette);
+      material.needsUpdate = true;
+    }
+    material.color.setHex(mesh === state.hoveredMesh ? palette.hover : restingColor(part, palette));
+  }
+  state.outline.color.setHex(palette.outline);
+  state.needsRender = true;
+}
+
+export function ViewCubeOverlay({ onViewChange, getMainCameraQuaternion, palette, size = 112 }: ViewCubeOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const stateRef = useRef<{
-    renderer: THREE.WebGLRenderer;
-    scene: THREE.Scene;
-    camera: THREE.OrthographicCamera;
-    allHitTargets: THREE.Mesh[]; // faces + edges + corners for raycasting
-    meshToView: Map<string, string>;
-    hoveredMesh: THREE.Mesh | null;
-    hoveredOrigColor: number;
-    raycaster: THREE.Raycaster;
-    disposed: boolean;
-    needsRender: boolean;
-  } | null>(null);
+  const stateRef = useRef<CubeState | null>(null);
+  const paletteRef = useRef(palette);
+  useEffect(() => {
+    paletteRef.current = palette;
+  });
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -108,6 +143,7 @@ export function ViewCubeOverlay({ onViewChange, getMainCameraQuaternion, size = 
 
     const allHitTargets: THREE.Mesh[] = [];
     const meshToView = new Map<string, string>();
+    const meshPart = new Map<string, CubePart>();
 
     // Cube half-size
     const S = 1.0;
@@ -126,13 +162,13 @@ export function ViewCubeOverlay({ onViewChange, getMainCameraQuaternion, size = 
 
     const faceSize = S * 2 - E * 2; // face slightly smaller than full to leave room for edges
     for (const face of faceData) {
-      const texture = createFaceTexture(face.name);
-      const material = new THREE.MeshBasicMaterial({ map: texture, color: FACE_COLOR });
+      const material = new THREE.MeshBasicMaterial({ color: FACE_TINT });
       const geometry = new THREE.PlaneGeometry(faceSize, faceSize);
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.set(...face.pos);
       mesh.rotation.set(...face.rot);
       meshToView.set(mesh.uuid, face.name);
+      meshPart.set(mesh.uuid, 'face');
       allHitTargets.push(mesh);
       scene.add(mesh);
     }
@@ -160,11 +196,12 @@ export function ViewCubeOverlay({ onViewChange, getMainCameraQuaternion, size = 
     ];
 
     for (const edge of edgeDefs) {
-      const material = new THREE.MeshBasicMaterial({ color: EDGE_NORMAL_COLOR });
+      const material = new THREE.MeshBasicMaterial();
       const mesh = new THREE.Mesh(edgeGeo, material);
       mesh.position.set(...edge.pos);
       mesh.rotation.set(0, edge.rotY, edge.rotZ);
       meshToView.set(mesh.uuid, edge.name);
+      meshPart.set(mesh.uuid, 'edge');
       allHitTargets.push(mesh);
       scene.add(mesh);
     }
@@ -183,10 +220,11 @@ export function ViewCubeOverlay({ onViewChange, getMainCameraQuaternion, size = 
     ];
 
     for (const corner of cornerDefs) {
-      const material = new THREE.MeshBasicMaterial({ color: CORNER_NORMAL_COLOR });
+      const material = new THREE.MeshBasicMaterial();
       const mesh = new THREE.Mesh(cornerGeo, material);
       mesh.position.set(...corner.pos);
       meshToView.set(mesh.uuid, corner.name);
+      meshPart.set(mesh.uuid, 'corner');
       allHitTargets.push(mesh);
       scene.add(mesh);
     }
@@ -194,7 +232,8 @@ export function ViewCubeOverlay({ onViewChange, getMainCameraQuaternion, size = 
     // ---- Edge wireframe ----
     const boxGeo = new THREE.BoxGeometry(S * 2, S * 2, S * 2);
     const edgeLines = new THREE.EdgesGeometry(boxGeo);
-    scene.add(new THREE.LineSegments(edgeLines, new THREE.LineBasicMaterial({ color: 0xbbbbbb })));
+    const outline = new THREE.LineBasicMaterial();
+    scene.add(new THREE.LineSegments(edgeLines, outline));
     boxGeo.dispose();
 
     // ---- Axis indicator: colored arrows + X/Y/Z letters ----
@@ -240,20 +279,23 @@ export function ViewCubeOverlay({ onViewChange, getMainCameraQuaternion, size = 
     makeAxis(new THREE.Vector3(0, 1, 0), 0x2ecc40, 'Y', '#36d04a');
     makeAxis(new THREE.Vector3(0, 0, 1), 0x4488ff, 'Z', '#5a9bff');
 
-    const state = {
+    const state: CubeState = {
       renderer,
       scene,
       camera,
       allHitTargets,
       meshToView,
-      hoveredMesh: null as THREE.Mesh | null,
-      hoveredOrigColor: 0,
+      meshPart,
+      outline,
+      hoveredMesh: null,
       raycaster: new THREE.Raycaster(),
+      palette: null,
       disposed: false,
       // Set by hover changes; the camera is compared each frame.
       needsRender: true,
     };
     stateRef.current = state;
+    applyPalette(state, paletteRef.current);
 
     // Animation loop: draws only when the main camera turned or the hover
     // changed, like the main viewport.
@@ -290,8 +332,12 @@ export function ViewCubeOverlay({ onViewChange, getMainCameraQuaternion, size = 
       cornerGeo.dispose();
       for (const mesh of allHitTargets) {
         mesh.geometry.dispose();
-        (mesh.material as THREE.Material).dispose();
+        const material = mesh.material as THREE.MeshBasicMaterial;
+        material.map?.dispose();
+        material.dispose();
       }
+      edgeLines.dispose();
+      outline.dispose();
       for (const obj of axisDisposables) {
         if (obj instanceof THREE.ArrowHelper) {
           obj.line.geometry.dispose();
@@ -307,6 +353,10 @@ export function ViewCubeOverlay({ onViewChange, getMainCameraQuaternion, size = 
     };
   }, [size, getMainCameraQuaternion]);
 
+  useEffect(() => {
+    if (stateRef.current) applyPalette(stateRef.current, palette);
+  }, [palette]);
+
   // ---- Hover ----
   const handleMouseMove = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
     const state = stateRef.current;
@@ -320,17 +370,11 @@ export function ViewCubeOverlay({ onViewChange, getMainCameraQuaternion, size = 
     const hits = state.raycaster.intersectObjects(state.allHitTargets);
 
     state.needsRender = true;
-    // Clear previous hover
-    if (state.hoveredMesh) {
-      (state.hoveredMesh.material as THREE.MeshBasicMaterial).color.setHex(state.hoveredOrigColor);
-      state.hoveredMesh = null;
-    }
-
-    if (hits.length > 0) {
+    unhover(state);
+    const palette = state.palette;
+    if (hits.length > 0 && palette) {
       const mesh = hits[0]!.object as THREE.Mesh;
-      const mat = mesh.material as THREE.MeshBasicMaterial;
-      state.hoveredOrigColor = mat.color.getHex();
-      mat.color.setHex(HOVER_COLOR);
+      (mesh.material as THREE.MeshBasicMaterial).color.setHex(palette.hover);
       state.hoveredMesh = mesh;
     }
   }, []);
@@ -338,8 +382,7 @@ export function ViewCubeOverlay({ onViewChange, getMainCameraQuaternion, size = 
   const handleMouseLeave = useCallback(() => {
     const state = stateRef.current;
     if (!state || !state.hoveredMesh) return;
-    (state.hoveredMesh.material as THREE.MeshBasicMaterial).color.setHex(state.hoveredOrigColor);
-    state.hoveredMesh = null;
+    unhover(state);
     state.needsRender = true;
   }, []);
 
@@ -394,24 +437,32 @@ export function ViewCubeOverlay({ onViewChange, getMainCameraQuaternion, size = 
 
 // ---- Helper ----
 
-function createFaceTexture(label: string): THREE.CanvasTexture {
+/** Puts the hovered part back in its resting colour. */
+function unhover(state: CubeState): void {
+  const mesh = state.hoveredMesh;
+  if (!mesh) return;
+  state.hoveredMesh = null;
+  if (state.palette)
+    (mesh.material as THREE.MeshBasicMaterial).color.setHex(
+      restingColor(state.meshPart.get(mesh.uuid) ?? 'face', state.palette),
+    );
+}
+
+function createFaceTexture(label: string, palette: ViewCubePalette): THREE.CanvasTexture {
   const res = 256;
   const canvas = document.createElement('canvas');
   canvas.width = res;
   canvas.height = res;
   const ctx = canvas.getContext('2d')!;
 
-  // Very light face background
-  ctx.fillStyle = '#f0f0f0';
+  ctx.fillStyle = palette.face;
   ctx.fillRect(0, 0, res, res);
 
-  // Subtle border
-  ctx.strokeStyle = '#ddd';
+  ctx.strokeStyle = palette.faceBorder;
   ctx.lineWidth = 3;
   ctx.strokeRect(2, 2, res - 4, res - 4);
 
-  // Dark text label
-  ctx.fillStyle = LABEL_COLOR;
+  ctx.fillStyle = palette.label;
   ctx.font = 'bold 44px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';

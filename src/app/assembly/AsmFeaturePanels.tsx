@@ -55,6 +55,7 @@ import {
 import { selectedInstances } from './commands';
 import { endFrame, jointEnd } from './joints';
 import { useAssemblyPanel, type AssemblyPanelSpec } from './usePanel';
+import { H } from '../theme/hues';
 
 /** The row of the feature a panel was opened on, when it is of `type` in `assembly`. */
 function editedRow(services: AppServices, assembly: string, feature: string | undefined, type: AsmFeatureType) {
@@ -143,7 +144,7 @@ export function AsmPatternPanel(props: PanelProps) {
   const setDirection = (i: number, patch: Partial<AsmPatternDirection>) =>
     panel.update((f) => ({ directions: f.directions.map((d, j) => (j === i ? { ...d, ...patch } : d)) }));
   return (
-    <PanelCard title="Component Pattern" icon={<PatternIcon size={14} color="#6366f1" />} onClose={close}>
+    <PanelCard title="Component Pattern" icon={<PatternIcon size={14} color={H.indigo} />} onClose={close}>
       <PickList
         label="Instances"
         items={instanceLabels(services.editor.document, panel.assembly, form.instances)}
@@ -337,7 +338,7 @@ export function AsmMirrorPanel(props: PanelProps) {
   const { form } = panel;
   const plane = form.plane;
   return (
-    <PanelCard title="Component Mirror" icon={<MirrorIcon size={14} color="#6366f1" />} onClose={close}>
+    <PanelCard title="Component Mirror" icon={<MirrorIcon size={14} color={H.indigo} />} onClose={close}>
       <PickList
         label="Instances"
         items={instanceLabels(services.editor.document, panel.assembly, form.instances)}
@@ -430,7 +431,7 @@ export function AsmReplicatePanel(props: PanelProps) {
   if (!panel) return null;
   const { form } = panel;
   return (
-    <PanelCard title="Replicate" icon={<CopyPlus size={14} color="#6366f1" />} onClose={close}>
+    <PanelCard title="Replicate" icon={<CopyPlus size={14} color={H.indigo} />} onClose={close}>
       <PickList
         label="Instances"
         items={instanceLabels(services.editor.document, panel.assembly, form.instances)}

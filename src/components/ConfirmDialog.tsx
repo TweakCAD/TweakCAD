@@ -16,6 +16,7 @@
  *   return <>{element}<App /></>;
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { T } from '../app/theme/tokens';
 
 export type ConfirmOptions = {
   title: string;
@@ -56,8 +57,8 @@ export function ConfirmDialog({ open, options, onConfirm, onCancel }: DialogProp
   }
 
   const tone = options.tone ?? 'default';
-  const confirmBg = tone === 'danger' ? '#dc2626' : '#1a6fd1';
-  const confirmHoverBg = tone === 'danger' ? '#b91c1c' : '#1557a0';
+  const confirmBg = tone === 'danger' ? T.danger : T.accent;
+  const confirmHoverBg = tone === 'danger' ? T.dangerStrong : T.accentHover;
 
   return (
     <dialog ref={ref} onClick={onDialogClick} onCancel={onDialogCancel} style={styles.dialog}>
@@ -70,10 +71,10 @@ export function ConfirmDialog({ open, options, onConfirm, onCancel }: DialogProp
             onClick={onCancel}
             style={styles.cancelBtn}
             onMouseEnter={(e) => {
-              (e.currentTarget as HTMLButtonElement).style.background = '#ebebeb';
+              (e.currentTarget as HTMLButtonElement).style.background = T.surface4;
             }}
             onMouseLeave={(e) => {
-              (e.currentTarget as HTMLButtonElement).style.background = '#f5f5f5';
+              (e.currentTarget as HTMLButtonElement).style.background = T.surface3;
             }}
           >
             {options.cancelLabel ?? 'Cancel'}
@@ -156,9 +157,9 @@ const styles: Record<string, React.CSSProperties> = {
     padding: 0,
     border: 'none',
     borderRadius: 10,
-    boxShadow: '0 20px 50px rgba(0, 0, 0, 0.2)',
-    background: '#ffffff',
-    color: '#333',
+    boxShadow: `0 20px 50px ${T.shadowStrong}`,
+    background: T.surface,
+    color: T.text,
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   },
   body: {
@@ -171,13 +172,13 @@ const styles: Record<string, React.CSSProperties> = {
     margin: 0,
     fontSize: 15,
     fontWeight: 600,
-    color: '#222',
+    color: T.textStrong,
   },
   message: {
     margin: 0,
     fontSize: 13,
     lineHeight: 1.5,
-    color: '#555',
+    color: T.textSecondary,
   },
   actions: {
     display: 'flex',
@@ -189,9 +190,9 @@ const styles: Record<string, React.CSSProperties> = {
     padding: '7px 14px',
     fontSize: 13,
     fontWeight: 500,
-    background: '#f5f5f5',
-    color: '#333',
-    border: '1px solid #d0d0d0',
+    background: T.surface3,
+    color: T.text,
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 6,
     cursor: 'pointer',
     transition: 'background 0.12s',
@@ -201,7 +202,7 @@ const styles: Record<string, React.CSSProperties> = {
     padding: '7px 14px',
     fontSize: 13,
     fontWeight: 500,
-    color: '#fff',
+    color: T.onAccent,
     border: 'none',
     borderRadius: 6,
     cursor: 'pointer',

@@ -17,6 +17,7 @@ import { EvaluationService } from '@tweakcad/worker/src/v2/service/service';
 import { raycast } from '@tweakcad/worker/src/v2/service/testKit';
 import type { Display, FrameDisplay } from '@tweakcad/worker/src/v2/service/types';
 import { SketchSession, type SketchPointer } from '../../sketcher';
+import { TEST_SCENE } from '../../sketcher/testKit';
 import { bootApp, type AppServiceClient, type AppServices } from '../services';
 import { MemoryWorkingCopy } from '../storage/workingCopy';
 import {
@@ -89,7 +90,16 @@ function drawCircle(s: AppServices, part: string, sketch: string, u: number, v: 
   const frame = sketchesOf(s.display.getState().display, part).find((x) => x.feature === sketch)?.frame as FrameDisplay;
   expect(frame).toBeDefined();
   const session = new SketchSession(
-    { editor: s.editor, part, feature: sketch, frame, group: new THREE.Group(), requestRender: () => undefined },
+    {
+      editor: s.editor,
+      part,
+      feature: sketch,
+      frame,
+      group: new THREE.Group(),
+      requestRender: () => undefined,
+      scene: () => TEST_SCENE,
+      onSceneChange: () => () => undefined,
+    },
     gcs,
   );
   const event = (type: SketchPointer['type'], a: number, b: number): SketchPointer => ({

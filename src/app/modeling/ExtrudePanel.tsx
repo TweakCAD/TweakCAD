@@ -79,6 +79,7 @@ import { profileKey, profilesSketch, startingProfiles, toggleProfile } from './p
 import { useProfileSketches } from './profileSketches';
 import { takeClicks } from './viewportClicks';
 import { TARGET_PICKING, TargetBodies, toggleTarget } from './TargetBodies';
+import { T } from '../theme/tokens';
 
 /** Milliseconds a form change waits before the preview follows it. */
 const PREVIEW_DELAY = 150;
@@ -586,7 +587,7 @@ export function ExtrudePanel({ services, request, viewport, close }: PanelProps)
   };
 
   return (
-    <PanelCard title="Extrude" icon={<ExtrudeIcon size={14} color="#1a6fd1" />} onClose={close}>
+    <PanelCard title="Extrude" icon={<ExtrudeIcon size={14} color={T.accent} />} onClose={close}>
       <ProfileRow
         profiles={profiles}
         sketchName={sketchName}
@@ -724,7 +725,7 @@ const sideHeading: React.CSSProperties = {
   ...styles.sectionLabel,
   padding: '6px 12px 0',
   marginBottom: 0,
-  borderTop: '1px solid #f0f0f0',
+  borderTop: `1px solid ${T.borderSubtle}`,
 };
 
 function FaceSlot({
@@ -750,8 +751,8 @@ function FaceSlot({
         aria-pressed={armed}
         style={{
           ...styles.pickBox,
-          borderColor: armed ? '#a8cef0' : '#eee',
-          background: armed ? '#f0f7fe' : '#fafafa',
+          borderColor: armed ? T.accentBorder : T.borderSubtle,
+          background: armed ? T.accentFaint : T.surface2,
         }}
         onClick={onArm}
         onKeyDown={(e) => {

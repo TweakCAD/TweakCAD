@@ -1,6 +1,13 @@
 import type * as THREE from 'three';
 import type { Editor } from '@tweakcad/editor';
 import type { FrameDisplay } from '@tweakcad/worker/src/v2/service/types';
+import type { SketchPalette } from '../app/theme/scene';
+
+/** How the view draws a sketch: the theme's sketch colours, and how far the sketch grid reaches at least (mm across). */
+export interface SketchScene {
+  palette: SketchPalette;
+  gridSize: number;
+}
 
 /** What the app gives a sketch session. Coordinates are the part's frame. */
 export interface SketchHost {
@@ -14,6 +21,10 @@ export interface SketchHost {
   /** Added to the scene by the shell, in part coordinates; the session owns its children. */
   group: THREE.Group;
   requestRender(): void;
+  /** How the view draws the sketch now. */
+  scene(): SketchScene;
+  /** Calls `listener` when `scene()` changes; returns a function that stops it. */
+  onSceneChange(listener: () => void): () => void;
 }
 
 export interface SketchPointer {

@@ -17,8 +17,8 @@ import {
 } from '@tweakcad/format';
 import { FLAG, INTEGER, RATIO, TEXT, type Evaluation, type Json } from '../context';
 
-/** The colour of a body no attribute colours. */
-export const DEFAULT_COLOR = '#6699cc';
+/** The colour a 3MF export gives a body no attribute colours, when other bodies are coloured. */
+export const EXPORT_DEFAULT_COLOR = '#6699cc';
 
 /** The properties one attribute sets, read. Absent: not set. */
 export interface Properties {

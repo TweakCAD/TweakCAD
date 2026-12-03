@@ -12,6 +12,8 @@ import { X } from 'lucide-react';
 // lands in cadIcons.tsx — same pattern as Revolve reused the existing icon.
 import { PatternIcon } from '../icons/cadIcons.tsx';
 import { PanelHeader } from './PanelHeader.tsx';
+import { T } from '../app/theme/tokens';
+import { H } from '../app/theme/hues';
 
 // ---- Types ----
 
@@ -100,7 +102,7 @@ export function LoftDialog({
       <div style={styles.panel}>
         <PanelHeader
           title="Loft"
-          icon={<PatternIcon size={14} color="#eab308" />}
+          icon={<PatternIcon size={14} color={H.yellow} />}
           onClose={onCancel}
           closeTitle="Cancel (Esc)"
         />
@@ -121,10 +123,10 @@ export function LoftDialog({
                   onClick={() => onRemoveProfile(p.key)}
                   title="Remove from loft"
                   onMouseEnter={(e) => {
-                    (e.currentTarget as HTMLButtonElement).style.color = '#dc2626';
+                    (e.currentTarget as HTMLButtonElement).style.color = T.danger;
                   }}
                   onMouseLeave={(e) => {
-                    (e.currentTarget as HTMLButtonElement).style.color = '#888';
+                    (e.currentTarget as HTMLButtonElement).style.color = T.textMuted;
                   }}
                 >
                   <X size={11} />
@@ -176,10 +178,10 @@ export function LoftDialog({
             style={styles.cancelBtn}
             onClick={onCancel}
             onMouseEnter={(e) => {
-              (e.currentTarget as HTMLButtonElement).style.background = '#eee';
+              (e.currentTarget as HTMLButtonElement).style.background = T.surface4;
             }}
             onMouseLeave={(e) => {
-              (e.currentTarget as HTMLButtonElement).style.background = '#f5f5f5';
+              (e.currentTarget as HTMLButtonElement).style.background = T.surface3;
             }}
           >
             Cancel
@@ -193,10 +195,10 @@ export function LoftDialog({
             onClick={handleConfirm}
             disabled={!canConfirm}
             onMouseEnter={(e) => {
-              if (canConfirm) (e.currentTarget as HTMLButtonElement).style.background = '#a16207';
+              if (canConfirm) (e.currentTarget as HTMLButtonElement).style.background = H.yellowDeep;
             }}
             onMouseLeave={(e) => {
-              if (canConfirm) (e.currentTarget as HTMLButtonElement).style.background = '#eab308';
+              if (canConfirm) (e.currentTarget as HTMLButtonElement).style.background = H.yellow;
             }}
             title={canConfirm ? 'Build loft' : `Pick at least ${MIN_PROFILES} profiles to enable`}
           >
@@ -215,18 +217,18 @@ function ToggleButton({ active, onClick, label }: { active: boolean; onClick: ()
     <button
       style={{
         ...styles.toggleBtn,
-        background: active ? '#fefce8' : '#f7f7f7',
-        color: active ? '#a16207' : '#666',
-        borderColor: active ? '#facc15' : '#e0e0e0',
+        background: active ? T.warningSoft : T.surface2,
+        color: active ? H.yellowDeep : T.textTertiary,
+        borderColor: active ? H.yellowLight : T.border,
         fontWeight: active ? 600 : 400,
       }}
       onClick={onClick}
       title={label}
       onMouseEnter={(e) => {
-        if (!active) (e.currentTarget as HTMLButtonElement).style.background = '#ebebeb';
+        if (!active) (e.currentTarget as HTMLButtonElement).style.background = T.surface4;
       }}
       onMouseLeave={(e) => {
-        (e.currentTarget as HTMLButtonElement).style.background = active ? '#fefce8' : '#f7f7f7';
+        (e.currentTarget as HTMLButtonElement).style.background = active ? T.warningSoft : T.surface2;
       }}
     >
       {label}
@@ -245,10 +247,10 @@ const styles: Record<string, React.CSSProperties> = {
     pointerEvents: 'auto',
   },
   panel: {
-    background: '#fff',
-    border: '1px solid #d0d0d0',
+    background: T.surface,
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 10,
-    boxShadow: '0 4px 20px rgba(0,0,0,0.12)',
+    boxShadow: `0 4px 20px ${T.shadow}`,
     width: 300,
     padding: 0,
     overflow: 'hidden',
@@ -258,14 +260,14 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: 'center',
     gap: 8,
     padding: '10px 12px',
-    borderBottom: '1px solid #e8e8e8',
-    background: '#fafafa',
+    borderBottom: `1px solid ${T.borderSubtle}`,
+    background: T.surface2,
   },
   headerTitle: {
     flex: 1,
     fontSize: 13,
     fontWeight: 600,
-    color: '#333',
+    color: T.text,
   },
   closeBtn: {
     width: 24,
@@ -276,19 +278,19 @@ const styles: Record<string, React.CSSProperties> = {
     border: 'none',
     background: 'transparent',
     borderRadius: 4,
-    color: '#888',
+    color: T.textMuted,
     cursor: 'pointer',
     padding: 0,
     transition: 'background 0.1s',
   },
   section: {
     padding: '10px 12px',
-    borderBottom: '1px solid #f0f0f0',
+    borderBottom: `1px solid ${T.borderSubtle}`,
   },
   sectionLabel: {
     fontSize: 11,
     fontWeight: 600,
-    color: '#888',
+    color: T.textMuted,
     textTransform: 'uppercase',
     letterSpacing: 0.3,
     marginBottom: 6,
@@ -302,7 +304,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   emptyHint: {
     fontSize: 11,
-    color: '#aaa',
+    color: T.textDisabled,
     fontStyle: 'italic',
     padding: '4px 0',
   },
@@ -311,8 +313,8 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: 'center',
     gap: 8,
     padding: '4px 6px',
-    background: '#fafafa',
-    border: '1px solid #eee',
+    background: T.surface2,
+    border: `1px solid ${T.borderSubtle}`,
     borderRadius: 4,
   },
   profileIndex: {
@@ -321,8 +323,8 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
-    background: '#fefce8',
-    color: '#a16207',
+    background: T.warningSoft,
+    color: H.yellowDeep,
     borderRadius: 4,
     fontSize: 10,
     fontWeight: 700,
@@ -331,7 +333,7 @@ const styles: Record<string, React.CSSProperties> = {
   profileLabel: {
     flex: 1,
     fontSize: 12,
-    color: '#333',
+    color: T.text,
     overflow: 'hidden',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
@@ -344,7 +346,7 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: 'center',
     border: 'none',
     background: 'transparent',
-    color: '#888',
+    color: T.textMuted,
     cursor: 'pointer',
     borderRadius: 3,
     padding: 0,
@@ -361,18 +363,18 @@ const styles: Record<string, React.CSSProperties> = {
     flex: 1,
     height: 28,
     padding: '0 6px',
-    border: '1px solid #d0d0d0',
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 5,
     fontSize: 12,
-    background: '#fff',
-    color: '#333',
+    background: T.surface,
+    color: T.text,
     outline: 'none',
     cursor: 'pointer',
   },
   label: {
     fontSize: 11,
     fontWeight: 600,
-    color: '#888',
+    color: T.textMuted,
     textTransform: 'uppercase',
     letterSpacing: 0.3,
     flexShrink: 0,
@@ -384,12 +386,12 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 8,
     cursor: 'pointer',
     fontSize: 12,
-    color: '#333',
+    color: T.text,
     width: '100%',
   },
   checkboxLabel: {
     fontSize: 12,
-    color: '#333',
+    color: T.text,
   },
   toggleGroup: {
     display: 'flex',
@@ -403,13 +405,13 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 4,
     height: 26,
     padding: '0 10px',
-    border: '1px solid #e0e0e0',
+    border: `1px solid ${T.border}`,
     borderRadius: 4,
     cursor: 'pointer',
     fontSize: 11,
     fontWeight: 400,
-    color: '#666',
-    background: '#f7f7f7',
+    color: T.textTertiary,
+    background: T.surface2,
     transition: 'background 0.1s, color 0.1s',
     whiteSpace: 'nowrap',
   },
@@ -418,15 +420,15 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 8,
     padding: '8px 12px 12px',
     justifyContent: 'flex-end',
-    borderTop: '1px solid #e8e8e8',
+    borderTop: `1px solid ${T.borderSubtle}`,
   },
   cancelBtn: {
     height: 30,
     padding: '0 14px',
-    border: '1px solid #d0d0d0',
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 5,
-    background: '#f5f5f5',
-    color: '#555',
+    background: T.surface3,
+    color: T.textSecondary,
     cursor: 'pointer',
     fontSize: 12,
     fontWeight: 500,
@@ -437,8 +439,8 @@ const styles: Record<string, React.CSSProperties> = {
     padding: '0 20px',
     border: 'none',
     borderRadius: 5,
-    background: '#eab308',
-    color: '#fff',
+    background: H.yellow,
+    color: T.onAccent,
     fontSize: 12,
     fontWeight: 600,
     transition: 'background 0.1s, opacity 0.1s',

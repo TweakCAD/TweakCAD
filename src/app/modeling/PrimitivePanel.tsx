@@ -47,6 +47,8 @@ import {
   useTreeClicks,
   type PanelSpec,
 } from './usePanel';
+import { T } from '../theme/tokens';
+import { H } from '../theme/hues';
 
 const SHAPES = Object.keys(SHAPE_FIELDS) as PrimitiveShape[];
 
@@ -258,7 +260,7 @@ export function PrimitivePanel(props: PanelProps) {
   };
   const note = drawingBase ? nextClick(form.shape, first) : hint;
   return (
-    <PanelCard title={SHAPE_NAMES[form.shape]} icon={SHAPE_ICONS[form.shape](14, '#14b8a6')} onClose={props.close}>
+    <PanelCard title={SHAPE_NAMES[form.shape]} icon={SHAPE_ICONS[form.shape](14, H.teal)} onClose={props.close}>
       {!form.keptFrame && (
         <PickList
           label="Plane"
@@ -293,7 +295,7 @@ export function PrimitivePanel(props: PanelProps) {
       ))}
       {form.keptFrame ? (
         <Row label="Position">
-          <span style={{ fontSize: 12, color: '#555' }}>Attached</span>
+          <span style={{ fontSize: 12, color: T.textSecondary }}>Attached</span>
         </Row>
       ) : (
         <XyzRow

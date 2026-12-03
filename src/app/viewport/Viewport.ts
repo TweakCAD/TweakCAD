@@ -3,9 +3,10 @@
  * pointer picks into the model scene. React lays out the panels around it;
  * this class owns the canvas.
  *
- * Camera controls are the modelling view's: left or right drag orbits,
- * middle drag pans, the wheel zooms toward the cursor, standard views
- * animate. Frames are drawn on demand.
+ * The mouse orbits, pans and zooms as the navigation settings say
+ * (`navigation.ts`); standard views animate. Frames are drawn on demand.
+ * How it draws (background, grid, shading, colours) is the `SceneLook`
+ * given to `setLook`.
  *
  * A pointer handler (a sketch session, a tool) sees every pointer event
  * first; when it takes one, the view neither orbits nor picks.
@@ -26,8 +27,13 @@ import {
   type CameraFraming,
 } from '@tweakcad/viewport/src/cameraFraming';
 import type { FrameDisplay, Vec3 } from '@tweakcad/worker/src/v2/service/types';
+import type { AppSettings } from '../../storage/appSettings';
+import type { ScenePalette } from '../theme/scene';
 import type { SelectionItem } from '../selection';
+import { backdropTexture } from './backdrop';
+import { HOUSE_LOOK, sectionCapColor, type SceneLook } from './look';
 import { ModelScene, SECTION_STENCIL_ORDER } from './ModelScene';
+import { dragAction, dragZoom, wheelZoom, zoomRadius, type DragAction } from './navigation';
 import { PICK_PIXELS } from './style';
 
 /** Pixels the pointer may move between press and release for a click. */
@@ -58,8 +64,6 @@ export interface PickModifiers {
   ctrl: boolean;
 }
 
-/** The fill of a section's cap, a lighter shade of the default body colour. */
-const SECTION_CAP_COLOR = 0xa9c0d8;
 const SECTION_FILL = 0x10b981;
 const SECTION_OUTLINE = 0x059669;
 
@@ -101,16 +105,72 @@ export function viewAlong(normal: Vec3): { theta: number; phi: number } {
   return { theta, phi };
 }
 
-/**
- * The ground grid, drawn as a backdrop: first, writing no depth, so every
- * body draws over it, even where a body reaches below the ground.
- */
-export function groundGrid(): THREE.GridHelper {
-  const grid = new THREE.GridHelper(200, 20, 0xcccccc, 0xe0e0e0);
-  grid.renderOrder = -1;
-  for (const m of ([] as THREE.Material[]).concat(grid.material)) m.depthWrite = false;
-  return grid;
+/** The ground grid's spacing, in millimetres, when it has room for every line. */
+const GRID_SPACING = 10;
+/** Past this many lines across, the grid draws every tenth line, and so on. */
+const GRID_LINES = 200;
+
+/** The spacing of a ground grid `size` across: 10 mm, coarsened tenfold until at most 200 lines cross it. */
+export function gridStep(size: number): number {
+  let step = GRID_SPACING;
+  while (size / step > GRID_LINES) step *= 10;
+  return step;
 }
+
+/**
+ * The ground grid on the XZ plane, `size` across and centred on the origin,
+ * its two lines through the origin stronger. The coloured axes are the
+ * part's origin axes, shown from its Origin. It is drawn as a backdrop:
+ * first, writing no depth, so every body draws over it, even where a body
+ * reaches below the ground.
+ */
+export function groundGrid(size: number, palette: ScenePalette['grid']): THREE.Group {
+  const half = size / 2;
+  const step = gridStep(size);
+  const lines: number[] = [];
+  const across = (v: number) => lines.push(v, 0, -half, v, 0, half, -half, 0, v, half, 0, v);
+  for (let i = Math.ceil(-half / step); i * step <= half + 1e-9; i++) if (i !== 0) across(i * step);
+  // The edge, where the size is not a whole number of steps.
+  if (Math.abs(half / step - Math.round(half / step)) > 1e-9) {
+    across(-half);
+    across(half);
+  }
+  const group = new THREE.Group();
+  group.name = 'ground grid';
+  const add = (points: number[], color: number, opacity: number) => {
+    const segments = new THREE.LineSegments(
+      new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(points, 3)),
+      new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: false }),
+    );
+    segments.renderOrder = -1;
+    segments.raycast = () => undefined;
+    group.add(segments);
+  };
+  add(lines, palette.line, palette.lineOpacity);
+  add([-half, 0, 0, half, 0, 0, 0, 0, -half, 0, 0, half], palette.center, palette.centerOpacity);
+  return group;
+}
+
+function disposeGroup(group: THREE.Group): void {
+  for (const child of group.children) {
+    const segments = child as THREE.LineSegments;
+    segments.geometry.dispose();
+    (segments.material as THREE.Material).dispose();
+  }
+}
+
+/**
+ * The vertical field of view, in degrees, of a picture `targetAspect` wide
+ * that holds everything a view `sourceAspect` wide shows at `fov`: wider
+ * where the picture is narrower than the view, unchanged otherwise.
+ */
+export function pictureFov(fov: number, sourceAspect: number, targetAspect: number): number {
+  const half = THREE.MathUtils.degToRad(fov) / 2;
+  const widen = Math.max(1, sourceAspect / targetAspect);
+  return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(half) * widen));
+}
+
+type Navigation = AppSettings['navigation'];
 
 export class Viewport {
   readonly model = new ModelScene();
@@ -120,14 +180,27 @@ export class Viewport {
   private readonly frames = new FrameGate();
   private readonly onInput = (): void => this.frames.request();
   private readonly raycaster = new THREE.Raycaster();
-  private readonly grid = groundGrid();
+  private look: SceneLook = HOUSE_LOOK;
+  private readonly lookListeners = new Set<() => void>();
+  private backdrop: THREE.Texture | null = null;
+  private grid = new THREE.Group();
+  /** A sketch draws its own grid: the ground grid hides meanwhile, whatever the setting. */
+  private gridHidden = false;
+  private navigation: Navigation = {
+    mouse: 'tweakcad',
+    invertZoom: false,
+    zoomToPointer: true,
+    orbitAround: 'center',
+  };
   private disposed = false;
   private readonly cleanups: (() => void)[] = [];
 
   private spherical = new THREE.Spherical(50, Math.PI / 3, Math.PI / 4);
   private target = new THREE.Vector3();
-  private dragging = false;
-  private dragButton = -1;
+  /** What the drag under way does, or null when there is none. */
+  private drag: DragAction | null = null;
+  /** The point an orbit turns about, when it is not the view's centre. */
+  private orbitPivot: THREE.Vector3 | null = null;
   private lastMouse = { x: 0, y: 0 };
   private downAt: { x: number; y: number } | null = null;
   private pointerTaken = false;
@@ -149,12 +222,11 @@ export class Viewport {
     // preserveDrawingBuffer lets screenshots read the canvas back.
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, stencil: true });
     this.renderer.setPixelRatio(window.devicePixelRatio);
-    this.renderer.setClearColor(0xf0f0f0, 1);
     // Materials carry their own clipping planes (the section view).
     this.renderer.localClippingEnabled = true;
     this.scene.add(this.model.root);
     this.setupLighting();
-    this.scene.add(this.grid);
+    this.applyLook(HOUSE_LOOK, true);
     this.updateCamera();
     this.setupControls(canvas);
     for (const type of RENDER_ON_INPUT) window.addEventListener(type, this.onInput, { capture: true, passive: true });
@@ -171,11 +243,55 @@ export class Viewport {
     return this.frames.hold();
   }
 
-  /** The ground grid on or off (off while a sketch draws its own). */
-  setGridVisible(visible: boolean): void {
-    if (this.grid.visible === visible) return;
-    this.grid.visible = visible;
+  /** Hides the ground grid while a sketch draws its own, whatever the grid setting. */
+  setGridHidden(hidden: boolean): void {
+    if (this.gridHidden === hidden) return;
+    this.gridHidden = hidden;
+    this.grid.visible = this.look.grid.visible && !hidden;
     this.requestRender();
+  }
+
+  /** Draws in `look` from the next frame, and tells the look's listeners. */
+  setLook(look: SceneLook): void {
+    if (look === this.look) return;
+    this.applyLook(look, false);
+    this.requestRender();
+    for (const listener of this.lookListeners) listener();
+  }
+
+  /** How the view draws now. */
+  getLook(): SceneLook {
+    return this.look;
+  }
+
+  /** Calls `listener` after each `setLook`; returns a function that stops it. */
+  onLookChange(listener: () => void): () => void {
+    this.lookListeners.add(listener);
+    return () => this.lookListeners.delete(listener);
+  }
+
+  /** How the mouse moves the view from the next press. */
+  setNavigation(navigation: Navigation): void {
+    this.navigation = { ...navigation };
+  }
+
+  private applyLook(look: SceneLook, first: boolean): void {
+    const before = this.look;
+    this.look = look;
+    if (first || look.palette.backdrop !== before.palette.backdrop) {
+      this.backdrop?.dispose();
+      this.backdrop = backdropTexture(look.palette.backdrop);
+      this.scene.background = this.backdrop;
+    }
+    if (first || look.grid.size !== before.grid.size || look.palette.grid !== before.palette.grid) {
+      this.scene.remove(this.grid);
+      disposeGroup(this.grid);
+      this.grid = groundGrid(look.grid.size, look.palette.grid);
+      this.scene.add(this.grid);
+    }
+    this.grid.visible = look.grid.visible && !this.gridHidden;
+    if (this.section) (this.section.cap.material as THREE.MeshPhongMaterial).color.setHex(sectionCapColor(look));
+    this.model.setLook(look);
   }
 
   /** The scene, for a session that draws into it. */
@@ -293,13 +409,13 @@ export class Viewport {
 
   zoomIn(): void {
     this.animFraming = null;
-    this.spherical.radius = Math.max(1, this.spherical.radius * 0.8);
+    this.spherical.radius = this.zoomTo(this.spherical.radius * 0.8);
     this.updateCamera();
   }
 
   zoomOut(): void {
     this.animFraming = null;
-    this.spherical.radius = Math.min(1000, this.spherical.radius * 1.25);
+    this.spherical.radius = this.zoomTo(this.spherical.radius * 1.25);
     this.updateCamera();
   }
 
@@ -366,12 +482,59 @@ export class Viewport {
 
   /** The canvas as a JPEG data URL, with a camera move that is under way finished first. */
   screenshot(quality = 0.8): string {
-    if (this.animating) {
-      this.animStartTime = performance.now() - this.animDuration;
-      this.updateAnimation();
-    }
+    this.finishAnimation();
     this.renderer.render(this.scene, this.camera);
     return this.renderer.domElement.toDataURL('image/jpeg', quality);
+  }
+
+  /**
+   * The view drawn once at `width` × `height` pixels in `look`, as a copy;
+   * the canvas keeps its own size and look. Where the picture's shape
+   * differs from the view's, its field widens, so everything on screen is
+   * in it. Null where the copy cannot be made.
+   */
+  picture(look: SceneLook, width: number, height: number): OffscreenCanvas | null {
+    if (typeof OffscreenCanvas === 'undefined') return null;
+    this.finishAnimation();
+    const own = this.look;
+    const size = this.renderer.getSize(new THREE.Vector2());
+    const ratio = this.renderer.getPixelRatio();
+    const { fov, aspect } = this.camera;
+    const copy = new OffscreenCanvas(width, height);
+    try {
+      this.applyLook(look, false);
+      this.renderer.setPixelRatio(1);
+      this.renderer.setSize(width, height, false);
+      this.camera.aspect = width / height;
+      this.camera.fov = pictureFov(fov, aspect, this.camera.aspect);
+      this.camera.updateProjectionMatrix();
+      this.renderer.render(this.scene, this.camera);
+      copy.getContext('2d')?.drawImage(this.renderer.domElement, 0, 0);
+    } finally {
+      this.applyLook(own, false);
+      this.renderer.setPixelRatio(ratio);
+      this.renderer.setSize(size.x, size.y, false);
+      this.camera.fov = fov;
+      this.camera.aspect = aspect;
+      this.camera.updateProjectionMatrix();
+      this.renderer.render(this.scene, this.camera);
+    }
+    return copy;
+  }
+
+  /**
+   * The camera's distance after zooming toward `wanted`: zooming out stops
+   * at 1000 mm or twice the ground grid's size, whichever is more.
+   */
+  private zoomTo(wanted: number): number {
+    return zoomRadius(this.spherical.radius, wanted, Math.max(1000, 2 * this.look.grid.size));
+  }
+
+  /** Ends a camera move under way at its end. */
+  private finishAnimation(): void {
+    if (!this.animating) return;
+    this.animStartTime = performance.now() - this.animDuration;
+    this.updateAnimation();
   }
 
   // ---- Section ----
@@ -435,7 +598,7 @@ export class Viewport {
     const cap = new THREE.Mesh(
       geometry,
       new THREE.MeshPhongMaterial({
-        color: SECTION_CAP_COLOR,
+        color: sectionCapColor(this.look),
         specular: 0x111111,
         shininess: 10,
         side: THREE.DoubleSide,
@@ -503,6 +666,9 @@ export class Viewport {
     for (const type of RENDER_ON_INPUT) window.removeEventListener(type, this.onInput, { capture: true });
     for (const c of this.cleanups) c();
     this.model.dispose();
+    this.scene.remove(this.grid);
+    disposeGroup(this.grid);
+    this.backdrop?.dispose();
     this.renderer.dispose();
   }
 
@@ -560,6 +726,31 @@ export class Viewport {
     }
   }
 
+  /**
+   * Orbits by a drag of `dx`, `dy` pixels: about the view's centre, or with
+   * a pivot, turning the camera and its centre together about the pivot,
+   * so the point under the pointer stays put.
+   */
+  private orbit(dx: number, dy: number): void {
+    const before = this.camera.quaternion.clone();
+    this.spherical.theta -= dx * 0.005;
+    this.spherical.phi = Math.max(0.1, Math.min(Math.PI - 0.1, this.spherical.phi - dy * 0.005));
+    const pivot = this.orbitPivot;
+    if (!pivot) return;
+    // The turn the camera makes about its centre, applied about the pivot instead.
+    this.camera.position.setFromSpherical(this.spherical).add(this.target);
+    this.camera.lookAt(this.target);
+    const turn = this.camera.quaternion.clone().multiply(before.invert());
+    this.target.sub(pivot).applyQuaternion(turn).add(pivot);
+  }
+
+  /** Where the pointer meets the shown bodies, or null over empty space. */
+  private pointOnBodies(clientX: number, clientY: number): THREE.Vector3 | null {
+    if (!this.rayAt(clientX, clientY)) return null;
+    this.scene.updateMatrixWorld();
+    return this.model.surfacePoint(this.raycaster);
+  }
+
   private pointerEvent(type: ViewportPointer['type'], e: MouseEvent): boolean {
     if (!this.pointerHandler) return false;
     return this.pointerHandler({
@@ -600,8 +791,15 @@ export class Viewport {
         this.pointerTaken = true;
         return;
       }
-      this.dragging = true;
-      this.dragButton = e.button;
+      this.drag = dragAction(this.navigation.mouse, {
+        button: e.button,
+        shift: e.shiftKey,
+        ctrl: e.ctrlKey || e.metaKey,
+      });
+      this.orbitPivot =
+        this.drag === 'orbit' && this.navigation.orbitAround === 'pointer'
+          ? this.pointOnBodies(e.clientX, e.clientY)
+          : null;
       this.lastMouse = { x: e.clientX, y: e.clientY };
       this.downAt = e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
       e.preventDefault();
@@ -609,24 +807,25 @@ export class Viewport {
 
     on('mousemove', (e) => {
       const taken = this.pointerEvent('move', e);
-      if (!this.dragging) {
+      if (!this.drag) {
+        // A press that neither orbits, pans nor zooms still picks, and the pointer still hovers while it is held.
         if (!taken && this.picking && !this.pointerTaken) this.hoverListener?.(this.pickAt(e.clientX, e.clientY));
         else if (taken) this.hoverListener?.(null);
         return;
       }
       const dx = e.clientX - this.lastMouse.x;
       const dy = e.clientY - this.lastMouse.y;
-      if (this.dragButton === 1) {
+      this.animFraming = null;
+      if (this.drag === 'pan') {
         const speed = 0.05 * this.spherical.radius * 0.01;
         const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 0);
         const up = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 1);
-        this.animFraming = null;
         this.target.addScaledVector(right, -dx * speed).addScaledVector(up, dy * speed);
+      } else if (this.drag === 'zoom') {
+        this.spherical.radius = this.zoomTo(this.spherical.radius * dragZoom(dy, this.navigation.invertZoom));
       } else {
         this.animating = false;
-        this.animFraming = null;
-        this.spherical.theta -= dx * 0.005;
-        this.spherical.phi = Math.max(0.1, Math.min(Math.PI - 0.1, this.spherical.phi - dy * 0.005));
+        this.orbit(dx, dy);
       }
       this.updateCamera();
       this.lastMouse = { x: e.clientX, y: e.clientY };
@@ -641,13 +840,13 @@ export class Viewport {
         }
       }
       this.downAt = null;
-      this.dragging = false;
-      this.dragButton = -1;
+      this.drag = null;
+      this.orbitPivot = null;
     });
 
     on('mouseleave', () => {
-      this.dragging = false;
-      this.dragButton = -1;
+      this.drag = null;
+      this.orbitPivot = null;
       this.downAt = null;
       this.hoverListener?.(null);
     });
@@ -657,8 +856,8 @@ export class Viewport {
       (e) => {
         e.preventDefault();
         this.animFraming = null;
-        const radius = Math.max(1, Math.min(1000, this.spherical.radius * (e.deltaY < 0 ? 0.9 : 1.1)));
-        if (this.rayAt(e.clientX, e.clientY)) {
+        const radius = this.zoomTo(this.spherical.radius * wheelZoom(e.deltaY, this.navigation.invertZoom));
+        if (this.navigation.zoomToPointer && this.rayAt(e.clientX, e.clientY)) {
           // Zoom toward the cursor: move the target toward the point under it, on the plane through the target.
           const view = new THREE.Vector3();
           this.camera.getWorldDirection(view);

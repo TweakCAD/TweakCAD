@@ -17,6 +17,11 @@ import { ALL_PICKS } from './ModelScene';
 import { Viewport, viewAlong } from './Viewport';
 import { sectionCut, sectionDistance } from './sectionCut';
 import { earlyDisplay } from '../display/earlyDisplay';
+import { getAppSettings, subscribeAppSettings } from '../../storage/appSettings';
+import { currentTheme, subscribeTheme } from '../theme/theme';
+import { SCENE_PALETTES } from '../theme/scene';
+import { useTheme } from '../../hooks/useTheme';
+import { sceneLook } from './look';
 
 export interface ViewportViewProps {
   services: AppServices;
@@ -31,6 +36,7 @@ export function ViewportView({ services, onViewport, children }: ViewportViewPro
   const containerRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState<Viewport | null>(null);
   const mode = useSlice(services.app, (s) => s.mode);
+  const theme = useTheme();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -121,6 +127,23 @@ export function ViewportView({ services, onViewport, children }: ViewportViewPro
     };
   }, [viewport, services]);
 
+  // How the view draws and how the mouse moves it follow the settings and the theme.
+  useEffect(() => {
+    if (!viewport) return;
+    const apply = () => {
+      const settings = getAppSettings();
+      viewport.setLook(sceneLook(settings, currentTheme()));
+      viewport.setNavigation(settings.navigation);
+    };
+    apply();
+    const offSettings = subscribeAppSettings(apply);
+    const offTheme = subscribeTheme(apply);
+    return () => {
+      offSettings();
+      offTheme();
+    };
+  }, [viewport]);
+
   // Selection and hover.
   useEffect(() => {
     if (!viewport) return;
@@ -161,7 +184,7 @@ export function ViewportView({ services, onViewport, children }: ViewportViewPro
       viewport.model.setOriginShown(shown);
       viewport.model.setPickFilter(picking ? new Set(picking.kinds) : ALL_PICKS);
       viewport.setPicking(!sketching);
-      viewport.setGridVisible(!sketching);
+      viewport.setGridHidden(sketching);
       viewport.requestRender();
     };
     apply();
@@ -238,6 +261,7 @@ export function ViewportView({ services, onViewport, children }: ViewportViewPro
     <div ref={containerRef} style={styles.container}>
       <canvas ref={canvasRef} style={styles.canvas} />
       <ViewCubeOverlay
+        palette={SCENE_PALETTES[theme].viewCube}
         onViewChange={(theta, phi) => viewport?.goToView(theta, phi)}
         getMainCameraQuaternion={() => (viewport ? new THREE.Quaternion().copy(viewport.getCameraQuaternion()) : null)}
       />

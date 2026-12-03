@@ -31,6 +31,8 @@ import {
 } from './sweep';
 import { TARGET_PICKING, TargetBodies, toggleTarget } from './TargetBodies';
 import { useClicks, useFeaturePanel, usePicking, useShownPicks, type PanelSpec } from './usePanel';
+import { T } from '../theme/tokens';
+import { H } from '../theme/hues';
 
 const SPEC: PanelSpec<SweepForm> = {
   type: 'core.sweep',
@@ -166,10 +168,10 @@ export function SweepPanel(props: PanelProps) {
   const sketchName = sketch ? String(findFeature(services.editor.document, sketch)?.name ?? 'Sketch') : 'Sketch';
 
   return (
-    <PanelCard title="Sweep" icon={<SweepIcon size={14} color="#eab308" />} onClose={close}>
+    <PanelCard title="Sweep" icon={<SweepIcon size={14} color={H.yellow} />} onClose={close}>
       {form.keptSection ? (
         <Row label="Profile">
-          <span style={{ fontSize: 12, color: '#2196f3' }}>Circle</span>
+          <span style={{ fontSize: 12, color: T.accentBright }}>Circle</span>
         </Row>
       ) : (
         <ProfileRow

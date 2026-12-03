@@ -34,6 +34,7 @@ import {
 } from '../icons/cadIcons';
 import { CONSTRAINT_KINDS, CONSTRAINT_LABELS, type ConstraintKind } from './constraints';
 import type { SketchOptions, SketchSession, SketchSessionState, SketchTool } from './session';
+import { T } from '../app/theme/tokens';
 
 type Icon = (props: { size?: number; color?: string }) => ReactElement;
 
@@ -159,7 +160,7 @@ export function SketchPalette({ session, onFinish }: SketchPaletteProps) {
                   style={{ ...styles.toolBtn, ...(active ? styles.toolBtnActive : {}) }}
                   onClick={() => session.constrain(kind)}
                 >
-                  <Icon size={18} {...(active ? { color: '#ffffff' } : {})} />
+                  <Icon size={18} {...(active ? { color: T.onAccent } : {})} />
                 </button>
               );
             })}
@@ -311,7 +312,7 @@ function ToolGrid({
             style={{ ...styles.toolBtn, ...(active ? styles.toolBtnActive : {}) }}
             onClick={() => session.setTool(t.id)}
           >
-            <Icon size={18} color={active ? '#ffffff' : '#444444'} />
+            <Icon size={18} color={active ? T.onAccent : T.textSecondary} />
           </button>
         );
       })}
@@ -345,15 +346,15 @@ const styles: Record<string, CSSProperties> = {
     width: 220,
     // Above the viewport toolbar in the bottom-right corner.
     maxHeight: 'calc(100% - 200px)',
-    background: '#ffffff',
-    borderLeft: '1px solid #d0d0d0',
-    borderTop: '1px solid #d0d0d0',
-    borderBottom: '1px solid #d0d0d0',
+    background: T.surface,
+    borderLeft: `1px solid ${T.borderStrong}`,
+    borderTop: `1px solid ${T.borderStrong}`,
+    borderBottom: `1px solid ${T.borderStrong}`,
     borderTopLeftRadius: 6,
     borderBottomLeftRadius: 6,
-    boxShadow: '0 4px 14px rgba(0,0,0,0.08)',
+    boxShadow: `0 4px 14px ${T.shadowWeak}`,
     fontSize: 12,
-    color: '#333',
+    color: T.text,
     zIndex: 10,
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
     display: 'flex',
@@ -366,9 +367,9 @@ const styles: Record<string, CSSProperties> = {
     fontSize: 11,
     fontWeight: 600,
     letterSpacing: 0.5,
-    color: '#555',
-    borderBottom: '1px solid #ececec',
-    background: '#f5f5f5',
+    color: T.textSecondary,
+    borderBottom: `1px solid ${T.borderSubtle}`,
+    background: T.surface3,
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -377,8 +378,8 @@ const styles: Record<string, CSSProperties> = {
     boxSizing: 'border-box',
   },
   headerButton: { border: 'none', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' },
-  section: { padding: '8px 12px', borderBottom: '1px solid #e8e8e8' },
-  sectionHeader: { fontSize: 12, fontWeight: 600, color: '#333', marginBottom: 6 },
+  section: { padding: '8px 12px', borderBottom: `1px solid ${T.borderSubtle}` },
+  sectionHeader: { fontSize: 12, fontWeight: 600, color: T.text, marginBottom: 6 },
   grid: { display: 'grid', gridTemplateColumns: 'repeat(6, 28px)', gap: 3 },
   toolBtn: {
     width: 28,
@@ -388,16 +389,16 @@ const styles: Record<string, CSSProperties> = {
     justifyContent: 'center',
     borderWidth: 1,
     borderStyle: 'solid',
-    borderColor: '#ccc',
+    borderColor: T.borderStrong,
     borderRadius: 3,
-    background: '#fff',
-    color: '#444',
+    background: T.surface,
+    color: T.textSecondary,
     cursor: 'pointer',
     padding: 0,
   },
-  toolBtnActive: { background: '#3b82f6', color: '#fff', borderColor: '#2563eb' },
+  toolBtnActive: { background: T.accentBright, color: T.onAccent, borderColor: T.accent },
   optionRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '3px 0' },
-  optionLabel: { color: '#444', fontSize: 12 },
+  optionLabel: { color: T.textSecondary, fontSize: 12 },
   checkbox: { margin: 0, cursor: 'pointer', width: 14, height: 14 },
   linetypeToggle: { display: 'flex', gap: 2 },
   linetypeBtn: {
@@ -408,43 +409,43 @@ const styles: Record<string, CSSProperties> = {
     justifyContent: 'center',
     borderWidth: 1,
     borderStyle: 'solid',
-    borderColor: '#ccc',
+    borderColor: T.borderStrong,
     borderRadius: 3,
-    background: '#fff',
-    color: '#666',
+    background: T.surface,
+    color: T.textTertiary,
     cursor: 'pointer',
     padding: 0,
   },
-  linetypeBtnActive: { background: '#3b82f6', color: '#fff', borderColor: '#2563eb' },
+  linetypeBtnActive: { background: T.accentBright, color: T.onAccent, borderColor: T.accent },
   message: {
     fontSize: 11,
-    color: '#92400e',
-    background: '#fffbeb',
-    border: '1px solid #fcd34d',
+    color: T.warningText,
+    background: T.warningSoft,
+    border: `1px solid ${T.warningBorder}`,
     borderRadius: 3,
     padding: '4px 6px',
   },
   propRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '2px 0' },
-  propLabel: { color: '#777', fontSize: 11 },
-  propValue: { color: '#333', fontWeight: 500, fontSize: 11, fontFamily: 'ui-monospace, monospace' },
+  propLabel: { color: T.textTertiary, fontSize: 11 },
+  propValue: { color: T.text, fontWeight: 500, fontSize: 11, fontFamily: 'ui-monospace, monospace' },
   removeBtn: {
     border: 'none',
     background: 'transparent',
-    color: '#999',
+    color: T.textFaint,
     cursor: 'pointer',
     padding: 2,
     display: 'inline-flex',
   },
-  finishSection: { padding: '10px 12px', marginTop: 'auto', borderTop: '1px solid #e8e8e8' },
+  finishSection: { padding: '10px 12px', marginTop: 'auto', borderTop: `1px solid ${T.borderSubtle}` },
   finishBtn: {
     width: '100%',
     padding: '7px 12px',
     fontSize: 12,
     fontWeight: 600,
-    border: '1px solid #d0d0d0',
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 4,
-    background: '#fff',
-    color: '#333',
+    background: T.surface,
+    color: T.text,
     cursor: 'pointer',
     textAlign: 'center',
   },
@@ -454,13 +455,13 @@ const styles: Record<string, CSSProperties> = {
     right: 0,
     width: 26,
     minHeight: 140,
-    background: '#f5f5f5',
-    borderLeft: '1px solid #d0d0d0',
-    borderTop: '1px solid #d0d0d0',
-    borderBottom: '1px solid #d0d0d0',
+    background: T.surface3,
+    borderLeft: `1px solid ${T.borderStrong}`,
+    borderTop: `1px solid ${T.borderStrong}`,
+    borderBottom: `1px solid ${T.borderStrong}`,
     borderTopLeftRadius: 6,
     borderBottomLeftRadius: 6,
-    boxShadow: '0 4px 14px rgba(0,0,0,0.08)',
+    boxShadow: `0 4px 14px ${T.shadowWeak}`,
     zIndex: 10,
     cursor: 'pointer',
     padding: '8px 0',
@@ -468,7 +469,7 @@ const styles: Record<string, CSSProperties> = {
     flexDirection: 'column',
     alignItems: 'center',
     gap: 8,
-    color: '#555',
+    color: T.textSecondary,
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   },
   collapsedLabel: {

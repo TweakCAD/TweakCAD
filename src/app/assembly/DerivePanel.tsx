@@ -16,6 +16,8 @@ import {
   sourceOfKey,
   type DeriveForm,
 } from './derive';
+import { T } from '../theme/tokens';
+import { H } from '../theme/hues';
 
 const SPEC: PanelSpec<DeriveForm> = {
   type: 'core.derive',
@@ -35,9 +37,9 @@ export function DerivePanel(props: PanelProps) {
     label: s.label,
   }));
   return (
-    <PanelCard title="Derive" icon={<Copy size={14} color="#6366f1" />} onClose={close}>
+    <PanelCard title="Derive" icon={<Copy size={14} color={H.indigo} />} onClose={close}>
       {sources.length === 0 ? (
-        <div style={{ fontSize: 12, color: '#666' }}>There is no other part to derive from yet.</div>
+        <div style={{ fontSize: 12, color: T.textTertiary }}>There is no other part to derive from yet.</div>
       ) : (
         <Select
           label="From"

@@ -15,6 +15,8 @@ import { exprText, fieldText } from '../modeling/feature';
 import { Actions, ErrorLine, ExprField, PanelCard, PickList, Row, styles } from '../modeling/panelKit';
 import { assemblyOf, explodedRow, instanceAt, instanceLabel, instanceOfPath, nextName, rowsOf } from './assembly';
 import { useAssemblyPanel, type AssemblyPanelSpec } from './usePanel';
+import { T } from '../theme/tokens';
+import { H } from '../theme/hues';
 
 interface Step {
   instances: string[];
@@ -130,7 +132,7 @@ export function ExplodedPanel(props: PanelProps) {
   const setStep = (i: number, patch: Partial<Step>) =>
     panel.update((f) => ({ steps: f.steps.map((s, j) => (j === i ? { ...s, ...patch } : s)) }));
   return (
-    <PanelCard title={form.name} icon={<Expand size={14} color="#6366f1" />} onClose={close}>
+    <PanelCard title={form.name} icon={<Expand size={14} color={H.indigo} />} onClose={close}>
       <Row label="Name">
         <input
           aria-label="Name"
@@ -140,7 +142,7 @@ export function ExplodedPanel(props: PanelProps) {
         />
       </Row>
       {form.steps.map((s, i) => (
-        <div key={i} onClick={() => setActive(i)} style={{ borderTop: '1px solid #eee', paddingTop: 4 }}>
+        <div key={i} onClick={() => setActive(i)} style={{ borderTop: `1px solid ${T.borderSubtle}`, paddingTop: 4 }}>
           <PickList
             label={`Step ${i + 1}`}
             items={s.instances.map((inst) => ({

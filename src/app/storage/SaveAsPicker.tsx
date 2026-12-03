@@ -15,6 +15,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { SaasState } from '../../storage/saasState.ts';
 import { generateProjectName, UNTITLED } from '../../storage/projectName.ts';
+import { T } from '../theme/tokens';
 
 export type SaveAsPickerProps = {
   open: boolean;
@@ -114,10 +115,10 @@ export function SaveAsPicker({
           }}
           style={styles.row}
           onMouseEnter={(e) => {
-            (e.currentTarget as HTMLButtonElement).style.background = '#f7f7f7';
+            (e.currentTarget as HTMLButtonElement).style.background = T.surface2;
           }}
           onMouseLeave={(e) => {
-            (e.currentTarget as HTMLButtonElement).style.background = '#ffffff';
+            (e.currentTarget as HTMLButtonElement).style.background = T.surface;
           }}
         >
           <DiskIcon />
@@ -142,16 +143,16 @@ export function SaveAsPicker({
               }}
               style={{
                 ...styles.row,
-                ...(expanded === 'cloud' ? { background: '#f0f6ff' } : {}),
+                ...(expanded === 'cloud' ? { background: T.accentFaint } : {}),
               }}
               onMouseEnter={(e) => {
                 if (expanded !== 'cloud') {
-                  (e.currentTarget as HTMLButtonElement).style.background = '#f7f7f7';
+                  (e.currentTarget as HTMLButtonElement).style.background = T.surface2;
                 }
               }}
               onMouseLeave={(e) => {
                 if (expanded !== 'cloud') {
-                  (e.currentTarget as HTMLButtonElement).style.background = '#ffffff';
+                  (e.currentTarget as HTMLButtonElement).style.background = T.surface;
                 }
               }}
             >
@@ -194,10 +195,10 @@ export function SaveAsPicker({
                       cursor: submitting ? 'wait' : 'pointer',
                     }}
                     onMouseEnter={(e) => {
-                      if (!submitting) (e.currentTarget as HTMLButtonElement).style.background = '#1557a0';
+                      if (!submitting) (e.currentTarget as HTMLButtonElement).style.background = T.accentHover;
                     }}
                     onMouseLeave={(e) => {
-                      (e.currentTarget as HTMLButtonElement).style.background = '#1a6fd1';
+                      (e.currentTarget as HTMLButtonElement).style.background = T.accent;
                     }}
                   >
                     {submitting ? 'Creating...' : 'Create & save'}
@@ -220,7 +221,7 @@ export function SaveAsPicker({
 
 function DiskIcon() {
   return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#1a6fd1" strokeWidth="1.5">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke={T.accent} strokeWidth="1.5">
       <path d="M3 1.5h6l4 4V14a.5.5 0 0 1-.5.5h-9A.5.5 0 0 1 3 14V1.5z" />
       <path d="M9 1.5V5h4" />
     </svg>
@@ -228,7 +229,7 @@ function DiskIcon() {
 }
 function CloudIcon() {
   return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#10b981" strokeWidth="1.5">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke={T.success} strokeWidth="1.5">
       <path d="M4 12.5h7a3.5 3.5 0 0 0 .3-6.99A4.5 4.5 0 0 0 3.05 7.5 3 3 0 0 0 4 12.5z" />
     </svg>
   );
@@ -242,9 +243,9 @@ const styles: Record<string, React.CSSProperties> = {
     padding: 0,
     border: 'none',
     borderRadius: 10,
-    boxShadow: '0 20px 50px rgba(0, 0, 0, 0.2)',
-    background: '#ffffff',
-    color: '#333',
+    boxShadow: `0 20px 50px ${T.shadowStrong}`,
+    background: T.surface,
+    color: T.text,
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   },
   body: {
@@ -257,12 +258,12 @@ const styles: Record<string, React.CSSProperties> = {
     margin: 0,
     fontSize: 15,
     fontWeight: 600,
-    color: '#222',
+    color: T.textStrong,
   },
   subtitle: {
     margin: '4px 0 0',
     fontSize: 12,
-    color: '#666',
+    color: T.textTertiary,
   },
   row: {
     display: 'flex',
@@ -270,8 +271,8 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 12,
     width: '100%',
     padding: '10px 12px',
-    background: '#ffffff',
-    border: '1px solid #e0e0e0',
+    background: T.surface,
+    border: `1px solid ${T.border}`,
     borderRadius: 6,
     cursor: 'pointer',
     textAlign: 'left',
@@ -286,11 +287,11 @@ const styles: Record<string, React.CSSProperties> = {
   rowTitle: {
     fontSize: 13,
     fontWeight: 500,
-    color: '#222',
+    color: T.textStrong,
   },
   rowDesc: {
     fontSize: 11,
-    color: '#777',
+    color: T.textTertiary,
     lineHeight: 1.4,
   },
   cloudGroup: {
@@ -303,8 +304,8 @@ const styles: Record<string, React.CSSProperties> = {
     flexDirection: 'column',
     gap: 10,
     padding: '10px 12px',
-    background: '#fafafa',
-    border: '1px solid #e5e5e5',
+    background: T.surface2,
+    border: `1px solid ${T.border}`,
     borderRadius: 6,
   },
   field: {
@@ -315,28 +316,28 @@ const styles: Record<string, React.CSSProperties> = {
   fieldLabel: {
     fontSize: 11,
     fontWeight: 500,
-    color: '#555',
+    color: T.textSecondary,
   },
   input: {
     width: '100%',
     height: 30,
     padding: '0 10px',
-    border: '1px solid #d0d0d0',
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 5,
     fontSize: 13,
-    color: '#333',
+    color: T.text,
     outline: 'none',
-    background: '#ffffff',
+    background: T.surface,
     fontFamily: 'inherit',
     boxSizing: 'border-box',
   },
   error: {
     fontSize: 12,
-    color: '#dc2626',
-    background: '#fee2e2',
+    color: T.danger,
+    background: T.dangerSoftHover,
     padding: '5px 8px',
     borderRadius: 4,
-    border: '1px solid #fecaca',
+    border: `1px solid ${T.dangerBorder}`,
   },
   cloudActions: {
     display: 'flex',
@@ -346,9 +347,9 @@ const styles: Record<string, React.CSSProperties> = {
   cancelBtn: {
     padding: '6px 12px',
     fontSize: 12,
-    background: '#f5f5f5',
-    color: '#333',
-    border: '1px solid #d0d0d0',
+    background: T.surface3,
+    color: T.text,
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 5,
     cursor: 'pointer',
     fontFamily: 'inherit',
@@ -357,8 +358,8 @@ const styles: Record<string, React.CSSProperties> = {
     padding: '6px 14px',
     fontSize: 12,
     fontWeight: 500,
-    background: '#1a6fd1',
-    color: '#fff',
+    background: T.accent,
+    color: T.onAccent,
     border: 'none',
     borderRadius: 5,
     cursor: 'pointer',
@@ -369,6 +370,6 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'flex',
     justifyContent: 'flex-end',
     paddingTop: 4,
-    borderTop: '1px solid #eee',
+    borderTop: `1px solid ${T.borderSubtle}`,
   },
 };

@@ -480,7 +480,13 @@ function readAttributes(
       else readValue(r, index.values, prop, child(props, key), { owner });
     }
     if (isPlainObject(ao.target)) {
-      const info: AttributeInfo = { path: ap, target: canonicalize(ao.target), properties: set };
+      const info: AttributeInfo = {
+        path: ap,
+        owner,
+        target: canonicalize(ao.target),
+        targetValue: ao.target,
+        properties: set,
+      };
       index.attributes.push(info);
     }
   });

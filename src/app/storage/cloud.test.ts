@@ -10,7 +10,6 @@ import { FakeSite } from './fakeSite';
 import { bytesToBase64, externalizeAssets, internalizeAssets } from './cloudAssets';
 import { CONFLICT_MESSAGE, DocumentSession, type DiskApi, type DocumentStorage } from './session';
 import { MemoryWorkingCopy, cloudRecordId } from './workingCopy';
-import { fitRect } from './thumbnail';
 import { runAutoExport, shouldAutoExport, type AutoExportStatus } from './autoExport';
 
 const ids = seededIds(21);
@@ -494,10 +493,5 @@ describe('auto export and thumbnails', () => {
       fetch: (() => Promise.resolve(new Response('', { status: 404 }))) as typeof fetch,
     });
     expect(statuses[0]).toMatchObject({ kind: 'failed', message: 'Publish the project before generating downloads.' });
-  });
-
-  it('fits the view into the thumbnail, centred', () => {
-    expect(fitRect(1600, 600, 800, 600)).toEqual({ x: 0, y: 150, w: 800, h: 300 });
-    expect(fitRect(300, 600, 800, 600)).toEqual({ x: 250, y: 0, w: 300, h: 600 });
   });
 });

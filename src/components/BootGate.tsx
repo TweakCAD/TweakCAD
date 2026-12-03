@@ -25,6 +25,7 @@
 
 import { useState } from 'react';
 import { CloudOff, FileUp, FolderOpen, LogIn, Plus, RotateCw } from 'lucide-react';
+import { T } from '../app/theme/tokens';
 
 export type BootGateKind = 'gate' | 'choose' | 'load-failed';
 
@@ -177,7 +178,7 @@ function Action({
   const style: React.CSSProperties = {
     ...styles.action,
     ...(primary ? styles.actionPrimary : {}),
-    ...(hovered && !disabled ? (primary ? { background: '#1557a8' } : { background: '#f2f2f2' }) : {}),
+    ...(hovered && !disabled ? (primary ? { background: T.accentHover } : { background: T.surface3 }) : {}),
     ...(disabled ? { opacity: 0.6, cursor: 'default' } : {}),
   };
 
@@ -211,19 +212,19 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    background: '#fbfbfb',
+    background: T.surface2,
     zIndex: 40,
   },
   card: {
     width: 'min(440px, calc(100vw - 48px))',
-    background: '#fff',
-    border: '1px solid #e2e2e2',
+    background: T.surface,
+    border: `1px solid ${T.border}`,
     borderRadius: 8,
     padding: '28px 28px 22px',
-    boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
+    boxShadow: `0 1px 3px ${T.shadowWeak}`,
   },
-  title: { margin: '0 0 8px', fontSize: 17, fontWeight: 600, color: '#222' },
-  body: { margin: '0 0 20px', fontSize: 13, lineHeight: 1.55, color: '#666' },
+  title: { margin: '0 0 8px', fontSize: 17, fontWeight: 600, color: T.textStrong },
+  body: { margin: '0 0 20px', fontSize: 13, lineHeight: 1.55, color: T.textTertiary },
   actions: { display: 'flex', flexWrap: 'wrap', gap: 10 },
   action: {
     display: 'inline-flex',
@@ -235,15 +236,15 @@ const styles: Record<string, React.CSSProperties> = {
     padding: '9px 14px',
     fontSize: 13,
     fontWeight: 500,
-    color: '#333',
-    background: '#fff',
-    border: '1px solid #d6d6d6',
+    color: T.text,
+    background: T.surface,
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 5,
     cursor: 'pointer',
     textDecoration: 'none',
     fontFamily: 'inherit',
   },
-  actionPrimary: { background: '#1a6fd1', borderColor: '#1a6fd1', color: '#fff' },
-  footnote: { margin: '16px 0 0', fontSize: 11.5, lineHeight: 1.5, color: '#999' },
-  error: { margin: '14px 0 0', fontSize: 12.5, color: '#c0392b' },
+  actionPrimary: { background: T.accent, borderColor: T.accent, color: T.onAccent },
+  footnote: { margin: '16px 0 0', fontSize: 11.5, lineHeight: 1.5, color: T.textFaint },
+  error: { margin: '14px 0 0', fontSize: 12.5, color: T.danger },
 };

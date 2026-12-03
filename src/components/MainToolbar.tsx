@@ -40,6 +40,8 @@ import { FinishSketchIcon } from '../icons/cadIcons.tsx';
 // embedded build, `/assets/…` standalone). Not a root-absolute `/500.png`,
 // which would 404 under /cad and couldn't cache-bust.
 import logoUrl from '../assets/logo.png';
+import { T, tint } from '../app/theme/tokens';
+import { H } from '../app/theme/hues';
 
 // ---- Types ----
 
@@ -193,8 +195,8 @@ export function MainAppBar({
         <img src={logoUrl} alt="TweakCAD logo" style={styles.logoImg} draggable={false} />
         {!sidebarCollapsed && (
           <span style={styles.wordmark}>
-            <span style={{ color: '#0A2452' }}>Tweak</span>
-            <span style={{ color: '#0164D4' }}>CAD</span>
+            <span style={{ color: T.brandInk }}>Tweak</span>
+            <span style={{ color: T.brand }}>CAD</span>
           </span>
         )}
       </div>
@@ -372,14 +374,14 @@ function ProjectNameField({ name, onRename }: { name: string; onRename?: ((next:
         aria-label={`Project name: ${name}. Click to rename.`}
         onClick={() => setEditing(true)}
         onMouseEnter={(e) => {
-          e.currentTarget.style.borderColor = '#a8cef0';
+          e.currentTarget.style.borderColor = T.accentBorder;
         }}
         onMouseLeave={(e) => {
-          e.currentTarget.style.borderColor = '#e2e2e2';
+          e.currentTarget.style.borderColor = T.border;
         }}
       >
         <span style={projectNameStyles.readLabel}>{name}</span>
-        <Pencil size={10} strokeWidth={1.75} color="#999" aria-hidden="true" />
+        <Pencil size={10} strokeWidth={1.75} color={T.textFaint} aria-hidden="true" />
       </button>
     );
   }
@@ -423,9 +425,9 @@ const projectNameStyles: Record<string, React.CSSProperties> = {
     gap: 5,
     maxWidth: 260,
     fontSize: 12,
-    color: '#555',
+    color: T.textSecondary,
     background: 'transparent',
-    border: '1px solid #e2e2e2',
+    border: `1px solid ${T.border}`,
     borderRadius: 4,
     padding: '2px 6px',
     marginRight: 4,
@@ -440,9 +442,9 @@ const projectNameStyles: Record<string, React.CSSProperties> = {
   },
   input: {
     fontSize: 12,
-    color: '#222',
-    background: '#ffffff',
-    border: '1px solid #a8cef0',
+    color: T.textStrong,
+    background: T.surface,
+    border: `1px solid ${T.accentBorder}`,
     borderRadius: 4,
     padding: '2px 6px',
     marginRight: 4,
@@ -490,10 +492,10 @@ function BridgeStatusDot({ onClick }: { onClick: () => void }) {
 
   const color =
     status.state === 'connected'
-      ? '#22c55e' // green
+      ? H.green // green
       : status.state === 'connecting'
-        ? '#eab308' // yellow
-        : '#ef4444'; // red (error)
+        ? H.yellow // yellow
+        : H.red; // red (error)
 
   const label =
     status.state === 'connecting'
@@ -526,7 +528,7 @@ const bridgeDotStyles: Record<string, React.CSSProperties> = {
     height: 8,
     borderRadius: '50%',
     display: 'inline-block',
-    boxShadow: '0 0 0 1px rgba(0,0,0,0.15)',
+    boxShadow: `0 0 0 1px ${T.shadow}`,
   },
 };
 
@@ -579,10 +581,10 @@ function AccountChip({
         onClick={() => onRequestSignIn?.()}
         style={accountStyles.signInBtn}
         onMouseEnter={(e) => {
-          (e.currentTarget as HTMLButtonElement).style.background = '#1557a0';
+          (e.currentTarget as HTMLButtonElement).style.background = T.accentHover;
         }}
         onMouseLeave={(e) => {
-          (e.currentTarget as HTMLButtonElement).style.background = '#1a6fd1';
+          (e.currentTarget as HTMLButtonElement).style.background = T.accent;
         }}
       >
         Sign in
@@ -610,10 +612,10 @@ function AccountChip({
         title={saas.user.name || saas.user.email}
         style={accountStyles.avatar}
         onMouseEnter={(e) => {
-          (e.currentTarget as HTMLButtonElement).style.background = '#3a3a3a';
+          (e.currentTarget as HTMLButtonElement).style.background = T.inverseHover;
         }}
         onMouseLeave={(e) => {
-          (e.currentTarget as HTMLButtonElement).style.background = '#2a2a2a';
+          (e.currentTarget as HTMLButtonElement).style.background = T.inverse;
         }}
       >
         {initials}
@@ -632,7 +634,7 @@ function AccountChip({
             aria-label="My projects (opens in a new tab)"
             style={accountStyles.menuItemExternal}
             onMouseEnter={(e) => {
-              (e.currentTarget as HTMLAnchorElement).style.background = '#f5f5f5';
+              (e.currentTarget as HTMLAnchorElement).style.background = T.surface3;
             }}
             onMouseLeave={(e) => {
               (e.currentTarget as HTMLAnchorElement).style.background = 'transparent';
@@ -648,7 +650,7 @@ function AccountChip({
             aria-label="Account settings (opens in a new tab)"
             style={accountStyles.menuItemExternal}
             onMouseEnter={(e) => {
-              (e.currentTarget as HTMLAnchorElement).style.background = '#f5f5f5';
+              (e.currentTarget as HTMLAnchorElement).style.background = T.surface3;
             }}
             onMouseLeave={(e) => {
               (e.currentTarget as HTMLAnchorElement).style.background = 'transparent';
@@ -665,9 +667,9 @@ function AccountChip({
               setOpen(false);
               onSignOut?.();
             }}
-            style={{ ...accountStyles.menuItem, color: '#dc2626' }}
+            style={{ ...accountStyles.menuItem, color: T.danger }}
             onMouseEnter={(e) => {
-              (e.currentTarget as HTMLButtonElement).style.background = '#fee2e2';
+              (e.currentTarget as HTMLButtonElement).style.background = T.dangerSoftHover;
             }}
             onMouseLeave={(e) => {
               (e.currentTarget as HTMLButtonElement).style.background = 'transparent';
@@ -686,7 +688,7 @@ const menuItemBase: React.CSSProperties = {
   width: '100%',
   padding: '6px 12px',
   fontSize: 12,
-  color: '#333',
+  color: T.text,
   background: 'transparent',
   border: 'none',
   textAlign: 'left',
@@ -704,8 +706,8 @@ const accountStyles: Record<string, React.CSSProperties> = {
     padding: '5px 12px',
     fontSize: 12,
     fontWeight: 500,
-    background: '#1a6fd1',
-    color: '#fff',
+    background: T.accent,
+    color: T.onAccent,
     border: 'none',
     borderRadius: 5,
     cursor: 'pointer',
@@ -719,8 +721,8 @@ const accountStyles: Record<string, React.CSSProperties> = {
     alignItems: 'center',
     justifyContent: 'center',
     border: 'none',
-    background: '#2a2a2a',
-    color: '#fff',
+    background: T.inverse,
+    color: T.onInverse,
     borderRadius: '50%',
     fontSize: 11,
     fontWeight: 600,
@@ -734,10 +736,10 @@ const accountStyles: Record<string, React.CSSProperties> = {
     right: 0,
     minWidth: 200,
     padding: '4px 0',
-    background: '#ffffff',
-    border: '1px solid #e5e5e5',
+    background: T.surface,
+    border: `1px solid ${T.border}`,
     borderRadius: 6,
-    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.12)',
+    boxShadow: `0 8px 24px ${T.shadow}`,
     zIndex: 100,
   },
   menuHeader: {
@@ -746,16 +748,16 @@ const accountStyles: Record<string, React.CSSProperties> = {
   menuName: {
     fontSize: 13,
     fontWeight: 600,
-    color: '#222',
+    color: T.textStrong,
   },
   menuEmail: {
     fontSize: 11,
-    color: '#888',
+    color: T.textMuted,
     marginTop: 1,
   },
   menuDivider: {
     height: 1,
-    background: '#eee',
+    background: T.surface4,
     margin: '4px 0',
   },
   menuItem: menuItemBase,
@@ -998,16 +1000,16 @@ export function ToolRibbon({
               style={styles.finishBtn}
               onClick={onFinish}
               onMouseEnter={(e) => {
-                (e.currentTarget as HTMLButtonElement).style.background = '#f1fdf5';
-                (e.currentTarget as HTMLButtonElement).style.borderColor = '#15803d';
+                (e.currentTarget as HTMLButtonElement).style.background = T.successSoft;
+                (e.currentTarget as HTMLButtonElement).style.borderColor = T.successText;
               }}
               onMouseLeave={(e) => {
-                (e.currentTarget as HTMLButtonElement).style.background = '#ffffff';
-                (e.currentTarget as HTMLButtonElement).style.borderColor = '#16a34a';
+                (e.currentTarget as HTMLButtonElement).style.background = T.surface;
+                (e.currentTarget as HTMLButtonElement).style.borderColor = T.success;
               }}
               title={`${finishLabel} (Esc)`}
             >
-              <FinishSketchIcon size={26} color="#16a34a" />
+              <FinishSketchIcon size={26} color={T.success} />
               <span style={styles.finishLabel}>{finishLabel}</span>
             </button>
           </div>
@@ -1131,8 +1133,8 @@ function Toolbox({
             type="button"
             style={{
               ...styles.dropdownItem,
-              background: i === highlighted ? '#e3effb' : 'transparent',
-              color: '#333',
+              background: i === highlighted ? T.accentSoft : 'transparent',
+              color: T.text,
               cursor: 'pointer',
             }}
             onMouseEnter={() => setIndex(i)}
@@ -1206,7 +1208,7 @@ function RibbonGroupView({
             // Hint that items collapsed into the dropdown — a clear brand-blue
             // (with a touch more weight) so the group reads as interactive, not
             // disabled.
-            ...(collapsedCount > 0 ? { color: '#3b82f6', fontWeight: 600 } : {}),
+            ...(collapsedCount > 0 ? { color: T.accentBright, fontWeight: 600 } : {}),
           }}
           onClick={onToggle}
           title={
@@ -1251,8 +1253,8 @@ function RibbonGroupView({
                 disabled={item.disabled}
                 style={{
                   ...styles.dropdownItem,
-                  background: item.active ? '#e3effb' : 'transparent',
-                  color: item.disabled ? '#bbb' : '#333',
+                  background: item.active ? T.accentSoft : 'transparent',
+                  color: item.disabled ? T.textDisabled : T.text,
                   cursor: item.disabled ? 'not-allowed' : 'pointer',
                 }}
                 onClick={() => {
@@ -1262,11 +1264,11 @@ function RibbonGroupView({
                 }}
                 onMouseEnter={(e) => {
                   if (!item.disabled && !item.active) {
-                    (e.currentTarget as HTMLButtonElement).style.background = '#f0f0f0';
+                    (e.currentTarget as HTMLButtonElement).style.background = T.surface4;
                   }
                 }}
                 onMouseLeave={(e) => {
-                  (e.currentTarget as HTMLButtonElement).style.background = item.active ? '#e3effb' : 'transparent';
+                  (e.currentTarget as HTMLButtonElement).style.background = item.active ? T.accentSoft : 'transparent';
                 }}
               >
                 <span style={styles.dropdownIcon}>{item.icon}</span>
@@ -1293,11 +1295,11 @@ interface RibbonBtnProps {
 
 function RibbonBtn({ icon, label, shortcut, active, disabled, primary, onClick }: RibbonBtnProps) {
   const [hover, setHover] = useState(false);
-  const baseBg = primary ? (active ? '#16a34a' : '#22c55e') : active ? '#e3effb' : 'transparent';
-  const hoverBg = primary ? '#16a34a' : active ? '#d4e6f9' : '#ebebeb';
+  const baseBg = primary ? (active ? T.success : T.successBright) : active ? T.accentSoft : 'transparent';
+  const hoverBg = primary ? T.success : active ? T.accentSoft : T.surface4;
   const bg = disabled ? 'transparent' : hover ? hoverBg : baseBg;
-  const color = primary ? '#fff' : active ? '#1a6fd1' : '#444';
-  const borderColor = primary ? (active ? '#15803d' : '#16a34a') : active ? '#a8cef0' : 'transparent';
+  const color = primary ? T.onAccent : active ? T.accent : T.textSecondary;
+  const borderColor = primary ? (active ? T.successText : T.success) : active ? T.accentBorder : 'transparent';
 
   return (
     <button
@@ -1427,7 +1429,7 @@ function ImportButton({
         title="Import (Component / STEP / STL / BREP / FreeCAD / .f3d / DXF / SVG)"
         style={{
           ...styles.iconBtn,
-          background: hover ? '#ebebeb' : 'transparent',
+          background: hover ? T.surface4 : 'transparent',
         }}
         onMouseEnter={() => setHover(true)}
         onMouseLeave={() => setHover(false)}
@@ -1554,7 +1556,7 @@ function ExportButton({
         title={busy ? `Exporting ${busy.toUpperCase()}...` : 'Export (STL / STEP / BREP / 3MF / BOM / FreeCAD)'}
         style={{
           ...styles.iconBtn,
-          background: hover && busy === null ? '#ebebeb' : 'transparent',
+          background: hover && busy === null ? T.surface4 : 'transparent',
           opacity: busy !== null ? 0.5 : 1,
           cursor: busy !== null ? 'wait' : 'pointer',
         }}
@@ -1610,7 +1612,7 @@ function ExportMenuItem({ label, sub, onClick }: { label: string; sub: string; o
       onMouseLeave={() => setHover(false)}
       style={{
         ...exportMenuStyles.item,
-        background: hover ? '#f5f5f5' : 'transparent',
+        background: hover ? T.surface3 : 'transparent',
       }}
     >
       <span style={exportMenuStyles.itemLabel}>{label}</span>
@@ -1626,10 +1628,10 @@ const exportMenuStyles: Record<string, React.CSSProperties> = {
     left: 0,
     minWidth: 220,
     padding: '4px 0',
-    background: '#ffffff',
-    border: '1px solid #e5e5e5',
+    background: T.surface,
+    border: `1px solid ${T.border}`,
     borderRadius: 6,
-    boxShadow: '0 8px 24px rgba(0,0,0,0.14)',
+    boxShadow: `0 8px 24px ${T.shadow}`,
     zIndex: 200,
   },
   item: {
@@ -1648,25 +1650,25 @@ const exportMenuStyles: Record<string, React.CSSProperties> = {
   itemLabel: {
     fontSize: 12,
     fontWeight: 600,
-    color: '#222',
+    color: T.textStrong,
   },
   itemSub: {
     fontSize: 10,
-    color: '#888',
+    color: T.textMuted,
     marginTop: 1,
   },
-  divider: { height: 1, background: '#eee', margin: '4px 0' },
+  divider: { height: 1, background: T.surface4, margin: '4px 0' },
 };
 
 function IconBtn({ icon, label, onClick, disabled, active }: IconBtnProps) {
   const [hover, setHover] = useState(false);
-  const bg = active ? (hover ? '#d4e6f9' : '#e3effb') : hover && !disabled ? '#ebebeb' : 'transparent';
+  const bg = active ? (hover ? T.accentSoft : T.accentSoft) : hover && !disabled ? T.surface4 : 'transparent';
   return (
     <button
       style={{
         ...styles.iconBtn,
         background: bg,
-        color: active ? '#1a6fd1' : '#555',
+        color: active ? T.accent : T.textSecondary,
         opacity: disabled ? 0.35 : 1,
         cursor: disabled ? 'not-allowed' : 'pointer',
       }}
@@ -1711,8 +1713,8 @@ const styles: Record<string, React.CSSProperties> = {
     height: 36,
     padding: '0 8px',
     gap: 2,
-    borderBottom: '1px solid #ececec',
-    background: '#f7f7f7',
+    borderBottom: `1px solid ${T.borderSubtle}`,
+    background: T.surface2,
     userSelect: 'none',
     width: '100%',
     boxSizing: 'border-box',
@@ -1728,8 +1730,8 @@ const styles: Record<string, React.CSSProperties> = {
     overflowX: 'hidden',
     overflowY: 'hidden',
     width: '100%',
-    background: '#ffffff',
-    borderBottom: '1px solid #d8d8d8',
+    background: T.surface,
+    borderBottom: `1px solid ${T.borderStrong}`,
     userSelect: 'none',
     boxSizing: 'border-box',
   },
@@ -1771,7 +1773,7 @@ const styles: Record<string, React.CSSProperties> = {
   separator: {
     width: 1,
     height: 20,
-    background: '#d8d8d8',
+    background: T.borderStrong,
     margin: '0 4px',
   },
   iconBtn: {
@@ -1790,7 +1792,7 @@ const styles: Record<string, React.CSSProperties> = {
     flexDirection: 'column',
     alignItems: 'stretch',
     padding: '2px 6px 0 6px',
-    borderRight: '1px solid #ececec',
+    borderRight: `1px solid ${T.borderSubtle}`,
     // Sized by the buttons it shows (`ribbonFit`); minWidth keeps the
     // label readable when it shows one.
     flexShrink: 0,
@@ -1809,7 +1811,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 9,
     fontWeight: 700,
     letterSpacing: 0.6,
-    color: '#888',
+    color: T.textMuted,
     textAlign: 'center',
     padding: '0 0 1px 0',
     textTransform: 'uppercase',
@@ -1818,7 +1820,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 9,
     fontWeight: 700,
     letterSpacing: 0.6,
-    color: '#666',
+    color: T.textTertiary,
     textAlign: 'center',
     padding: '0 4px 1px 4px',
     textTransform: 'uppercase',
@@ -1862,10 +1864,10 @@ const styles: Record<string, React.CSSProperties> = {
     maxWidth: 58,
   },
   dropdown: {
-    background: '#ffffff',
-    border: '1px solid #d8d8d8',
+    background: T.surface,
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 6,
-    boxShadow: '0 8px 24px rgba(0,0,0,0.14)',
+    boxShadow: `0 8px 24px ${T.shadow}`,
     padding: 4,
     zIndex: 200,
     minWidth: 200,
@@ -1904,7 +1906,7 @@ const styles: Record<string, React.CSSProperties> = {
     height: 28,
     padding: '0 8px',
     marginBottom: 4,
-    border: '1px solid #a8cef0',
+    border: `1px solid ${T.accentBorder}`,
     borderRadius: 4,
     fontSize: 12,
     fontFamily: 'inherit',
@@ -1912,19 +1914,19 @@ const styles: Record<string, React.CSSProperties> = {
   },
   toolboxEmpty: {
     fontSize: 12,
-    color: '#999',
+    color: T.textFaint,
     padding: '6px 10px',
   },
   toolboxGroup: {
     fontSize: 9,
     fontWeight: 700,
     letterSpacing: 0.6,
-    color: '#999',
+    color: T.textFaint,
   },
   dropdownShortcut: {
     fontSize: 10,
-    color: '#999',
-    background: '#f0f0f0',
+    color: T.textFaint,
+    background: T.surface4,
     padding: '1px 5px',
     borderRadius: 3,
     fontFamily: 'ui-monospace, monospace',
@@ -1943,10 +1945,10 @@ const styles: Record<string, React.CSSProperties> = {
     width: 60,
     height: 60,
     padding: 0,
-    border: '1px solid #16a34a',
+    border: `1px solid ${T.success}`,
     borderRadius: 4,
-    background: '#ffffff',
-    color: '#15803d',
+    background: T.surface,
+    color: T.successText,
     cursor: 'pointer',
     fontSize: 11,
     fontWeight: 600,
@@ -1962,8 +1964,8 @@ const styles: Record<string, React.CSSProperties> = {
   rebuildBadge: {
     fontSize: 11,
     fontWeight: 700,
-    color: '#ffffff',
-    background: '#d32f2f',
+    color: T.onAccent,
+    background: T.danger,
     padding: '2px 8px',
     borderRadius: 10,
     letterSpacing: 0.3,
@@ -1982,18 +1984,18 @@ const styles: Record<string, React.CSSProperties> = {
     bottom: 3,
     height: 3,
     borderRadius: 2,
-    background: 'rgba(255, 255, 255, 0.35)',
+    background: tint(T.onAccent, 35),
     overflow: 'hidden',
   },
   rebuildFill: {
     display: 'block',
     height: '100%',
-    background: '#ffffff',
+    background: T.surface,
     transition: 'width 300ms linear',
   },
   projectName: {
     fontSize: 12,
-    color: '#777',
+    color: T.textTertiary,
     maxWidth: 240,
     overflow: 'hidden',
     textOverflow: 'ellipsis',

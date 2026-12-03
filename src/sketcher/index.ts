@@ -1,9 +1,11 @@
 /** The version-2 sketch editor: a session over one sketch feature, its drawing, palette, browser, glyphs and dimension labels. */
-export type { SketchHost, SketchLabel, SketchPointer } from './host';
+export type { SketchHost, SketchLabel, SketchPointer, SketchScene } from './host';
 export {
   GRID_SPACING,
+  SKETCH_KEYS,
   SKETCH_TOOLS,
   SketchSession,
+  sketchKeyFor,
   circumcircle,
   toolCursor,
   type SketchOptions,

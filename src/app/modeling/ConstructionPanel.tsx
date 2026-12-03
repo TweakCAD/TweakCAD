@@ -64,6 +64,8 @@ import {
   type FeaturePanel,
   type PanelSpec,
 } from './usePanel';
+import { T } from '../theme/tokens';
+import { H } from '../theme/hues';
 
 const MODE_LABELS: Record<ConstructionMode, string> = {
   plane: 'Offset',
@@ -89,10 +91,10 @@ const modeLabel = (kind: ConstructionKind, mode: ConstructionMode): string =>
   KIND_LABELS[kind]?.[mode] ?? MODE_LABELS[mode];
 
 const CONSTRUCTION_ICONS: Record<ConstructionKind, React.ReactNode> = {
-  plane: <PlaneIcon size={14} color="#3b82f6" />,
-  axis: <AxisIcon size={14} color="#3b82f6" />,
-  point: <ConstructionPointIcon size={14} color="#3b82f6" />,
-  frame: <FrameIcon size={14} color="#3b82f6" />,
+  plane: <PlaneIcon size={14} color={H.blue} />,
+  axis: <AxisIcon size={14} color={H.blue} />,
+  point: <ConstructionPointIcon size={14} color={H.blue} />,
+  frame: <FrameIcon size={14} color={H.blue} />,
 };
 
 const SLOT_LABELS: Record<SupportSlot, string> = {
@@ -165,9 +167,9 @@ export const baseOfRequest = (kind: string): Base | null =>
 
 const smallButton = {
   fontSize: 11,
-  border: '1px solid #e0e0e0',
+  border: `1px solid ${T.border}`,
   borderRadius: 4,
-  background: '#f7f7f7',
+  background: T.surface2,
   height: 24,
   cursor: 'pointer',
 } as const;

@@ -55,3 +55,29 @@ export function shellAction(e: ShellKey, s: ShellState): ShellAction | null {
   if ((e.key === 'Delete' || e.key === 'Backspace') && !s.sketching) return 'delete';
   return null;
 }
+
+/** A key press as the Keyboard settings show it: `mod` is Ctrl, or Cmd on a Mac. */
+export interface KeyPress {
+  key: string;
+  mod?: boolean;
+  shift?: boolean;
+  alt?: boolean;
+}
+
+/** The shell's keys as the Keyboard settings list them; `shellKeys.test.ts` presses each one. */
+export const SHELL_SHORTCUTS: readonly { press: KeyPress; action: ShellAction; label: string }[] = [
+  { press: { key: 'z', mod: true }, action: 'undo', label: 'Undo' },
+  { press: { key: 'y', mod: true }, action: 'redo', label: 'Redo' },
+  { press: { key: 'z', mod: true, shift: true }, action: 'redo', label: 'Redo' },
+  { press: { key: 's', mod: true }, action: 'save', label: 'Save' },
+  { press: { key: 's', mod: true, shift: true }, action: 'saveAs', label: 'Save as' },
+  { press: { key: 'o', mod: true }, action: 'open', label: 'Open' },
+  { press: { key: 'n', mod: true, alt: true }, action: 'new', label: 'New' },
+  { press: { key: '`' }, action: 'console', label: 'Show or hide the console' },
+  {
+    press: { key: 'Escape' },
+    action: 'closePanel',
+    label: 'Close the panel, end the section view, finish the sketch or clear the selection',
+  },
+  { press: { key: 'Delete' }, action: 'delete', label: 'Delete the selected features' },
+];

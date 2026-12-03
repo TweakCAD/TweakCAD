@@ -57,6 +57,8 @@ import { SnapMarker } from './snapMarker';
 import { ThreadSizeRows } from './ThreadSizeRows';
 import { HANDS, INTERNAL_CLASSES, mmOf } from './thread';
 import { keysOf, useClicks, useFeaturePanel, usePicking, useShownPicks, type PanelSpec } from './usePanel';
+import { T } from '../theme/tokens';
+import { H } from '../theme/hues';
 
 const SPEC: PanelSpec<HoleForm> = {
   type: 'core.hole',
@@ -328,7 +330,7 @@ export function HolePanel(props: PanelProps) {
   const bound = (path: string[], shown: string | boolean) => panel.values.boundText(path, shown);
 
   return (
-    <PanelCard title="Hole" icon={<HoleIcon size={14} color="#f97316" />} onClose={close}>
+    <PanelCard title="Hole" icon={<HoleIcon size={14} color={H.orange} />} onClose={close}>
       <PickList
         label="Face"
         single
@@ -352,7 +354,7 @@ export function HolePanel(props: PanelProps) {
                   background: 'none',
                   cursor: 'pointer',
                   padding: 0,
-                  ...(p.id === activeId && form.positions.length > 1 ? { color: '#f97316', fontWeight: 700 } : {}),
+                  ...(p.id === activeId && form.positions.length > 1 ? { color: H.orange, fontWeight: 700 } : {}),
                 }}
                 onClick={() => setActive(p.id)}
               >
@@ -466,7 +468,7 @@ export function HolePanel(props: PanelProps) {
           />
           {drill !== null && (
             <Row label="Drill">
-              <span style={{ fontSize: 12, color: '#555' }}>{drill} mm</span>
+              <span style={{ fontSize: 12, color: T.textSecondary }}>{drill} mm</span>
             </Row>
           )}
         </>

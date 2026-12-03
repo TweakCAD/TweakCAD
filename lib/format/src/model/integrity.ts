@@ -29,8 +29,12 @@ export interface PartInfo {
 
 export interface AttributeInfo {
   path: string;
+  /** The part or assembly whose attributes hold it: a target is read in its owner's scope. */
+  owner: string;
   /** Canonical form of the target reference. */
   target: string;
+  /** The target as written, to name it in a message. */
+  targetValue: unknown;
   properties: string[];
 }
 
@@ -555,22 +559,42 @@ function checkConfigurations(r: Reader, index: DocumentIndex): void {
   });
 }
 
-/** Two attributes never set the same property on the same target (16.1). */
+/**
+ * Two attributes of one part or assembly never set the same property on the
+ * same target (16.1). Targets are read in their owner's scope, so the same
+ * reference held by two owners (each part's own origin axis, say) is two
+ * targets.
+ */
 function checkAttributes(r: Reader, index: DocumentIndex): void {
   const seen = new Map<string, string>();
   for (const a of index.attributes) {
     for (const prop of a.properties) {
-      const key = `${a.target}\u0000${prop}`;
+      const key = `${a.owner}\u0000${a.target}\u0000${prop}`;
       const earlier = seen.get(key);
       if (earlier) {
         r.diagnostics.refuse(
           'bad-value',
           child(child(a.path, 'properties'), prop),
-          `"${prop}" is also set on this target at ${earlier}`,
+          `"${prop}" is set twice on ${describeTarget(a.targetValue)} of ${a.owner}: also by the attribute at ${earlier}`,
         );
       } else {
         seen.set(key, a.path);
       }
     }
   }
+}
+
+/** An attribute target in words, for a message: the origin item, part, feature or joint it names. */
+function describeTarget(target: unknown): string {
+  if (!isPlainObject(target)) return 'its target';
+  const standard = target.standard;
+  if (isPlainObject(standard) && typeof standard.name === 'string') return `the origin's ${standard.name}`;
+  const object = target.object;
+  if (isPlainObject(object)) {
+    for (const kind of ['part', 'feature', 'joint'] as const) {
+      const o = object[kind];
+      if (isPlainObject(o) && typeof o.id === 'string') return `${kind} ${o.id}`;
+    }
+  }
+  return 'its target';
 }

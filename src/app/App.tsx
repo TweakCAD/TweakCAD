@@ -57,9 +57,10 @@ import {
   type BootResult,
   type FileOutcome,
 } from './storage/session';
-import { canvasThumbnail } from './storage/thumbnail';
+import { viewThumbnail } from './storage/thumbnail';
 import { defaultWorkingCopy } from './storage/workingCopy';
 import type { Viewport } from './viewport/Viewport';
+import { T } from './theme/tokens';
 
 const EXPORT_TYPES: Record<ExportFormat, string> = {
   stl: 'model/stl',
@@ -619,11 +620,11 @@ export function App() {
         }
       : undefined;
 
-  // A cloud revision's thumbnail is the view as it is drawn.
+  // A cloud revision's thumbnail is the view, drawn in the house look.
   useEffect(
     () =>
       registerThumbnailCapture(() =>
-        viewportRef.current ? canvasThumbnail(viewportRef.current.getCanvas()) : Promise.resolve(null),
+        viewportRef.current ? viewThumbnail(viewportRef.current) : Promise.resolve(null),
       ),
     [],
   );
@@ -787,8 +788,8 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: 'center',
     width: '100%',
     height: '100%',
-    background: '#f5f5f5',
-    color: '#666',
+    background: T.surface3,
+    color: T.textTertiary,
     fontSize: 13,
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   },

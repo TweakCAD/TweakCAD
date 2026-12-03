@@ -75,7 +75,7 @@ import { runMotion } from '../copies';
 import { updateContexts as recapture } from '../capture';
 import { FreezeError, freezeFeature } from '../freeze';
 import { documentKey, evaluateCached, namesHeld, stepsOf, valuesFor, type Recorded } from './cache';
-import { DEFAULT_COLOR, PartStyles, readProperties, type Properties } from './styles';
+import { EXPORT_DEFAULT_COLOR, PartStyles, readProperties, type Properties } from './styles';
 import { asciiStl, binaryStl } from './stl';
 import { build3mf, type ThreeMfBody } from './threemf';
 import { importShape, type ImportFormat, type ImportedShape, type ImportProgress } from './importShape';
@@ -616,13 +616,10 @@ export class EvaluationService {
           : k.shapeCount > Math.max(4 * this.baseline, this.baseline + 200_000)
             ? 'the kernel holds too many shapes'
             : undefined;
-    // A document just opened shows each part as soon as it is built, while the rest build.
+    // A document just opened shows each part as soon as it is built, while the rest build, even when
+    // it resumes from the document open before it; a part taken over is reported as it is taken over.
     const opened =
-      afresh !== undefined &&
-      progress !== undefined &&
-      options.preview !== true &&
-      options.meshes !== false &&
-      this.doc?.id !== doc.id;
+      progress !== undefined && options.preview !== true && options.meshes !== false && this.doc?.id !== doc.id;
     if (afresh) this.release();
     this.mark ??= k.checkpoint();
     this.reset();
@@ -1075,7 +1072,7 @@ export class EvaluationService {
       }
       const props = def.styles.body(b.entity);
       const style: Style = {
-        color: props.color ?? DEFAULT_COLOR,
+        ...(props.color !== undefined ? { color: props.color } : {}),
         opacity: props.opacity ?? 1,
         visible: props.visible !== false,
       };
@@ -1092,7 +1089,11 @@ export class EvaluationService {
       }
       const faceStyles = drawn.faces.flatMap(({ entity, key }) => {
         const f = def.styles.face(entity, props);
-        const s: Style = { color: f.color ?? DEFAULT_COLOR, opacity: f.opacity ?? 1, visible: f.visible !== false };
+        const s: Style = {
+          ...(f.color !== undefined ? { color: f.color } : {}),
+          opacity: f.opacity ?? 1,
+          visible: f.visible !== false,
+        };
         return s.color !== style.color || s.opacity !== style.opacity || s.visible !== style.visible
           ? [{ key, ...s }]
           : [];
@@ -1878,7 +1879,7 @@ export class EvaluationService {
         id: bodyIdentity(b.entity),
         feature: b.entity.createdBy,
         name: props.name ?? `Body ${b.number}`,
-        color: props.color ?? DEFAULT_COLOR,
+        ...(props.color !== undefined ? { color: props.color } : {}),
         opacity: props.opacity ?? 1,
         visible: props.visible !== false,
       };
@@ -2798,7 +2799,7 @@ export class EvaluationService {
               ...(b.props.filamentSlot !== undefined ? { filamentSlot: b.props.filamentSlot } : {}),
             };
           });
-          return build3mf(out, options.name ?? 'model', DEFAULT_COLOR);
+          return build3mf(out, options.name ?? 'model', EXPORT_DEFAULT_COLOR);
         }
       }
       throw new Error(`cannot export ${String(format)}`);

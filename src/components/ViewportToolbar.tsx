@@ -1,3 +1,4 @@
+import { T, tint } from '../app/theme/tokens';
 /**
  * ViewportToolbar - Quick-access floating toolbar overlaid on the viewport.
  * Provides minimal controls: Home, Fit to View, Zoom In/Out.
@@ -83,12 +84,12 @@ function ToolbarButton({ label, onClick, children }: ToolbarButtonProps) {
       onClick={onClick}
       title={label}
       onMouseEnter={(e) => {
-        (e.currentTarget as HTMLButtonElement).style.background = '#e0e0e0';
-        (e.currentTarget as HTMLButtonElement).style.color = '#222222';
+        (e.currentTarget as HTMLButtonElement).style.background = T.surface4;
+        (e.currentTarget as HTMLButtonElement).style.color = T.textStrong;
       }}
       onMouseLeave={(e) => {
         (e.currentTarget as HTMLButtonElement).style.background = 'transparent';
-        (e.currentTarget as HTMLButtonElement).style.color = '#555555';
+        (e.currentTarget as HTMLButtonElement).style.color = T.textSecondary;
       }}
     >
       {children}
@@ -112,17 +113,17 @@ const styles: Record<string, React.CSSProperties> = {
   group: {
     display: 'flex',
     flexDirection: 'row',
-    background: 'rgba(255, 255, 255, 0.9)',
+    background: tint(T.surface, 90),
     backdropFilter: 'blur(8px)',
-    border: '1px solid rgba(200, 200, 200, 0.7)',
+    border: `1px solid ${tint(T.borderStrong, 70)}`,
     borderRadius: 6,
     padding: 2,
     gap: 1,
-    boxShadow: '0 1px 4px rgba(0,0,0,0.1)',
+    boxShadow: `0 1px 4px ${T.shadow}`,
   },
   separator: {
     width: 1,
-    background: 'rgba(200, 200, 200, 0.7)',
+    background: tint(T.borderStrong, 70),
     margin: '4px 2px',
   },
   btn: {
@@ -134,7 +135,7 @@ const styles: Record<string, React.CSSProperties> = {
     background: 'transparent',
     border: 'none',
     borderRadius: 4,
-    color: '#555555',
+    color: T.textSecondary,
     cursor: 'pointer',
     padding: 0,
     transition: 'background 0.15s, color 0.15s',

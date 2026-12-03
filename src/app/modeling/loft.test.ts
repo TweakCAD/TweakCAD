@@ -81,7 +81,7 @@ describe('the list of sections', () => {
     );
     expect(out).toContain('Profiles (1, 1 missing)');
     expect(out.indexOf('Sketch 1')).toBeLessThan(out.indexOf('Missing profile'));
-    expect(out).toMatch(/color:#dc2626[^>]*>Missing profile/);
+    expect(out).toMatch(/color:var\(--tc-danger\)[^>]*>Missing profile/);
   });
 });
 

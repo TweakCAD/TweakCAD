@@ -11,6 +11,8 @@ import { Actions, ErrorLine, ExprField, PanelCard, Select } from '../modeling/pa
 import { RELATION_KINDS, assemblyOf, jointLabel, relationRow, rowsOf, type RelationKind } from './assembly';
 import { numberOf } from './joints';
 import { useAssemblyPanel, type AssemblyPanelSpec } from './usePanel';
+import { T } from '../theme/tokens';
+import { H } from '../theme/hues';
 
 interface RelationForm {
   kind: RelationKind;
@@ -59,10 +61,10 @@ export function RelationPanel(props: PanelProps) {
   }));
   const two = RELATION_KINDS[form.kind].joints === 2;
   return (
-    <PanelCard title="Motion Link" icon={<Cog size={14} color="#6366f1" />} onClose={close}>
+    <PanelCard title="Motion Link" icon={<Cog size={14} color={H.indigo} />} onClose={close}>
       <Select label="Type" value={form.kind} options={KIND_OPTIONS} onChange={(kind) => panel.update({ kind })} />
       {joints.length === 0 ? (
-        <div style={{ fontSize: 12, color: '#666' }}>Add joints first.</div>
+        <div style={{ fontSize: 12, color: T.textTertiary }}>Add joints first.</div>
       ) : (
         <>
           <Select

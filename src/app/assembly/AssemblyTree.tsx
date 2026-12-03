@@ -71,6 +71,8 @@ import {
 import { shownAssembly } from './focus';
 import { useReadOnly } from '../storage/preview';
 import { toggleNode, useTreeOpen } from '../treeOpen';
+import { T } from '../theme/tokens';
+import { H } from '../theme/hues';
 
 type Menu = {
   x: number;
@@ -172,7 +174,7 @@ export function AssemblyTree({
             paddingRight: 28,
             borderLeft: '2px solid transparent',
             opacity: o.dim ? 0.5 : 1,
-            ...(o.status === 'failed' ? { color: '#dc2626' } : {}),
+            ...(o.status === 'failed' ? { color: T.danger } : {}),
           }}
           onClick={o.onClick}
           onDoubleClick={readOnly ? undefined : o.onDoubleClick}
@@ -200,7 +202,7 @@ export function AssemblyTree({
       <TreeNode
         key={a.id}
         label={a.name}
-        icon={<Layers size={13} color="#6366f1" />}
+        icon={<Layers size={13} color={H.indigo} />}
         expanded={isOpen(a.id)}
         onToggle={() => toggle(a.id)}
         depth={1 + base}
@@ -208,7 +210,7 @@ export function AssemblyTree({
         {...(!here
           ? {
               trailingAction: {
-                icon: <ExternalLink size={11} color="#777" />,
+                icon: <ExternalLink size={11} color={T.textTertiary} />,
                 onClick: () => open(services, { assembly: a.id }),
                 ariaLabel: `Open ${a.name}`,
               },
@@ -217,7 +219,7 @@ export function AssemblyTree({
       >
         <TreeNode
           label="Instances"
-          icon={<Box size={12} color="#ff9800" />}
+          icon={<Box size={12} color={H.tangerine} />}
           expanded={isOpen(`${a.id}/inst`)}
           onToggle={() => toggle(`${a.id}/inst`)}
           depth={2 + base}
@@ -227,7 +229,7 @@ export function AssemblyTree({
             <span style={{ ...styles.emptyText, paddingLeft: rowIndent(3 + base) + 6 }}>No instances</span>
           )}
           {a.instances.map((i) =>
-            row(i.id, 3, <Box size={12} color="#ff9800" />, i.label, {
+            row(i.id, 3, <Box size={12} color={H.tangerine} />, i.label, {
               status: i.status,
               ...(i.message ? { message: i.message } : {}),
               dim: i.suppressed,
@@ -237,7 +239,7 @@ export function AssemblyTree({
               },
               trailing: i.grounded ? (
                 <span style={{ ...styles.trailingActionBtn, cursor: 'default' }} title="Grounded">
-                  <Lock size={10} color="#777" />
+                  <Lock size={10} color={T.textTertiary} />
                 </span>
               ) : undefined,
             }),
@@ -245,7 +247,7 @@ export function AssemblyTree({
         </TreeNode>
         <TreeNode
           label="Joints"
-          icon={<Link2 size={12} color="#6366f1" />}
+          icon={<Link2 size={12} color={H.indigo} />}
           expanded={isOpen(`${a.id}/jnt`)}
           onToggle={() => toggle(`${a.id}/jnt`)}
           depth={2 + base}
@@ -256,7 +258,7 @@ export function AssemblyTree({
           )}
           {a.joints.map((j) =>
             renaming === j.id
-              ? row(j.id, 3, <Link2 size={12} color="#6366f1" />, j.label, {
+              ? row(j.id, 3, <Link2 size={12} color={H.indigo} />, j.label, {
                   onRename: (name) => {
                     setRenaming(null);
                     if (name !== null && name.trim() !== j.label) void renameJoint(services, a.id, j.id, name);
@@ -265,7 +267,7 @@ export function AssemblyTree({
               : row(
                   j.id,
                   3,
-                  <Link2 size={12} color="#6366f1" />,
+                  <Link2 size={12} color={H.indigo} />,
                   `${j.label}${
                     Object.keys(j.values).length > 0
                       ? `  ${Object.entries(j.values)
@@ -281,7 +283,7 @@ export function AssemblyTree({
                     onDoubleClick: () => editJoint(services, j.id),
                     trailing: j.locked ? (
                       <span style={{ ...styles.trailingActionBtn, cursor: 'default' }} title="Locked">
-                        <Lock size={10} color="#777" />
+                        <Lock size={10} color={T.textTertiary} />
                       </span>
                     ) : undefined,
                   },
@@ -291,14 +293,14 @@ export function AssemblyTree({
         {a.relations.length > 0 && (
           <TreeNode
             label="Motion Links"
-            icon={<Cog size={12} color="#6366f1" />}
+            icon={<Cog size={12} color={H.indigo} />}
             expanded={isOpen(`${a.id}/rel`)}
             onToggle={() => toggle(`${a.id}/rel`)}
             depth={2 + base}
             count={a.relations.length}
           >
             {a.relations.map((r) =>
-              row(r.id, 3, <Cog size={12} color="#6366f1" />, r.label, {
+              row(r.id, 3, <Cog size={12} color={H.indigo} />, r.label, {
                 status: r.status,
                 ...(r.message ? { message: r.message } : {}),
                 onMenu: menuAt(a.id, 'relation', r.id),
@@ -309,14 +311,14 @@ export function AssemblyTree({
         {(a.rigidGroups.length > 0 || a.contactSets.length > 0) && (
           <TreeNode
             label="Groups"
-            icon={<Layers size={12} color="#64748b" />}
+            icon={<Layers size={12} color={H.slate} />}
             expanded={isOpen(`${a.id}/grp`)}
             onToggle={() => toggle(`${a.id}/grp`)}
             depth={2 + base}
             count={a.rigidGroups.length + a.contactSets.length}
           >
             {[...a.rigidGroups, ...a.contactSets].map((g) =>
-              row(g.id, 3, <Layers size={12} color="#64748b" />, `${g.label}: ${g.members.join(', ')}`, {
+              row(g.id, 3, <Layers size={12} color={H.slate} />, `${g.label}: ${g.members.join(', ')}`, {
                 onMenu: menuAt(a.id, 'group', g.id),
               }),
             )}
@@ -325,7 +327,7 @@ export function AssemblyTree({
         {features.length > 0 && (
           <TreeNode
             label="Features"
-            icon={<Copy size={12} color="#6366f1" />}
+            icon={<Copy size={12} color={H.indigo} />}
             expanded={isOpen(`${a.id}/feat`)}
             onToggle={() => toggle(`${a.id}/feat`)}
             depth={2 + base}
@@ -336,7 +338,7 @@ export function AssemblyTree({
               return row(
                 f.id,
                 3,
-                <span style={{ color: '#6366f1', display: 'inline-flex' }}>{getFeatureIcon(f.iconKey, 12)}</span>,
+                <span style={{ color: H.indigo, display: 'inline-flex' }}>{getFeatureIcon(f.iconKey, 12)}</span>,
                 f.name,
                 {
                   status: f.status === 'failed' ? 'failed' : 'success',
@@ -357,7 +359,7 @@ export function AssemblyTree({
         )}
         <TreeNode
           label="Positions"
-          icon={<Camera size={12} color="#0d9488" />}
+          icon={<Camera size={12} color={H.tealDeep} />}
           expanded={isOpen(`${a.id}/pos`)}
           onToggle={() => toggle(`${a.id}/pos`)}
           depth={2 + base}
@@ -366,7 +368,11 @@ export function AssemblyTree({
           {row(
             `${a.id}/current`,
             3,
-            a.activePosition === null ? <CircleDot size={12} color="#0d9488" /> : <Circle size={12} color="#0d9488" />,
+            a.activePosition === null ? (
+              <CircleDot size={12} color={H.tealDeep} />
+            ) : (
+              <Circle size={12} color={H.tealDeep} />
+            ),
             'Current',
             {
               onClick: () => {
@@ -379,9 +385,9 @@ export function AssemblyTree({
               p.id,
               3,
               a.activePosition === p.id ? (
-                <CircleDot size={12} color="#0d9488" />
+                <CircleDot size={12} color={H.tealDeep} />
               ) : (
-                <Circle size={12} color="#0d9488" />
+                <Circle size={12} color={H.tealDeep} />
               ),
               p.name,
               {
@@ -396,14 +402,14 @@ export function AssemblyTree({
         {a.explodedViews.length > 0 && (
           <TreeNode
             label="Exploded Views"
-            icon={<Expand size={12} color="#6366f1" />}
+            icon={<Expand size={12} color={H.indigo} />}
             expanded={isOpen(`${a.id}/exp`)}
             onToggle={() => toggle(`${a.id}/exp`)}
             depth={2 + base}
             count={a.explodedViews.length}
           >
             {a.explodedViews.map((e) =>
-              row(e.id, 3, <Expand size={12} color="#6366f1" />, e.name, {
+              row(e.id, 3, <Expand size={12} color={H.indigo} />, e.name, {
                 onClick: () => {
                   if (shown === a.id) showExploded(services, e.id);
                 },

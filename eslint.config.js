@@ -124,6 +124,35 @@ export default tseslint.config(
     },
   },
   {
+    // Interface colours come from the theme: `T` (tokens.ts) for the parts of
+    // the interface, `H` (hues.ts) for colours that name a kind of thing. The
+    // theme modules, the 3D scene and its canvas drawings, and the body
+    // colour swatches hold the values.
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: [
+      'src/app/theme/**',
+      'src/app/viewport/**',
+      'src/sketcher/draw.ts',
+      'src/components/ViewCubeOverlay.tsx',
+      'src/app/attributes.ts',
+      '**/*.test.ts',
+      '**/*.test.tsx',
+    ],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'Literal[value=/#[0-9a-fA-F]{3,8}\\b|rgba?\\(/]',
+          message: 'Use a theme colour: T.<token> from app/theme/tokens or H.<hue> from app/theme/hues.',
+        },
+        {
+          selector: 'TemplateElement[value.raw=/#[0-9a-fA-F]{3,8}\\b|rgba?\\(/]',
+          message: 'Use a theme colour: T.<token> from app/theme/tokens or H.<hue> from app/theme/hues.',
+        },
+      ],
+    },
+  },
+  {
     // Tests legitimately reach for non-null assertions on fixtures they just
     // built, and log diagnostics while a gap is being chased down.
     files: ['**/*.test.ts', '**/*.test.tsx'],

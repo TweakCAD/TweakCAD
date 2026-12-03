@@ -22,6 +22,7 @@ import {
 import type { Projection } from './DimensionLabels';
 import { placeGlyphs } from './glyphs';
 import type { SketchSession } from './session';
+import { T } from '../app/theme/tokens';
 
 type Icon = (props: { size?: number; color?: string }) => ReactElement;
 
@@ -124,7 +125,7 @@ export function ConstraintGlyphs({ session, project }: ConstraintGlyphsProps) {
             }}
           >
             {Icon ? (
-              <Icon size={12} color={selected ? '#92400e' : '#374151'} />
+              <Icon size={12} color={selected ? T.warningText : T.textSecondary} />
             ) : (
               <span style={styles.symbol}>{g.symbol}</span>
             )}
@@ -147,14 +148,14 @@ const styles: Record<string, CSSProperties> = {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    background: '#f3f4f6',
+    background: T.surface3,
     borderWidth: 1,
     borderStyle: 'solid',
-    borderColor: '#9ca3af',
+    borderColor: T.borderControl,
     borderRadius: 3,
     pointerEvents: 'auto',
     cursor: 'pointer',
   },
-  selected: { background: '#fde68a', borderColor: '#f59e0b' },
-  symbol: { fontSize: 10, fontWeight: 700, color: '#374151', lineHeight: 1 },
+  selected: { background: T.warningBorder, borderColor: T.warning },
+  symbol: { fontSize: 10, fontWeight: 700, color: T.textSecondary, lineHeight: 1 },
 };
