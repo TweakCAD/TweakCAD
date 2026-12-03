@@ -616,9 +616,9 @@ export class EvaluationService {
           : k.shapeCount > Math.max(4 * this.baseline, this.baseline + 200_000)
             ? 'the kernel holds too many shapes'
             : undefined;
-    // A document just opened shows each part as soon as it is built, while the rest build.
+    // A document just opened shows each part as soon as it is built, while the rest build, even when
+    // it resumes from the document open before it; a part taken over is reported as it is taken over.
     const opened =
-      afresh !== undefined &&
       progress !== undefined &&
       options.preview !== true &&
       options.meshes !== false &&

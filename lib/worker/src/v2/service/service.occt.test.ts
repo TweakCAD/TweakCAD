@@ -961,6 +961,35 @@ describe('progress', { timeout: 60_000 }, () => {
     }
   });
 
+  it('reports each part of a document just opened as it is built, also when it resumes from the one before', () => {
+    const own = new EvaluationService(k, gcs);
+    const built = (doc: Json) => {
+      const seen: Progress[] = [];
+      own.evaluate(doc, {}, (p) => seen.push(p));
+      return seen.flatMap((p) => (p.phase === 'built' ? [[p.part, p.bodies.length]] : []));
+    };
+    try {
+      const first = plate().doc;
+      const part = (first.parts as Json[])[0]!.id;
+      expect(built(first)).toEqual([[part, 1]]);
+
+      // Another document with the same library, settings and naming rules resumes from the first; its
+      // parts taken over are still reported as they are taken over.
+      const second = { ...plate().doc, id: 'doc_second' };
+      const seen: Progress[] = [];
+      const display = own.evaluate(second, {}, (p) => seen.push(p));
+      expect(display.timing.resumed).toBe(((second.parts as Json[])[0]!.timeline as Json[]).length);
+      expect(seen.flatMap((p) => (p.phase === 'built' ? [[p.part, p.bodies.length]] : []))).toEqual([[part, 1]]);
+
+      // An edit of the open document reports no part early.
+      const deeper = structuredClone(second);
+      setWidth(deeper, 70);
+      expect(built(deeper)).toEqual([]);
+    } finally {
+      own.release();
+    }
+  });
+
   it('reports the placement of an assembly between building and meshing', () => {
     const dd = new Docs();
     const part = dd.part('Block');
