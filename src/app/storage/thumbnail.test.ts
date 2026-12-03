@@ -10,7 +10,7 @@ describe('the thumbnail look', () => {
     palette: SCENE_PALETTES.navy,
     shading: 'simple' as const,
     edges: 'follow' as const,
-    bodyColor: DEFAULT_BODY_COLORS.blue.scene,
+    bodyColor: DEFAULT_BODY_COLORS.steel.scene,
   };
 
   it('is the light theme with the default shading and edges, whatever the view uses', () => {
@@ -21,8 +21,8 @@ describe('the thumbnail look', () => {
   });
 
   it("draws uncoloured bodies in the author's default colour", () => {
-    expect(thumbnailLook(view).bodyColor).toBe(DEFAULT_BODY_COLORS.blue.scene);
-    expect(thumbnailLook(HOUSE_LOOK).bodyColor).toBe(DEFAULT_BODY_COLORS.steel.scene);
+    expect(thumbnailLook(view).bodyColor).toBe(DEFAULT_BODY_COLORS.steel.scene);
+    expect(thumbnailLook(HOUSE_LOOK).bodyColor).toBe(DEFAULT_BODY_COLORS.blue.scene);
   });
 
   it('draws no ground grid, so the picture shows the model alone', () => {

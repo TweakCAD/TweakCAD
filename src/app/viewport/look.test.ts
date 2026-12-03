@@ -24,7 +24,7 @@ describe('the scene look', () => {
   it('is, for thumbnails, the light theme with every setting at its default', () => {
     expect(HOUSE_LOOK).toEqual(sceneLook(defaultAppSettings(), 'light'));
     expect(HOUSE_LOOK.shading).toBe('metal');
-    expect(HOUSE_LOOK.bodyColor).toBe(DEFAULT_BODY_COLORS.steel.scene);
+    expect(HOUSE_LOOK.bodyColor).toBe(DEFAULT_BODY_COLORS.blue.scene);
   });
 
   it('draws edges dark, or light on dark bodies when edges follow the body', () => {
@@ -37,9 +37,10 @@ describe('the scene look', () => {
   });
 
   it('caps a section a shade apart from the default body colour', () => {
-    const steel = new THREE.Color(sectionCapColor(HOUSE_LOOK));
-    expect(steel.getHex()).not.toBe(HOUSE_LOOK.bodyColor);
-    expect(steel.r).toBeLessThan(new THREE.Color(HOUSE_LOOK.bodyColor).r);
+    const steel = { ...HOUSE_LOOK, bodyColor: DEFAULT_BODY_COLORS.steel.scene };
+    const steelCap = new THREE.Color(sectionCapColor(steel));
+    expect(steelCap.getHex()).not.toBe(steel.bodyColor);
+    expect(steelCap.r).toBeLessThan(new THREE.Color(steel.bodyColor).r);
     const blue = { ...HOUSE_LOOK, bodyColor: DEFAULT_BODY_COLORS.blue.scene };
     expect(new THREE.Color(sectionCapColor(blue)).r).toBeGreaterThan(new THREE.Color(blue.bodyColor).r);
   });
