@@ -241,10 +241,10 @@ describe('ModelScene', { timeout: 60_000 }, () => {
           (c) => c instanceof THREE.LineSegments && c.userData.pick?.kind === 'edge',
         ) as THREE.LineSegments
       ).material as THREE.LineBasicMaterial;
-    // The house look: metal, steel.
+    // The house look: metal, blue.
     expect(materials().every(isMetal)).toBe(true);
     expect(display.definitions[0]!.bodies[0]!.color).toBeUndefined();
-    expect(materials()[0]!.color.getHex()).toBe(new THREE.Color(DEFAULT_BODY_COLORS.steel.scene).getHex());
+    expect(materials()[0]!.color.getHex()).toBe(new THREE.Color(DEFAULT_BODY_COLORS.blue.scene).getHex());
     expect(edges().color.getHex()).toBe(HOUSE_LOOK.palette.edge);
 
     const simple: SceneLook = {
