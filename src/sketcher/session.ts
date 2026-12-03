@@ -118,6 +118,31 @@ export type MirrorStep = 'curves' | 'line';
 /** Tools that pick model geometry: the shell turns the pick into external curves. */
 export type ExternalTool = 'project' | 'intersect';
 
+/**
+ * The sketch's single-letter keys: a tool each, and X turns construction
+ * on or off. Shift picks the same; with Ctrl, Cmd or Alt held the key is
+ * left alone. The ribbon shows these letters, and the Keyboard settings
+ * list them.
+ */
+export const SKETCH_KEYS: Readonly<Record<string, SketchTool | 'construction'>> = {
+  l: 'line',
+  r: 'rectangle',
+  c: 'circle',
+  a: 'arc',
+  p: 'project',
+  d: 'dimension',
+  t: 'trim',
+  o: 'offset',
+  x: 'construction',
+};
+
+/** The letter that picks `target` in a sketch, upper case, if one does. */
+export function sketchKeyFor(target: SketchTool | 'construction'): string | undefined {
+  return Object.entries(SKETCH_KEYS)
+    .find(([, t]) => t === target)?.[0]
+    .toUpperCase();
+}
+
 export type SketchTool =
   | 'select'
   | 'line'
@@ -490,7 +515,13 @@ export class SketchSession {
     this.geometry = this.geometryOf(inputs);
     this.state = this.snapshot();
     this.reload(true);
-    this.unsubscribe = this.editor.store.subscribe(() => this.reload());
+    const offStore = this.editor.store.subscribe(() => this.reload());
+    // A new theme or grid size redraws the sketch.
+    const offScene = host.onSceneChange(() => this.rebuild());
+    this.unsubscribe = () => {
+      offStore();
+      offScene();
+    };
   }
 
   // ---- public API ----
@@ -1020,21 +1051,11 @@ export class SketchSession {
         this.deleteSelection();
         return true;
     }
-    const shortcuts: Record<string, () => void> = {
-      l: () => this.setTool('line'),
-      r: () => this.setTool('rectangle'),
-      c: () => this.setTool('circle'),
-      a: () => this.setTool('arc'),
-      p: () => this.setTool('project'),
-      d: () => this.setTool('dimension'),
-      t: () => this.setTool('trim'),
-      o: () => this.setTool('offset'),
-      x: () => this.toggleConstruction(),
-    };
     // Shift+letter picks the same tool; a held key does not repeat it.
-    const run = shortcuts[e.key.toLowerCase()];
-    if (!run || e.repeat) return false;
-    run();
+    const picked = SKETCH_KEYS[e.key.toLowerCase()];
+    if (!picked || e.repeat) return false;
+    if (picked === 'construction') this.toggleConstruction();
+    else this.setTool(picked);
     return true;
   }
 
@@ -2374,6 +2395,7 @@ export class SketchSession {
       snap: drawingTool ? this.snap : null,
       hint: this.hint(),
       gridSpacing: GRID_SPACING,
+      scene: this.host.scene(),
       glyphs: (this.textCurves() ?? []).flatMap((g) => {
         const curve = 'glyph' in g.key ? prepareCurve(g.shape, false) : null;
         return curve && 'glyph' in g.key

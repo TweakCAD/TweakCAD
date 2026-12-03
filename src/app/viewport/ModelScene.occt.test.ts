@@ -16,6 +16,13 @@ import { EvaluationService } from '@tweakcad/worker/src/v2/service/service';
 import type { Display } from '@tweakcad/worker/src/v2/service/types';
 import { pickReference } from '../picking';
 import { ModelScene } from './ModelScene';
+import { diffuseMatcap, isMetal, type BodyMaterial } from './bodyMaterial';
+import { HOUSE_LOOK, type SceneLook } from './look';
+import { SCENE_PALETTES } from '../theme/scene';
+import { DEFAULT_BODY_COLORS } from './style';
+
+/** Whether a body material glows, under either shading. */
+const glows = (m: BodyMaterial) => (isMetal(m) ? m.glow.getHex() > 0 : m.emissiveIntensity > 0);
 
 let k: OcctKernel;
 let service: EvaluationService;
@@ -201,14 +208,70 @@ describe('ModelScene', { timeout: 60_000 }, () => {
     expect(scene.overlayCount.hover).toBe(0);
     scene.setSelection([{ feature: extrude }]);
     const body = scene.root.getObjectByName(display.definitions[0]!.bodies[0]!.name) as THREE.Mesh;
-    expect((body.material as THREE.MeshPhongMaterial[])[0]!.emissiveIntensity).toBeGreaterThan(0);
+    expect(glows((body.material as BodyMaterial[])[0]!)).toBe(true);
     expect(scene.overlayCount.selection).toBe(0);
     // A feature that made no body shows the faces it made.
     scene.setSelection([{ feature: cut }]);
     expect(scene.overlayCount.selection).toBeGreaterThan(0);
-    expect((body.material as THREE.MeshPhongMaterial[])[0]!.emissiveIntensity).toBe(0);
+    expect(glows((body.material as BodyMaterial[])[0]!)).toBe(false);
     scene.setSelection([]);
-    expect((body.material as THREE.MeshPhongMaterial[])[0]!.emissiveIntensity).toBe(0);
+    expect(glows((body.material as BodyMaterial[])[0]!)).toBe(false);
+  });
+
+  it('fits the standard planes and axes to the shown bodies', () => {
+    const box = scene.bodiesBox();
+    const size = box.getSize(new THREE.Vector3());
+    const xy = scene.root.getObjectByName('xy') as THREE.Mesh;
+    // The XY plane spans the bodies in X and Y (5 % larger), not a fixed 60 mm.
+    expect(xy.scale.x).toBeGreaterThanOrEqual(size.x);
+    expect(xy.scale.y).toBeGreaterThanOrEqual(size.y);
+    const y = scene.root.getObjectByName('y') as THREE.Line;
+    y.geometry.computeBoundingBox();
+    const span = y.geometry.boundingBox!;
+    expect(span.max.y).toBeGreaterThanOrEqual(box.max.y);
+    expect(span.min.y).toBeLessThanOrEqual(Math.min(0, box.min.y));
+  });
+
+  it('draws in the look it is given: shading, default colour, edges and sketch colour', () => {
+    const body = scene.root.getObjectByName(display.definitions[0]!.bodies[0]!.name) as THREE.Mesh;
+    const materials = () => body.material as BodyMaterial[];
+    const edges = () =>
+      (body.parent!.children.find((c) => c instanceof THREE.LineSegments && c.userData.pick?.kind === 'edge') as
+        THREE.LineSegments).material as THREE.LineBasicMaterial;
+    // The house look: metal, steel.
+    expect(materials().every(isMetal)).toBe(true);
+    expect(display.definitions[0]!.bodies[0]!.color).toBeUndefined();
+    expect(materials()[0]!.color.getHex()).toBe(new THREE.Color(DEFAULT_BODY_COLORS.steel.scene).getHex());
+    expect(edges().color.getHex()).toBe(HOUSE_LOOK.palette.edge);
+
+    const simple: SceneLook = {
+      ...HOUSE_LOOK,
+      palette: SCENE_PALETTES.navy,
+      shading: 'simple',
+      bodyColor: 0x212121,
+      edges: 'follow',
+    };
+    const before = materials();
+    scene.setLook(simple);
+    expect(materials().some(isMetal)).toBe(false);
+    expect(materials()[0]).not.toBe(before[0]);
+    expect(materials()[0]!.color.getHex()).toBe(new THREE.Color(0x212121).getHex());
+    // A dark body's edges turn light when edges follow the body.
+    expect(edges().color.getHex()).toBe(SCENE_PALETTES.navy.edgeOnDark);
+    const sketchGroup = scene.root.getObjectByName(`sketch ${display.definitions[0]!.sketches[0]!.feature}`)!;
+    const sketchLine = sketchGroup.children.find(
+      (c) => c instanceof THREE.Line && !(c.material instanceof THREE.LineDashedMaterial),
+    ) as THREE.Line;
+    expect((sketchLine.material as THREE.LineBasicMaterial).color.getHex()).toBe(SCENE_PALETTES.navy.sketch);
+
+    // Only the falloff changing keeps the metal materials and gives them the new picture.
+    scene.setLook(HOUSE_LOOK);
+    const metal = materials();
+    scene.setLook({ ...HOUSE_LOOK, falloff: 0.8 });
+    expect(materials().every((m, i) => m === metal[i])).toBe(true);
+    const m = materials()[0]!;
+    expect(isMetal(m) && m.matcap === diffuseMatcap(0.8)).toBe(true);
+    scene.setLook(HOUSE_LOOK);
   });
 
   it('ghosts bodies while a sketch is edited and hides that sketch', () => {

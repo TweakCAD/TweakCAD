@@ -19,6 +19,8 @@ import {
 import { assemblyDisplay } from './focus';
 import { numberOf } from './joints';
 import { useAssemblyPanel, type AssemblyPanelSpec } from './usePanel';
+import { T } from '../theme/tokens';
+import { H } from '../theme/hues';
 
 interface DriveForm {
   joint: string;
@@ -68,11 +70,11 @@ export function DrivePanel(props: PanelProps) {
   return (
     <PanelCard
       title={`Drive ${asm ? jointLabel(asm, panel.form.joint) : 'Joint'}`}
-      icon={<Gauge size={14} color="#6366f1" />}
+      icon={<Gauge size={14} color={H.indigo} />}
       onClose={close}
     >
       {Object.keys(panel.form.values).length === 0 && (
-        <div style={{ fontSize: 12, color: '#666', padding: '4px 0' }}>A rigid joint does not move.</div>
+        <div style={{ fontSize: 12, color: T.textTertiary, padding: '4px 0' }}>A rigid joint does not move.</div>
       )}
       {Object.entries(panel.form.values).map(([dof, text], i) => (
         <ExprField

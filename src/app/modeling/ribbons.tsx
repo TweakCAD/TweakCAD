@@ -77,6 +77,7 @@ import {
   PointOnCircleConstraintIcon,
 } from '../../icons/cadIcons.tsx';
 import type { ConstraintKind, SketchSession, SketchSessionState, SketchTool } from '../../sketcher';
+import { sketchKeyFor } from '../../sketcher';
 import { useSlice } from '../hooks';
 import type { AppState } from '../appState';
 import type { AppServices } from '../services';
@@ -84,6 +85,8 @@ import { startExtrude, startPanel, startProfileFeature, startSketch } from './co
 import type { SessionStore } from './SketchMode';
 import { insertDrawing } from './sketchFiles';
 import { ASSEMBLY_TOOLS } from '../assembly/tools';
+import { T } from '../theme/tokens';
+import { H } from '../theme/hues';
 
 export interface ModelTool {
   id: string;
@@ -109,7 +112,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     id: 'sketch',
     label: 'Sketch',
     group: 'CREATE',
-    icon: <SketchIcon size={26} color="#3b82f6" />,
+    icon: <SketchIcon size={26} color={H.blue} />,
     panel: 'sketchPlane',
     run: (s) => void startSketch(s),
   },
@@ -118,7 +121,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     label: 'Extrude',
     group: 'CREATE',
     shortcut: 'E',
-    icon: <ExtrudeIcon size={26} color="#22c55e" />,
+    icon: <ExtrudeIcon size={26} color={H.green} />,
     panel: 'extrude',
     run: (s) => startExtrude(s),
   },
@@ -126,7 +129,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     id: 'revolve',
     label: 'Revolve',
     group: 'CREATE',
-    icon: <RevolveIcon size={26} color="#ec4899" />,
+    icon: <RevolveIcon size={26} color={H.pink} />,
     panel: 'revolve',
     run: (s) => startProfileFeature(s, 'revolve', 'Revolve'),
   },
@@ -134,7 +137,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     id: 'sweep',
     label: 'Sweep',
     group: 'CREATE',
-    icon: <SweepIcon size={26} color="#eab308" />,
+    icon: <SweepIcon size={26} color={H.yellow} />,
     panel: 'sweep',
     run: (s) => startProfileFeature(s, 'sweep', 'Sweep', undefined, undefined, false),
   },
@@ -142,7 +145,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     id: 'loft',
     label: 'Loft',
     group: 'CREATE',
-    icon: <LoftIcon size={26} color="#eab308" />,
+    icon: <LoftIcon size={26} color={H.yellow} />,
     panel: 'loft',
     run: (s) => startProfileFeature(s, 'loft', 'Loft', undefined, undefined, false),
   },
@@ -151,7 +154,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     label: 'Hole',
     group: 'CREATE',
     shortcut: 'H',
-    icon: <HoleIcon size={26} color="#f97316" />,
+    icon: <HoleIcon size={26} color={H.orange} />,
     panel: 'hole',
     run: (s) => startPanel(s, 'hole', 'Hole', { needsBody: true }),
   },
@@ -159,7 +162,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     id: 'primBox',
     label: 'Box',
     group: 'CREATE',
-    icon: <BoxIcon size={26} color="#14b8a6" />,
+    icon: <BoxIcon size={26} color={H.teal} />,
     panel: 'primitive.box',
     run: (s) => startPanel(s, 'primitive.box', 'Box'),
   },
@@ -168,7 +171,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     label: 'Thread',
     group: 'CREATE',
     primary: false,
-    icon: <ThreadIcon size={26} color="#f97316" />,
+    icon: <ThreadIcon size={26} color={H.orange} />,
     panel: 'thread',
     run: (s) => startPanel(s, 'thread', 'Thread', { needsBody: true }),
   },
@@ -177,7 +180,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     label: 'Cylinder',
     group: 'CREATE',
     primary: false,
-    icon: <CylinderIcon size={26} color="#14b8a6" />,
+    icon: <CylinderIcon size={26} color={H.teal} />,
     panel: 'primitive.cylinder',
     run: (s) => startPanel(s, 'primitive.cylinder', 'Cylinder'),
   },
@@ -186,7 +189,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     label: 'Sphere',
     group: 'CREATE',
     primary: false,
-    icon: <SphereIcon size={26} color="#14b8a6" />,
+    icon: <SphereIcon size={26} color={H.teal} />,
     panel: 'primitive.sphere',
     run: (s) => startPanel(s, 'primitive.sphere', 'Sphere'),
   },
@@ -195,7 +198,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     label: 'Cone',
     group: 'CREATE',
     primary: false,
-    icon: <ConeIcon size={26} color="#14b8a6" />,
+    icon: <ConeIcon size={26} color={H.teal} />,
     panel: 'primitive.cone',
     run: (s) => startPanel(s, 'primitive.cone', 'Cone'),
   },
@@ -204,7 +207,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     label: 'Torus',
     group: 'CREATE',
     primary: false,
-    icon: <TorusIcon size={26} color="#14b8a6" />,
+    icon: <TorusIcon size={26} color={H.teal} />,
     panel: 'primitive.torus',
     run: (s) => startPanel(s, 'primitive.torus', 'Torus'),
   },
@@ -213,7 +216,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     label: 'Pattern',
     group: 'CREATE',
     primary: false,
-    icon: <PatternIcon size={26} color="#eab308" />,
+    icon: <PatternIcon size={26} color={H.yellow} />,
     panel: 'pattern',
     run: (s) => startPanel(s, 'pattern', 'Pattern', { needsBody: true }),
   },
@@ -222,7 +225,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     label: 'Mirror',
     group: 'CREATE',
     primary: false,
-    icon: <MirrorIcon size={26} color="#a855f7" />,
+    icon: <MirrorIcon size={26} color={H.purple} />,
     panel: 'mirror',
     run: (s) => startPanel(s, 'mirror', 'Mirror', { needsBody: true }),
   },
@@ -231,7 +234,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     label: 'Fillet',
     group: 'MODIFY',
     shortcut: 'F',
-    icon: <FilletIcon size={26} color="#06b6d4" />,
+    icon: <FilletIcon size={26} color={H.cyan} />,
     panel: 'fillet',
     run: (s) => startPanel(s, 'fillet', 'Fillet', { needsBody: true }),
   },
@@ -239,7 +242,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     id: 'chamfer',
     label: 'Chamfer',
     group: 'MODIFY',
-    icon: <ChamferIcon size={26} color="#06b6d4" />,
+    icon: <ChamferIcon size={26} color={H.cyan} />,
     panel: 'chamfer',
     run: (s) => startPanel(s, 'chamfer', 'Chamfer', { needsBody: true }),
   },
@@ -247,7 +250,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     id: 'shell',
     label: 'Shell',
     group: 'MODIFY',
-    icon: <ShellIcon size={26} color="#64748b" />,
+    icon: <ShellIcon size={26} color={H.slate} />,
     panel: 'shell',
     run: (s) => startPanel(s, 'shell', 'Shell', { needsBody: true }),
   },
@@ -256,7 +259,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     id: 'combine',
     label: 'Combine',
     group: 'MODIFY',
-    icon: <FuseIcon size={26} color="#8b5cf6" />,
+    icon: <FuseIcon size={26} color={H.violet} />,
     panel: 'combine',
     run: (s) => startPanel(s, 'combine', 'Combine', { needsBody: true }),
   },
@@ -266,7 +269,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     group: 'MODIFY',
     primary: false,
     shortcut: 'M',
-    icon: <MoveIcon size={26} color="#0ea5e9" />,
+    icon: <MoveIcon size={26} color={H.sky} />,
     panel: 'move',
     run: (s) => startPanel(s, 'move', 'Move', { needsBody: true }),
   },
@@ -276,7 +279,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     group: 'MODIFY',
     primary: false,
     shortcut: 'D',
-    icon: <Copy size={26} color="#0ea5e9" />,
+    icon: <Copy size={26} color={H.sky} />,
     panel: 'move',
     run: (s) => startPanel(s, 'move', 'Duplicate', { needsBody: true, copy: true }),
   },
@@ -286,7 +289,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     menuLabel: 'Change Parameters',
     group: 'MODIFY',
     primary: false,
-    icon: <DimensionToolIcon size={26} color="#9c27b0" />,
+    icon: <DimensionToolIcon size={26} color={H.magenta} />,
     run: (s) => s.app.setState({ parametersOpen: true }),
   },
   {
@@ -294,7 +297,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     label: 'Split Body',
     group: 'MODIFY',
     primary: false,
-    icon: <SplitIcon size={26} color="#f59e0b" />,
+    icon: <SplitIcon size={26} color={H.amber} />,
     panel: 'split',
     run: (s) => startPanel(s, 'split', 'Split Body', { needsBody: true }),
   },
@@ -303,7 +306,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     label: 'Remove Body',
     group: 'MODIFY',
     primary: false,
-    icon: <CutIcon size={26} color="#ef4444" />,
+    icon: <CutIcon size={26} color={H.red} />,
     panel: 'removeBody',
     run: (s) => startPanel(s, 'removeBody', 'Remove Body', { needsBody: true }),
   },
@@ -311,7 +314,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     id: 'offsetPlane',
     label: 'Offset Plane',
     group: 'CONSTRUCT',
-    icon: <PlaneIcon size={26} color="#3b82f6" />,
+    icon: <PlaneIcon size={26} color={H.blue} />,
     panel: 'construction.offsetPlane',
     run: (s) => startPanel(s, 'construction.offsetPlane', 'Offset Plane'),
   },
@@ -319,7 +322,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     id: 'planeFromFace',
     label: 'Plane from Face',
     group: 'CONSTRUCT',
-    icon: <PlaneIcon size={26} color="#3b82f6" />,
+    icon: <PlaneIcon size={26} color={H.blue} />,
     panel: 'construction.planeFromFace',
     run: (s) => startPanel(s, 'construction.planeFromFace', 'Plane from Face', { needsBody: true }),
   },
@@ -328,7 +331,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     label: 'Plane',
     group: 'CONSTRUCT',
     primary: false,
-    icon: <PlaneIcon size={26} color="#3b82f6" />,
+    icon: <PlaneIcon size={26} color={H.blue} />,
     panel: 'construction.plane',
     run: (s) => startPanel(s, 'construction.plane', 'Plane'),
   },
@@ -337,7 +340,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     label: 'Midplane',
     group: 'CONSTRUCT',
     primary: false,
-    icon: <PlaneIcon size={26} color="#3b82f6" />,
+    icon: <PlaneIcon size={26} color={H.blue} />,
     panel: 'construction.midplane',
     run: (s) => startPanel(s, 'construction.midplane', 'Midplane'),
   },
@@ -346,7 +349,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     label: 'Axis',
     group: 'CONSTRUCT',
     primary: false,
-    icon: <AxisIcon size={26} color="#3b82f6" />,
+    icon: <AxisIcon size={26} color={H.blue} />,
     panel: 'construction.axis',
     run: (s) => startPanel(s, 'construction.axis', 'Axis'),
   },
@@ -355,7 +358,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     label: 'Axis Through Cylinder',
     group: 'CONSTRUCT',
     primary: false,
-    icon: <AxisIcon size={26} color="#3b82f6" />,
+    icon: <AxisIcon size={26} color={H.blue} />,
     panel: 'construction.axisThroughCylinder',
     run: (s) => startPanel(s, 'construction.axisThroughCylinder', 'Axis Through Cylinder', { needsBody: true }),
   },
@@ -364,7 +367,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     label: 'Point',
     group: 'CONSTRUCT',
     primary: false,
-    icon: <ConstructionPointIcon size={26} color="#3b82f6" />,
+    icon: <ConstructionPointIcon size={26} color={H.blue} />,
     panel: 'construction.point',
     run: (s) => startPanel(s, 'construction.point', 'Point'),
   },
@@ -373,7 +376,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     label: 'Point at Center',
     group: 'CONSTRUCT',
     primary: false,
-    icon: <ConstructionPointIcon size={26} color="#3b82f6" />,
+    icon: <ConstructionPointIcon size={26} color={H.blue} />,
     panel: 'construction.pointAtCenter',
     run: (s) => startPanel(s, 'construction.pointAtCenter', 'Point at Center', { needsBody: true }),
   },
@@ -382,7 +385,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     label: 'Frame',
     group: 'CONSTRUCT',
     primary: false,
-    icon: <FrameIcon size={26} color="#3b82f6" />,
+    icon: <FrameIcon size={26} color={H.blue} />,
     panel: 'construction.frame',
     run: (s) => startPanel(s, 'construction.frame', 'Frame'),
   },
@@ -391,7 +394,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     label: 'Measure',
     group: 'INSPECT',
     shortcut: 'I',
-    icon: <MeasureIcon size={26} color="#0d9488" />,
+    icon: <MeasureIcon size={26} color={H.tealDeep} />,
     panel: 'measure',
     run: (s) => toggleMeasure(s),
   },
@@ -399,7 +402,7 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     id: 'section',
     label: 'Section',
     group: 'INSPECT',
-    icon: <SquareSplitHorizontal size={26} color="#059669" strokeWidth={1.5} />,
+    icon: <SquareSplitHorizontal size={26} color={H.emerald} strokeWidth={1.5} />,
     active: (s) => s.section !== null,
     run: (s) => toggleSection(s),
   },
@@ -477,23 +480,21 @@ export function modelToolGroups(): { label: ModelTool['group']; tools: ModelTool
 type ToolDef = {
   id: SketchTool;
   label: string;
-  shortcut?: string;
   primary?: boolean;
   icon: (c: string) => React.ReactNode;
 };
 
 /** The sketch CREATE group: the everyday tools as buttons, the other constructors in its menu. */
 const CREATE: ToolDef[] = [
-  { id: 'line', label: 'Line', shortcut: 'L', primary: true, icon: (c) => <LineToolIcon size={26} color={c} /> },
+  { id: 'line', label: 'Line', primary: true, icon: (c) => <LineToolIcon size={26} color={c} /> },
   {
     id: 'rectangle',
     label: 'Rectangle',
-    shortcut: 'R',
     primary: true,
     icon: (c) => <RectToolIcon size={26} color={c} />,
   },
-  { id: 'circle', label: 'Circle', shortcut: 'C', primary: true, icon: (c) => <CircleToolIcon size={26} color={c} /> },
-  { id: 'arc', label: 'Arc', shortcut: 'A', primary: true, icon: (c) => <ArcToolIcon size={26} color={c} /> },
+  { id: 'circle', label: 'Circle', primary: true, icon: (c) => <CircleToolIcon size={26} color={c} /> },
+  { id: 'arc', label: 'Arc', primary: true, icon: (c) => <ArcToolIcon size={26} color={c} /> },
   { id: 'point', label: 'Point', primary: true, icon: (c) => <PointToolIcon size={26} color={c} /> },
   { id: 'text', label: 'Text', primary: true, icon: (c) => <TextToolIcon size={26} color={c} /> },
   { id: 'centerRectangle', label: 'Center Rectangle', icon: (c) => <CenterRectToolIcon size={26} color={c} /> },
@@ -507,14 +508,14 @@ const CREATE: ToolDef[] = [
   { id: 'slot', label: 'Slot', icon: (c) => <SlotToolIcon size={26} color={c} /> },
   { id: 'ellipse', label: 'Ellipse', icon: (c) => <EllipseToolIcon size={26} color={c} /> },
   { id: 'spline', label: 'Spline', icon: (c) => <SplineToolIcon size={26} color={c} /> },
-  { id: 'project', label: 'Project', shortcut: 'P', icon: (c) => <ProjectToolIcon size={26} color={c} /> },
+  { id: 'project', label: 'Project', icon: (c) => <ProjectToolIcon size={26} color={c} /> },
   { id: 'intersect', label: 'Intersect', icon: (c) => <IntersectToolIcon size={26} color={c} /> },
 ];
 
 const MODIFY: ToolDef[] = [
-  { id: 'trim', label: 'Trim', shortcut: 'T', primary: true, icon: (c) => <TrimToolIcon size={26} color={c} /> },
+  { id: 'trim', label: 'Trim', primary: true, icon: (c) => <TrimToolIcon size={26} color={c} /> },
   { id: 'fillet', label: 'Fillet', primary: true, icon: (c) => <SketchFilletToolIcon size={26} color={c} /> },
-  { id: 'offset', label: 'Offset', shortcut: 'O', primary: true, icon: (c) => <OffsetToolIcon size={26} color={c} /> },
+  { id: 'offset', label: 'Offset', primary: true, icon: (c) => <OffsetToolIcon size={26} color={c} /> },
   { id: 'extend', label: 'Extend', icon: (c) => <ExtendToolIcon size={26} color={c} /> },
   { id: 'mirror', label: 'Mirror', icon: (c) => <SketchMirrorToolIcon size={26} color={c} /> },
 ];
@@ -523,7 +524,6 @@ const DIMENSION: ToolDef[] = [
   {
     id: 'dimension',
     label: 'Dimension',
-    shortcut: 'D',
     primary: true,
     icon: (c) => <DimensionToolIcon size={26} color={c} />,
   },
@@ -594,11 +594,16 @@ export function useSketchRibbon(sessions: SessionStore): RibbonToolGroup[] {
   return sketchRibbon(session, state);
 }
 
+/** A sketch tool's name as the ribbon shows it. */
+export function sketchToolLabel(id: SketchTool): string {
+  return [...CREATE, ...MODIFY, ...DIMENSION].find((t) => t.id === id)?.label ?? id;
+}
+
 export function sketchRibbon(session: SketchSession, state: SketchSessionState): RibbonToolGroup[] {
   const tool = (t: ToolDef, color: string) => ({
     id: t.id,
     label: t.label,
-    shortcut: t.shortcut,
+    shortcut: sketchKeyFor(t.id),
     icon: t.icon(color),
     primary: t.primary ?? false,
     active: state.tool === t.id,
@@ -613,7 +618,7 @@ export function sketchRibbon(session: SketchSession, state: SketchSessionState):
           id: 'select',
           label: 'Select',
           menuLabel: 'Select (Esc)',
-          icon: <SelectHandIcon size={26} color="#555" />,
+          icon: <SelectHandIcon size={26} color={T.textSecondary} />,
           active: state.tool === 'select',
           onClick: () => session.setTool('select'),
         },
@@ -622,12 +627,12 @@ export function sketchRibbon(session: SketchSession, state: SketchSessionState):
     {
       label: 'CREATE',
       tools: [
-        ...CREATE.map((t) => tool(t, '#3b82f6')),
+        ...CREATE.map((t) => tool(t, H.blue)),
         {
           id: 'construction',
           label: 'Construction',
-          shortcut: 'X',
-          icon: <ConstructionGeometryIcon size={26} color={state.construction ? '#964B00' : '#888'} />,
+          shortcut: sketchKeyFor('construction'),
+          icon: <ConstructionGeometryIcon size={26} color={state.construction ? H.brown : T.textMuted} />,
           primary: true,
           active: state.construction,
           onClick: () => session.toggleConstruction(),
@@ -639,28 +644,28 @@ export function sketchRibbon(session: SketchSession, state: SketchSessionState):
       tools: CONSTRAINTS.map((c) => ({
         id: c.id,
         label: c.label,
-        icon: c.icon('#e54d2e'),
+        icon: c.icon(H.vermilion),
         primary: c.primary,
         active: state.tool === 'constrain' && state.constraint === c.id,
         onClick: () => session.constrain(c.id),
       })),
     },
-    { label: 'DIMENSION', menu: true, tools: DIMENSION.map((t) => tool(t, '#0ea5e9')) },
-    { label: 'MODIFY', tools: MODIFY.map((t) => tool(t, '#8b5cf6')) },
+    { label: 'DIMENSION', menu: true, tools: DIMENSION.map((t) => tool(t, H.sky)) },
+    { label: 'MODIFY', tools: MODIFY.map((t) => tool(t, H.violet)) },
     {
       label: 'INSERT',
       tools: [
         {
           id: 'insertDxf',
           label: 'Insert DXF',
-          icon: <SketchIcon size={26} color="#64748b" />,
+          icon: <SketchIcon size={26} color={H.slate} />,
           primary: true,
           onClick: () => insertDrawing(session, 'dxf'),
         },
         {
           id: 'insertSvg',
           label: 'Insert SVG',
-          icon: <SketchIcon size={26} color="#64748b" />,
+          icon: <SketchIcon size={26} color={H.slate} />,
           primary: false,
           onClick: () => insertDrawing(session, 'svg'),
         },

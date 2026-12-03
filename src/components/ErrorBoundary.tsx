@@ -27,6 +27,7 @@
  */
 
 import { Component, type ErrorInfo, type ReactNode, type CSSProperties } from 'react';
+import { T } from '../app/theme/tokens';
 
 export interface ErrorBoundaryProps {
   children: ReactNode;
@@ -139,8 +140,8 @@ const styles: Record<string, CSSProperties> = {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    background: '#f5f5f5',
-    color: '#333',
+    background: T.surface3,
+    color: T.text,
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
     padding: 24,
     boxSizing: 'border-box',
@@ -148,11 +149,11 @@ const styles: Record<string, CSSProperties> = {
   card: {
     maxWidth: 640,
     width: '100%',
-    background: '#fff',
-    border: '1px solid #e0e0e0',
+    background: T.surface,
+    border: `1px solid ${T.border}`,
     borderRadius: 8,
     padding: 24,
-    boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
+    boxShadow: `0 2px 8px ${T.shadowWeak}`,
   },
   title: {
     fontSize: 16,
@@ -161,13 +162,13 @@ const styles: Record<string, CSSProperties> = {
   },
   subtitle: {
     fontSize: 13,
-    color: '#666',
+    color: T.textTertiary,
     marginBottom: 16,
     lineHeight: 1.5,
   },
   errorBox: {
-    background: '#fafafa',
-    border: '1px solid #ececec',
+    background: T.surface2,
+    border: `1px solid ${T.borderSubtle}`,
     borderRadius: 4,
     padding: 12,
     fontSize: 12,
@@ -175,7 +176,7 @@ const styles: Record<string, CSSProperties> = {
     overflow: 'auto',
     maxHeight: 200,
     whiteSpace: 'pre-wrap',
-    color: '#444',
+    color: T.textSecondary,
     margin: 0,
   },
   actions: {
@@ -186,15 +187,15 @@ const styles: Record<string, CSSProperties> = {
   },
   button: {
     padding: '8px 14px',
-    border: '1px solid #d0d0d0',
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 6,
-    background: '#fff',
+    background: T.surface,
     fontSize: 13,
     cursor: 'pointer',
   },
   buttonPrimary: {
-    background: '#1a73e8',
-    border: '1px solid #1a73e8',
-    color: '#fff',
+    background: T.accent,
+    border: `1px solid ${T.accent}`,
+    color: T.onAccent,
   },
 };

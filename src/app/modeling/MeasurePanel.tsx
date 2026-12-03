@@ -37,6 +37,7 @@ import { ErrorLine, PanelCard, styles } from './panelKit';
 import { kindOf, labelOf } from './picks';
 import { useClicks } from './usePanel';
 import { useReadOnly } from '../storage/preview';
+import { H } from '../theme/hues';
 
 type KeyItem = Extract<SelectionItem, { key: number }>;
 
@@ -193,7 +194,7 @@ export function MeasurePanel({ services, viewport, close }: PanelProps) {
   };
 
   return (
-    <PanelCard title="Measure" icon={<MeasureIcon size={14} color="#0d9488" />} onClose={close}>
+    <PanelCard title="Measure" icon={<MeasureIcon size={14} color={H.tealDeep} />} onClose={close}>
       {keys.length <= 2 ? (
         <>
           {slot(0)}
@@ -245,7 +246,7 @@ export function MeasureValuesPanel({ services, request, close }: PanelProps) {
     report(services.editor.dispatch({ type: 'renameValue', value: id, name: name.trim() }), 'Rename');
   };
   return (
-    <PanelCard title="Measured values" icon={<MeasureIcon size={14} color="#0d9488" />} onClose={close}>
+    <PanelCard title="Measured values" icon={<MeasureIcon size={14} color={H.tealDeep} />} onClose={close}>
       <div style={styles.section}>
         {values.length === 0 && <div style={styles.emptyHint}>No values</div>}
         {values.map((v) => (

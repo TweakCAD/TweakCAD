@@ -8,6 +8,7 @@
  */
 
 import { X } from 'lucide-react';
+import { T } from '../app/theme/tokens';
 
 interface PanelHeaderProps {
   title: string;
@@ -31,7 +32,7 @@ export function PanelHeader({ title, icon, onClose, closeTitle = 'Close (Esc)' }
           onClick={onClose}
           title={closeTitle}
           onMouseEnter={(e) => {
-            (e.currentTarget as HTMLButtonElement).style.background = '#e6e6e6';
+            (e.currentTarget as HTMLButtonElement).style.background = T.surface4;
           }}
           onMouseLeave={(e) => {
             (e.currentTarget as HTMLButtonElement).style.background = 'transparent';
@@ -55,13 +56,13 @@ const styles: Record<string, React.CSSProperties> = {
     height: 28,
     overflow: 'hidden',
     boxSizing: 'border-box',
-    borderBottom: '1px solid #ececec',
-    background: '#f5f5f5',
+    borderBottom: `1px solid ${T.borderSubtle}`,
+    background: T.surface3,
   },
   icon: {
     fontSize: 13,
     lineHeight: 1,
-    color: '#3b82f6',
+    color: T.accentBright,
     display: 'inline-flex',
     alignItems: 'center',
     flexShrink: 0,
@@ -72,7 +73,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 600,
     letterSpacing: 0.5,
     textTransform: 'uppercase',
-    color: '#555',
+    color: T.textSecondary,
   },
   closeBtn: {
     width: 22,
@@ -83,7 +84,7 @@ const styles: Record<string, React.CSSProperties> = {
     border: 'none',
     background: 'transparent',
     borderRadius: 4,
-    color: '#888',
+    color: T.textMuted,
     cursor: 'pointer',
     padding: 0,
     transition: 'background 0.1s',

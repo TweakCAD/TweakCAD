@@ -110,7 +110,7 @@ describe('ProfileRow', () => {
     const out = html([lost(), row('a')]);
     expect(out).toContain('1 profile from Sketch 2, 1 missing');
     expect(out.match(/Missing profile/g)).toHaveLength(1);
-    expect(out).toMatch(new RegExp(`color:${MISSING_COLOR}[^>]*>Missing profile`));
+    expect(out).toMatch(new RegExp(`color:${MISSING_COLOR.replace(/[()]/g, '\\$&')}[^>]*>Missing profile`));
     expect(out).toMatch(/title="Remove"/);
   });
 

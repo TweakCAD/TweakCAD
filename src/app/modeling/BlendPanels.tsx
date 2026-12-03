@@ -36,6 +36,8 @@ import {
   type FeaturePanel,
   type PanelSpec,
 } from './usePanel';
+import { T } from '../theme/tokens';
+import { H } from '../theme/hues';
 
 const FILLET: PanelSpec<FilletForm> = {
   type: 'core.fillet',
@@ -148,7 +150,7 @@ export function FilletPanel(props: PanelProps) {
   const list = useTargets(props, panel);
   if (!panel) return null;
   return (
-    <PanelCard title="Fillet" icon={<FilletIcon size={14} color="#06b6d4" />} onClose={props.close}>
+    <PanelCard title="Fillet" icon={<FilletIcon size={14} color={H.cyan} />} onClose={props.close}>
       {list}
       <ExprField
         label="Radius"
@@ -185,9 +187,9 @@ function FlipRow({ form, onFlip }: { form: ChamferForm; onFlip: () => void }) {
         aria-pressed={angled ? on : undefined}
         style={{
           ...styles.toggleBtn,
-          background: on ? '#e3effb' : '#f7f7f7',
-          color: on ? '#1a6fd1' : '#555',
-          borderColor: on ? '#a8cef0' : '#e0e0e0',
+          background: on ? T.accentSoft : T.surface2,
+          color: on ? T.accent : T.textSecondary,
+          borderColor: on ? T.accentBorder : T.border,
         }}
         title={angled ? 'Put the distance on the other face' : 'Swap which face takes each distance'}
         onClick={onFlip}
@@ -204,7 +206,7 @@ export function ChamferPanel(props: PanelProps) {
   if (!panel) return null;
   const { form } = panel;
   return (
-    <PanelCard title="Chamfer" icon={<ChamferIcon size={14} color="#06b6d4" />} onClose={props.close}>
+    <PanelCard title="Chamfer" icon={<ChamferIcon size={14} color={H.cyan} />} onClose={props.close}>
       {list}
       <ToggleRow label="Type" value={form.size} options={SIZES} onChange={(size) => panel.update({ size })} />
       <ExprField

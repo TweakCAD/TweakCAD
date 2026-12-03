@@ -24,8 +24,9 @@ import type { ModelTool } from '../modeling/ribbons';
 import { startPanel } from '../modeling/commands';
 import { getSaasState, isSaasAvailable } from '../../storage/saasState.ts';
 import { capturePosition, groupSelected, newAssembly, newPart, startAssemblyPanel } from './commands';
+import { H } from '../theme/hues';
 
-const C = '#6366f1';
+const C = H.indigo;
 
 export const ASSEMBLY_TOOLS: readonly ModelTool[] = [
   {
@@ -161,7 +162,7 @@ export const ASSEMBLY_TOOLS: readonly ModelTool[] = [
     label: 'Hole Through Parts',
     group: 'ASSEMBLE',
     primary: false,
-    icon: <HoleIcon size={26} color="#f97316" />,
+    icon: <HoleIcon size={26} color={H.orange} />,
     panel: 'assembly.hole',
     run: (s) => startAssemblyPanel(s, 'assembly.hole', 'Hole Through Parts'),
   },

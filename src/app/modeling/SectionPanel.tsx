@@ -17,6 +17,8 @@ import type { Viewport } from '../viewport/Viewport';
 import { Check, Note, Row, styles, Toggles, type ToggleOption } from './panelKit';
 import { kindOf, planarFrame } from './picks';
 import { takeClicks } from './viewportClicks';
+import { T } from '../theme/tokens';
+import { H } from '../theme/hues';
 
 type PlaneChoice = SectionOrientation | 'face';
 
@@ -85,7 +87,7 @@ function NumberField({
             const v = Number(e.target.value);
             if (e.target.value.trim() !== '' && Number.isFinite(v)) onChange(v);
           }}
-          style={{ ...styles.input, width: 80, borderColor: bad ? '#dc2626' : '#d0d0d0' }}
+          style={{ ...styles.input, width: 80, borderColor: bad ? T.danger : T.borderStrong }}
         />
         <span style={styles.unit}>{unit}</span>
       </div>
@@ -142,7 +144,7 @@ export function SectionPanel({
       <div style={{ ...styles.panel, width: 260 }}>
         <PanelHeader
           title="Section"
-          icon={<SquareSplitHorizontal size={14} color="#059669" />}
+          icon={<SquareSplitHorizontal size={14} color={H.emerald} />}
           onClose={onDone}
           closeTitle="End section (Esc)"
         />
@@ -169,8 +171,8 @@ export function SectionPanel({
               aria-pressed={armed}
               style={{
                 ...styles.pickBox,
-                borderColor: armed ? '#a8cef0' : '#eee',
-                background: armed ? '#f0f7fe' : '#fafafa',
+                borderColor: armed ? T.accentBorder : T.borderSubtle,
+                background: armed ? T.accentFaint : T.surface2,
               }}
               onClick={() => setArmed(true)}
               onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && setArmed(true)}

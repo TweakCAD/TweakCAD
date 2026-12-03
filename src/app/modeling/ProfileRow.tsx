@@ -8,6 +8,7 @@ import { X } from 'lucide-react';
 import type { ExtrudeProfile } from './extrude';
 import { MISSING_COLOR, styles } from './panelKit';
 import { isMissingProfile, profilesLabel } from './profiles';
+import { T } from '../theme/tokens';
 
 export function ProfileRow({
   profiles,
@@ -33,7 +34,7 @@ export function ProfileRow({
         {label === null ? (
           <span style={hint}>Click a closed region</span>
         ) : (
-          <span style={{ ...value, color: anyFound ? '#2196f3' : MISSING_COLOR }}>{label}</span>
+          <span style={{ ...value, color: anyFound ? T.accentBright : MISSING_COLOR }}>{label}</span>
         )}
       </div>
       {listed && (
@@ -74,5 +75,5 @@ const value: React.CSSProperties = {
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
 };
-const hint: React.CSSProperties = { fontSize: 11, color: '#aaa', fontStyle: 'italic' };
+const hint: React.CSSProperties = { fontSize: 11, color: T.textDisabled, fontStyle: 'italic' };
 const list: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 3, padding: '0 12px 6px' };

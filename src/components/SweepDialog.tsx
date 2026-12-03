@@ -22,6 +22,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { PatternIcon } from '../icons/cadIcons.tsx';
 import { PanelHeader } from './PanelHeader.tsx';
+import { T } from '../app/theme/tokens';
+import { H } from '../app/theme/hues';
 
 export interface SweepDialogSketchOption {
   /** FeatureId of the sketch. */
@@ -83,7 +85,7 @@ export function SweepDialog({ availableSketches, initialValues, onConfirm, onCan
       <div style={styles.panel}>
         <PanelHeader
           title="Sweep"
-          icon={<PatternIcon size={14} color="#eab308" />}
+          icon={<PatternIcon size={14} color={H.yellow} />}
           onClose={onCancel}
           closeTitle="Cancel (Esc)"
         />
@@ -138,10 +140,10 @@ export function SweepDialog({ availableSketches, initialValues, onConfirm, onCan
             style={styles.cancelBtn}
             onClick={onCancel}
             onMouseEnter={(e) => {
-              (e.currentTarget as HTMLButtonElement).style.background = '#eee';
+              (e.currentTarget as HTMLButtonElement).style.background = T.surface4;
             }}
             onMouseLeave={(e) => {
-              (e.currentTarget as HTMLButtonElement).style.background = '#f5f5f5';
+              (e.currentTarget as HTMLButtonElement).style.background = T.surface3;
             }}
           >
             Cancel
@@ -155,10 +157,10 @@ export function SweepDialog({ availableSketches, initialValues, onConfirm, onCan
             onClick={handleConfirm}
             disabled={!canConfirm}
             onMouseEnter={(e) => {
-              if (canConfirm) (e.currentTarget as HTMLButtonElement).style.background = '#ca8a04';
+              if (canConfirm) (e.currentTarget as HTMLButtonElement).style.background = H.yellowDark;
             }}
             onMouseLeave={(e) => {
-              if (canConfirm) (e.currentTarget as HTMLButtonElement).style.background = '#eab308';
+              if (canConfirm) (e.currentTarget as HTMLButtonElement).style.background = H.yellow;
             }}
             title={canConfirm ? 'Apply sweep' : 'Pick two different sketches for profile and path'}
           >
@@ -173,10 +175,10 @@ export function SweepDialog({ availableSketches, initialValues, onConfirm, onCan
 const styles: Record<string, React.CSSProperties> = {
   overlay: { position: 'absolute', top: 12, right: 12, zIndex: 50, pointerEvents: 'auto' },
   panel: {
-    background: '#fff',
-    border: '1px solid #d0d0d0',
+    background: T.surface,
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 10,
-    boxShadow: '0 4px 20px rgba(0,0,0,0.12)',
+    boxShadow: `0 4px 20px ${T.shadow}`,
     width: 320,
     padding: 0,
     overflow: 'hidden',
@@ -186,10 +188,10 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: 'center',
     gap: 8,
     padding: '10px 12px',
-    borderBottom: '1px solid #e8e8e8',
-    background: '#fafafa',
+    borderBottom: `1px solid ${T.borderSubtle}`,
+    background: T.surface2,
   },
-  headerTitle: { flex: 1, fontSize: 13, fontWeight: 600, color: '#333' },
+  headerTitle: { flex: 1, fontSize: 13, fontWeight: 600, color: T.text },
   closeBtn: {
     width: 24,
     height: 24,
@@ -199,16 +201,16 @@ const styles: Record<string, React.CSSProperties> = {
     border: 'none',
     background: 'transparent',
     borderRadius: 4,
-    color: '#888',
+    color: T.textMuted,
     cursor: 'pointer',
     padding: 0,
     transition: 'background 0.1s',
   },
-  section: { padding: '10px 12px', borderBottom: '1px solid #f0f0f0' },
+  section: { padding: '10px 12px', borderBottom: `1px solid ${T.borderSubtle}` },
   sectionLabel: {
     fontSize: 11,
     fontWeight: 600,
-    color: '#888',
+    color: T.textMuted,
     textTransform: 'uppercase',
     letterSpacing: 0.3,
     marginBottom: 6,
@@ -217,37 +219,37 @@ const styles: Record<string, React.CSSProperties> = {
     width: '100%',
     height: 30,
     padding: '0 8px',
-    border: '1px solid #d0d0d0',
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 5,
     fontSize: 13,
-    color: '#333',
-    background: '#fff',
+    color: T.text,
+    background: T.surface,
     outline: 'none',
     cursor: 'pointer',
   },
   hint: {
     fontSize: 11,
-    color: '#888',
+    color: T.textMuted,
     fontStyle: 'italic',
     padding: '8px 12px',
-    background: '#fffbeb',
-    borderTop: '1px solid #fde68a',
+    background: T.warningSoft,
+    borderTop: `1px solid ${T.warningBorder}`,
   },
-  error: { fontSize: 11, color: '#dc2626', padding: '6px 12px' },
+  error: { fontSize: 11, color: T.danger, padding: '6px 12px' },
   actions: {
     display: 'flex',
     gap: 8,
     padding: '8px 12px 12px',
     justifyContent: 'flex-end',
-    borderTop: '1px solid #e8e8e8',
+    borderTop: `1px solid ${T.borderSubtle}`,
   },
   cancelBtn: {
     height: 30,
     padding: '0 14px',
-    border: '1px solid #d0d0d0',
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 5,
-    background: '#f5f5f5',
-    color: '#555',
+    background: T.surface3,
+    color: T.textSecondary,
     cursor: 'pointer',
     fontSize: 12,
     fontWeight: 500,
@@ -258,8 +260,8 @@ const styles: Record<string, React.CSSProperties> = {
     padding: '0 20px',
     border: 'none',
     borderRadius: 5,
-    background: '#eab308',
-    color: '#fff',
+    background: H.yellow,
+    color: T.onAccent,
     fontSize: 12,
     fontWeight: 600,
     transition: 'background 0.1s, opacity 0.1s',

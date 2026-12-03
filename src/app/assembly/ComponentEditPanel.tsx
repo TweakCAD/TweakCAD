@@ -26,6 +26,8 @@ import {
   type PlacementEdit,
 } from './componentEdit';
 import type { PublicParameter } from './library';
+import { T } from '../theme/tokens';
+import { H } from '../theme/hues';
 
 /** Milliseconds a change waits before the preview follows it. */
 const PREVIEW_DELAY = 150;
@@ -106,7 +108,7 @@ export function ComponentEditPanel({ services, request, close }: PanelProps) {
   const derive = 'feature' in site;
 
   return (
-    <PanelCard title={`Edit ${edit.label}`} icon={<Puzzle size={14} color="#6366f1" />} onClose={close} wide>
+    <PanelCard title={`Edit ${edit.label}`} icon={<Puzzle size={14} color={H.indigo} />} onClose={close} wide>
       <Row label="Component">
         <span style={styles.name} title={edit.name}>
           {edit.name}
@@ -315,7 +317,7 @@ function PlacementSection({
                   onEnter();
                 }
               }}
-              style={{ ...styles.placementInput, border: `1px solid ${invalid ? '#dc2626' : '#d0d0d0'}` }}
+              style={{ ...styles.placementInput, border: `1px solid ${invalid ? T.danger : T.borderStrong}` }}
             />
             <span style={styles.unit}>{unit}</span>
           </label>
@@ -339,7 +341,7 @@ function PlacementSection({
 const styles: Record<string, React.CSSProperties> = {
   name: {
     fontSize: 12,
-    color: '#555',
+    color: T.textSecondary,
     overflow: 'hidden',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
@@ -347,14 +349,14 @@ const styles: Record<string, React.CSSProperties> = {
     flexDirection: 'column',
     alignItems: 'flex-end',
   },
-  origin: { fontSize: 11, color: '#888', fontFamily: 'ui-monospace, monospace' },
-  empty: { fontSize: 11, color: '#999', fontStyle: 'italic', padding: '4px 12px 8px' },
+  origin: { fontSize: 11, color: T.textMuted, fontFamily: 'ui-monospace, monospace' },
+  empty: { fontSize: 11, color: T.textFaint, fontStyle: 'italic', padding: '4px 12px 8px' },
   table: { width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' },
   th: {
     textAlign: 'left',
     fontSize: 10,
     fontWeight: 600,
-    color: '#999',
+    color: T.textFaint,
     textTransform: 'uppercase',
     letterSpacing: 0.3,
     padding: '2px 4px',
@@ -367,12 +369,12 @@ const styles: Record<string, React.CSSProperties> = {
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
-  paramName: { display: 'inline-flex', alignItems: 'center', gap: 4, color: '#333' },
+  paramName: { display: 'inline-flex', alignItems: 'center', gap: 4, color: T.text },
   overrideDot: {
     width: 6,
     height: 6,
     borderRadius: '50%',
-    background: '#1a6fd1',
+    background: T.accent,
     display: 'inline-block',
     flexShrink: 0,
   },
@@ -382,18 +384,25 @@ const styles: Record<string, React.CSSProperties> = {
     minWidth: 0,
     height: 24,
     padding: '0 6px',
-    border: '1px solid #d0d0d0',
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 4,
     fontSize: 12,
     fontFamily: 'monospace',
-    color: '#333',
+    color: T.text,
     outline: 'none',
   },
-  select: { width: '100%', height: 24, border: '1px solid #d0d0d0', borderRadius: 4, fontSize: 12, background: '#fff' },
-  unit: { fontSize: 11, color: '#999' },
-  resolved: { fontFamily: 'monospace', fontSize: 11, color: '#666' },
-  resolvedError: { color: '#dc2626' },
-  description: { fontSize: 11, color: '#888' },
+  select: {
+    width: '100%',
+    height: 24,
+    border: `1px solid ${T.borderStrong}`,
+    borderRadius: 4,
+    fontSize: 12,
+    background: T.surface,
+  },
+  unit: { fontSize: 11, color: T.textFaint },
+  resolved: { fontFamily: 'monospace', fontSize: 11, color: T.textTertiary },
+  resolvedError: { color: T.danger },
+  description: { fontSize: 11, color: T.textMuted },
   resetRow: { display: 'flex', justifyContent: 'flex-end', padding: '0 12px 6px' },
   reset: {
     display: 'inline-flex',
@@ -401,23 +410,23 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 4,
     height: 24,
     padding: '0 8px',
-    border: '1px solid #e0e0e0',
+    border: `1px solid ${T.border}`,
     borderRadius: 4,
-    background: '#f7f7f7',
-    color: '#555',
+    background: T.surface2,
+    color: T.textSecondary,
     fontSize: 11,
     cursor: 'pointer',
   },
   placementRow: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 },
-  placementLabel: { fontSize: 11, color: '#555', width: 70, flexShrink: 0 },
+  placementLabel: { fontSize: 11, color: T.textSecondary, width: 70, flexShrink: 0 },
   placementField: { display: 'flex', alignItems: 'center', gap: 3, flex: 1, minWidth: 0 },
-  axis: { fontSize: 10, color: '#999', fontWeight: 600 },
+  axis: { fontSize: 10, color: T.textFaint, fontWeight: 600 },
   placementInput: {
     flex: 1,
     minWidth: 0,
     height: 24,
     padding: '0 5px',
-    border: '1px solid #d0d0d0',
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 4,
     fontSize: 12,
     fontFamily: 'monospace',

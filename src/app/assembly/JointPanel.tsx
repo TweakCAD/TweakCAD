@@ -27,6 +27,7 @@ import type { SelectionItem } from '../selection';
 import { JOINT_KINDS, DOF_LABELS, assemblyOf, instanceAt, instanceLabel, jointLabel, type JointKind } from './assembly';
 import { jointCommands, jointEnd, newJointForm, readJoint, type JointForm } from './joints';
 import { useAssemblyPanel, type AssemblyPanelSpec } from './usePanel';
+import { H } from '../theme/hues';
 
 const SPEC: AssemblyPanelSpec<JointForm> = {
   title: 'Joint',
@@ -87,7 +88,7 @@ export function JointPanel(props: PanelProps) {
       ? jointLabel({ ...asm, joints: [...(asm.joints as unknown[]), { id: '', kind: form.kind }] }, '')
       : 'Joint';
   return (
-    <PanelCard title={next} icon={<Link2 size={14} color="#6366f1" />} onClose={close}>
+    <PanelCard title={next} icon={<Link2 size={14} color={H.indigo} />} onClose={close}>
       <Select
         label="Type"
         value={form.kind}

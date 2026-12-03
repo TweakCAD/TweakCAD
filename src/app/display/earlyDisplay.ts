@@ -17,7 +17,6 @@ import type {
   Quat,
   Vec3,
 } from '@tweakcad/worker/src/v2/service/types';
-import { DEFAULT_BODY_COLOR } from '../viewport/style';
 
 type Json = Record<string, unknown>;
 
@@ -85,7 +84,6 @@ function definitionOf(index: number, part: string, bodies: readonly EarlyBody[])
       id: `early:${part}:${i}`,
       feature: '',
       name: `Body ${i + 1}`,
-      color: DEFAULT_BODY_COLOR,
       opacity: 1,
       visible: true,
       faceStyles: [],

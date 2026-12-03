@@ -82,6 +82,7 @@ import {
   useTreeClicks,
   type PanelSpec,
 } from './usePanel';
+import { H } from '../theme/hues';
 
 /** The body a click lands on, as a reference; null for a body of another part, which a feature reads but never changes. */
 export async function pickBody(
@@ -358,7 +359,7 @@ export function ShellPanel(props: PanelProps) {
   const { form } = panel;
   const both = form.direction === 'both';
   return (
-    <PanelCard title="Shell" icon={<ShellIcon size={14} color="#64748b" />} onClose={close}>
+    <PanelCard title="Shell" icon={<ShellIcon size={14} color={H.slate} />} onClose={close}>
       <PickList
         label="Faces to remove"
         items={form.faces}
@@ -538,7 +539,7 @@ export function PatternPanel(props: PanelProps) {
   const setDirection = (i: number, patch: Partial<PatternDirection>) =>
     panel.update({ directions: form.directions.map((d, j) => (j === i ? { ...d, ...patch } : d)) });
   return (
-    <PanelCard title="Pattern" icon={<PatternIcon size={14} color="#eab308" />} onClose={close}>
+    <PanelCard title="Pattern" icon={<PatternIcon size={14} color={H.yellow} />} onClose={close}>
       <ToggleRow
         label="Of"
         value={form.of}
@@ -779,7 +780,7 @@ export function MirrorPanel(props: PanelProps) {
   return (
     <PanelCard
       title={form.of === 'bodies' ? 'Mirror Body' : 'Mirror'}
-      icon={<MirrorIcon size={14} color="#a855f7" />}
+      icon={<MirrorIcon size={14} color={H.purple} />}
       onClose={close}
     >
       <ToggleRow
@@ -901,7 +902,7 @@ export function BooleanPanel(props: PanelProps) {
   useTreeClicks(services, onClick);
   if (!panel || !form) return null;
   return (
-    <PanelCard title="Combine" icon={<FuseIcon size={14} color="#8b5cf6" />} onClose={close}>
+    <PanelCard title="Combine" icon={<FuseIcon size={14} color={H.violet} />} onClose={close}>
       <PickList
         label="Target body"
         single
@@ -989,7 +990,7 @@ export function RemoveBodyPanel(props: PanelProps) {
   }, []);
   if (!panel) return null;
   return (
-    <PanelCard title="Remove Body" icon={<CutIcon size={14} color="#ef4444" />} onClose={close}>
+    <PanelCard title="Remove Body" icon={<CutIcon size={14} color={H.red} />} onClose={close}>
       <PickList
         label="Bodies"
         items={panel.form.bodies}
@@ -1090,7 +1091,7 @@ export function SplitPanel(props: PanelProps) {
   const standard = form.tool ? at(form.tool.reference, 'standard', 'name') : undefined;
   const picked = form.tool && standard === undefined ? [form.tool] : [];
   return (
-    <PanelCard title="Split Body" icon={<SplitIcon size={14} color="#f59e0b" />} onClose={close}>
+    <PanelCard title="Split Body" icon={<SplitIcon size={14} color={H.amber} />} onClose={close}>
       <PickList
         label="Bodies"
         items={form.bodies}

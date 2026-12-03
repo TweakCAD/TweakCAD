@@ -1,6 +1,7 @@
 /** The floating progress panel of `?autoExport=1`: each format's export and upload, then a summary. */
 import { Check, X } from 'lucide-react';
 import { AUTO_EXPORT_FORMATS, type AutoExportFormat, type AutoExportStatus } from './autoExport';
+import { T } from '../theme/tokens';
 
 export function AutoExportPanel({ statuses, onDismiss }: { statuses: AutoExportStatus[]; onDismiss: () => void }) {
   const done = statuses.some((s) => s.kind === 'done');
@@ -42,19 +43,19 @@ export function AutoExportPanel({ statuses, onDismiss }: { statuses: AutoExportS
         minWidth: 280,
         maxWidth: 360,
         padding: '12px 14px',
-        background: '#ffffff',
-        border: '1px solid #d8d8d8',
+        background: T.surface,
+        border: `1px solid ${T.borderStrong}`,
         borderRadius: 10,
-        boxShadow: '0 8px 24px rgba(0,0,0,0.14)',
+        boxShadow: `0 8px 24px ${T.shadow}`,
         fontFamily: 'inherit',
         fontSize: 12,
-        color: '#333',
+        color: T.text,
       }}
       role="status"
       aria-live="polite"
     >
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 8 }}>
-        <strong style={{ fontSize: 13, color: '#111' }}>
+        <strong style={{ fontSize: 13, color: T.textStrong }}>
           {done ? 'Downloads generated' : 'Generating downloads...'}
         </strong>
         {done && (
@@ -66,7 +67,7 @@ export function AutoExportPanel({ statuses, onDismiss }: { statuses: AutoExportS
               padding: 0,
               border: 'none',
               background: 'none',
-              color: '#888',
+              color: T.textMuted,
               cursor: 'pointer',
             }}
             title="Dismiss"
@@ -82,21 +83,25 @@ export function AutoExportPanel({ statuses, onDismiss }: { statuses: AutoExportS
           const label = f.toUpperCase();
           if (!s)
             return (
-              <li key={f} style={{ color: '#aaa' }}>
+              <li key={f} style={{ color: T.textDisabled }}>
                 {label}: waiting...
               </li>
             );
           if (s.running) return <li key={f}>{label}: exporting...</li>;
           if (s.result === 'ok') {
             return (
-              <li key={f} style={{ color: '#15803d', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <li key={f} style={{ color: T.successText, display: 'flex', alignItems: 'center', gap: 4 }}>
                 <Check size={12} />
                 {label}: uploaded ({formatBytes(s.bytes)})
               </li>
             );
           }
           return (
-            <li key={f} style={{ color: '#b91c1c', display: 'flex', alignItems: 'center', gap: 4 }} title={s.error}>
+            <li
+              key={f}
+              style={{ color: T.dangerStrong, display: 'flex', alignItems: 'center', gap: 4 }}
+              title={s.error}
+            >
               <X size={12} />
               {label}: failed
             </li>

@@ -19,6 +19,7 @@ import { PanelHeader } from '../components/PanelHeader.tsx';
 import { enqueueToast } from '../components/toastStore.ts';
 import type { SketchSession, SketchSessionState, ToolSettings } from './session';
 import { SKETCH_FONTS, loadSketchFont, type SketchFontId } from './text';
+import { T } from '../app/theme/tokens';
 
 export interface ToolOptionsProps {
   session: SketchSession;
@@ -89,7 +90,7 @@ function TextPanel({ session, state }: { session: SketchSession; state: SketchSe
       }}
     >
       <div style={styles.panel} data-testid="sketch-text-panel">
-        <PanelHeader title="Text" icon={<Type size={13} color="#0164D4" />} onClose={close} />
+        <PanelHeader title="Text" icon={<Type size={13} color={T.accent} />} onClose={close} />
         <div style={styles.body}>
           {state.prompt && <div style={styles.prompt}>{state.prompt}</div>}
           {state.message && (
@@ -123,7 +124,7 @@ function OffsetPanel({ session, state }: { session: SketchSession; state: Sketch
       }}
     >
       <div style={styles.panel} data-testid="sketch-offset-panel">
-        <PanelHeader title="Offset" icon={<ArrowLeftRight size={13} color="#0164D4" />} onClose={close} />
+        <PanelHeader title="Offset" icon={<ArrowLeftRight size={13} color={T.accent} />} onClose={close} />
         <div style={styles.body}>
           {state.prompt && <div style={styles.prompt}>{state.prompt}</div>}
           {state.message && (
@@ -199,9 +200,9 @@ function MirrorPanel({
     ...styles.wide,
     textAlign: 'left',
     cursor: enabled ? 'pointer' : 'default',
-    color: armed ? '#0164D4' : '#555',
-    borderColor: armed ? '#3b82f6' : '#d0d0d0',
-    background: armed ? '#eff6ff' : '#fff',
+    color: armed ? T.accent : T.textSecondary,
+    borderColor: armed ? T.accentBright : T.borderStrong,
+    background: armed ? T.accentFaint : T.surface,
     ...(enabled ? {} : styles.off),
   });
   const curves = mirror.curves === 0 ? 'Click curves' : `${mirror.curves} selected`;
@@ -216,7 +217,7 @@ function MirrorPanel({
       }}
     >
       <div style={styles.panel} data-testid="sketch-mirror-panel">
-        <PanelHeader title="Mirror" icon={<FlipHorizontal2 size={13} color="#0164D4" />} onClose={close} />
+        <PanelHeader title="Mirror" icon={<FlipHorizontal2 size={13} color={T.accent} />} onClose={close} />
         <div style={styles.body}>
           {state.prompt && <div style={styles.prompt}>{state.prompt}</div>}
           {state.message && (
@@ -262,7 +263,7 @@ function NumberField({ session, state, field }: { session: SketchSession; state:
       <span style={styles.label}>{field.label}</span>
       <input
         aria-label={field.label}
-        style={{ ...styles.input, borderColor: valid ? '#3b82f6' : '#dc2626' }}
+        style={{ ...styles.input, borderColor: valid ? T.accentBright : T.danger }}
         value={value}
         inputMode="decimal"
         onChange={(e) => {
@@ -349,7 +350,7 @@ function TextFields({ session, state }: { session: SketchSession; state: SketchS
         <span style={styles.label}>Height</span>
         <input
           aria-label="Height"
-          style={{ ...styles.input, borderColor: positiveNumber(height) !== null ? '#d0d0d0' : '#dc2626' }}
+          style={{ ...styles.input, borderColor: positiveNumber(height) !== null ? T.borderStrong : T.danger }}
           value={height}
           inputMode="decimal"
           onChange={(e) => {
@@ -375,66 +376,66 @@ const styles: Record<string, CSSProperties> = {
     pointerEvents: 'auto',
   },
   card: {
-    background: '#fff',
+    background: T.surface,
     borderWidth: 1,
     borderStyle: 'solid',
-    borderColor: '#d0d0d0',
+    borderColor: T.borderStrong,
     borderRadius: 10,
-    boxShadow: '0 4px 20px rgba(0,0,0,0.12)',
+    boxShadow: `0 4px 20px ${T.shadow}`,
     padding: '8px 12px',
     display: 'flex',
     flexDirection: 'column',
     gap: 6,
     fontSize: 12,
-    color: '#333',
+    color: T.text,
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   },
   panel: {
-    background: '#fff',
+    background: T.surface,
     borderWidth: 1,
     borderStyle: 'solid',
-    borderColor: '#d0d0d0',
+    borderColor: T.borderStrong,
     borderRadius: 10,
-    boxShadow: '0 4px 20px rgba(0,0,0,0.12)',
+    boxShadow: `0 4px 20px ${T.shadow}`,
     width: 280,
     overflow: 'hidden',
     fontSize: 12,
-    color: '#333',
+    color: T.text,
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   },
   body: { display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 12px' },
   wide: { flex: 1, minWidth: 0, width: 'auto' },
-  prompt: { fontSize: 12, color: '#555' },
-  message: { fontSize: 11, color: '#b91c1c', maxWidth: 260 },
+  prompt: { fontSize: 12, color: T.textSecondary },
+  message: { fontSize: 11, color: T.dangerStrong, maxWidth: 260 },
   row: { display: 'flex', alignItems: 'center', gap: 8 },
-  label: { width: 52, fontSize: 12, color: '#666' },
+  label: { width: 52, fontSize: 12, color: T.textTertiary },
   input: {
     width: 70,
     height: 26,
     padding: '0 8px',
     borderWidth: 1,
     borderStyle: 'solid',
-    borderColor: '#d0d0d0',
+    borderColor: T.borderStrong,
     borderRadius: 5,
     fontSize: 13,
-    color: '#222',
-    background: '#fff',
+    color: T.textStrong,
+    background: T.surface,
     outline: 'none',
   },
-  unit: { fontSize: 12, color: '#888' },
+  unit: { fontSize: 12, color: T.textMuted },
   buttons: { display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 },
   button: {
     height: 26,
     padding: '0 12px',
     borderWidth: 1,
     borderStyle: 'solid',
-    borderColor: '#d0d0d0',
+    borderColor: T.borderStrong,
     borderRadius: 5,
-    background: '#fff',
-    color: '#333',
+    background: T.surface,
+    color: T.text,
     fontSize: 12,
     cursor: 'pointer',
   },
-  primary: { background: '#0164D4', borderColor: '#0164D4', color: '#fff' },
+  primary: { background: T.accent, borderColor: T.accent, color: T.onAccent },
   off: { opacity: 0.45, cursor: 'default' },
 };

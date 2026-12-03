@@ -5,6 +5,7 @@
  * is such a choice; `useExportDialog` gives a Promise-based `ask`.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { T } from '../app/theme/tokens';
 
 export interface ExportIncludeChoice {
   purchased: boolean;
@@ -150,15 +151,15 @@ const styles: Record<string, React.CSSProperties> = {
     padding: 0,
     border: 'none',
     borderRadius: 10,
-    boxShadow: '0 20px 50px rgba(0, 0, 0, 0.2)',
-    background: '#ffffff',
-    color: '#333',
+    boxShadow: `0 20px 50px ${T.shadowStrong}`,
+    background: T.surface,
+    color: T.text,
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   },
   body: { padding: 20, display: 'flex', flexDirection: 'column', gap: 14 },
-  title: { margin: 0, fontSize: 15, fontWeight: 600, color: '#222' },
-  row: { display: 'flex', gap: 12, fontSize: 13, color: '#444', alignItems: 'flex-start' },
-  key: { width: 56, flexShrink: 0, color: '#888' },
+  title: { margin: 0, fontSize: 15, fontWeight: 600, color: T.textStrong },
+  row: { display: 'flex', gap: 12, fontSize: 13, color: T.textSecondary, alignItems: 'flex-start' },
+  key: { width: 56, flexShrink: 0, color: T.textMuted },
   checks: { display: 'flex', flexDirection: 'column', gap: 6 },
   check: { display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' },
   actions: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 },
@@ -166,9 +167,9 @@ const styles: Record<string, React.CSSProperties> = {
     padding: '7px 14px',
     fontSize: 13,
     fontWeight: 500,
-    background: '#f5f5f5',
-    color: '#333',
-    border: '1px solid #d0d0d0',
+    background: T.surface3,
+    color: T.text,
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 6,
     cursor: 'pointer',
     fontFamily: 'inherit',
@@ -177,8 +178,8 @@ const styles: Record<string, React.CSSProperties> = {
     padding: '7px 14px',
     fontSize: 13,
     fontWeight: 600,
-    background: '#1a6fd1',
-    color: '#fff',
+    background: T.accent,
+    color: T.onAccent,
     border: 'none',
     borderRadius: 6,
     cursor: 'pointer',

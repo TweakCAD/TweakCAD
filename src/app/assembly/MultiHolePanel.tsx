@@ -18,6 +18,7 @@ import { assemblyDisplay } from './focus';
 import { holeProblem, writeMultiHole, type HolePoint } from './multiHole';
 import { rigidOf } from './pose';
 import { apply, applyVector } from '@tweakcad/worker/src/v2/rigid';
+import { H } from '../theme/hues';
 
 const round = (n: number) => Math.round(n * 100) / 100 + 0;
 
@@ -98,7 +99,7 @@ export function MultiHolePanel(props: PanelProps) {
     });
   };
   return (
-    <PanelCard title="Hole Through Parts" icon={<HoleIcon size={14} color="#f97316" />} onClose={close}>
+    <PanelCard title="Hole Through Parts" icon={<HoleIcon size={14} color={H.orange} />} onClose={close}>
       <PickList
         label="Start face"
         single

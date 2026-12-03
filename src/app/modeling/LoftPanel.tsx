@@ -26,6 +26,7 @@ import { useProfileSketches } from './profileSketches';
 import { OPERATION_OPTIONS } from './RevolvePanel';
 import { TARGET_PICKING, TargetBodies, toggleTarget } from './TargetBodies';
 import { useClicks, useFeaturePanel, usePicking, useShownPicks, type PanelSpec } from './usePanel';
+import { H } from '../theme/hues';
 
 const SPEC: PanelSpec<LoftForm> = {
   type: 'core.loft',
@@ -103,7 +104,7 @@ export function LoftPanel(props: PanelProps) {
   };
 
   return (
-    <PanelCard title="Loft" icon={<LoftIcon size={14} color="#eab308" />} onClose={close}>
+    <PanelCard title="Loft" icon={<LoftIcon size={14} color={H.yellow} />} onClose={close}>
       <PickList
         label="Profiles"
         count={sectionsCount(form.sections)}

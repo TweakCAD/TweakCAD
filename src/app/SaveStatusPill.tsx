@@ -8,6 +8,8 @@ import { useDocument, useSlice } from './hooks';
 import type { AppServices } from './services';
 import type { AutosaveStatus } from './storage/autosave';
 import type { DocumentStorage } from './storage/session';
+import { T, tint } from './theme/tokens';
+import { H } from './theme/hues';
 
 export function SaveStatusPill({
   services,
@@ -47,8 +49,8 @@ export function SaveStatusPill({
             type="button"
             onClick={onRequestSignIn}
             style={styles.signIn}
-            onMouseEnter={(e) => (e.currentTarget.style.background = '#f5f5f5')}
-            onMouseLeave={(e) => (e.currentTarget.style.background = '#ffffff')}
+            onMouseEnter={(e) => (e.currentTarget.style.background = T.surface3)}
+            onMouseLeave={(e) => (e.currentTarget.style.background = T.surface)}
           >
             Sign in to sync
           </button>
@@ -90,10 +92,10 @@ export function describe(status: AutosaveStatus, storage: DocumentStorage): stri
 }
 
 function dotColor(status: AutosaveStatus, storage: DocumentStorage): string {
-  if (status.kind === 'saving' || status.kind === 'offline') return '#f59e0b';
-  if (status.kind === 'error' || status.kind === 'conflict') return '#dc2626';
-  if (status.kind === 'saved') return storage.kind === 'cloud' ? '#10b981' : '#0ea5e9';
-  return storage.kind === 'unsaved' ? '#d4d4d4' : '#a3a3a3';
+  if (status.kind === 'saving' || status.kind === 'offline') return T.warning;
+  if (status.kind === 'error' || status.kind === 'conflict') return T.danger;
+  if (status.kind === 'saved') return storage.kind === 'cloud' ? T.success : H.sky;
+  return storage.kind === 'unsaved' ? T.borderStrong : T.borderControl;
 }
 
 function Icon({ storage }: { storage: DocumentStorage }) {
@@ -102,7 +104,7 @@ function Icon({ storage }: { storage: DocumentStorage }) {
     height: 11,
     viewBox: '0 0 16 16',
     fill: 'none' as const,
-    stroke: '#666',
+    stroke: T.textTertiary,
     strokeWidth: 1.5,
   };
   if (storage.kind === 'cloud') {
@@ -139,31 +141,31 @@ const styles: Record<string, React.CSSProperties> = {
     right: 8,
     zIndex: 50,
     borderRadius: 6,
-    border: '1px solid #e5e5e5',
-    background: 'rgba(255, 255, 255, 0.9)',
+    border: `1px solid ${T.border}`,
+    background: tint(T.surface, 90),
     backdropFilter: 'blur(4px)',
-    boxShadow: '0 1px 3px rgba(0, 0, 0, 0.08)',
+    boxShadow: `0 1px 3px ${T.shadowWeak}`,
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   },
-  row: { display: 'flex', alignItems: 'center', gap: 12, padding: '4px 10px', fontSize: 11, color: '#666' },
+  row: { display: 'flex', alignItems: 'center', gap: 12, padding: '4px 10px', fontSize: 11, color: T.textTertiary },
   group: { display: 'inline-flex', alignItems: 'center', gap: 6 },
   dot: { display: 'inline-block', width: 8, height: 8, borderRadius: '50%', flexShrink: 0 },
   label: {
     fontWeight: 500,
-    color: '#333',
+    color: T.text,
     maxWidth: 180,
     overflow: 'hidden',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
-  separator: { color: '#bbb' },
-  state: { color: '#777' },
+  separator: { color: T.textDisabled },
+  state: { color: T.textTertiary },
   signIn: {
     padding: '2px 8px',
     fontSize: 11,
-    color: '#333',
-    background: '#ffffff',
-    border: '1px solid #d0d0d0',
+    color: T.text,
+    background: T.surface,
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 4,
     cursor: 'pointer',
     transition: 'background 0.12s',

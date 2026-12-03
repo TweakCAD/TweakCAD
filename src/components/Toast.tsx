@@ -7,6 +7,7 @@
  * Uses inline styles to match the rest of the app.
  */
 import { useEffect, useState } from 'react';
+import { T } from '../app/theme/tokens';
 
 export type ToastTone = 'info' | 'warning' | 'success';
 
@@ -66,10 +67,10 @@ export function Toast({ id, title, message, tone = 'info', action, durationMs = 
           }}
           style={styles.actionBtn}
           onMouseEnter={(e) => {
-            (e.currentTarget as HTMLButtonElement).style.background = '#f0f0f0';
+            (e.currentTarget as HTMLButtonElement).style.background = T.surface4;
           }}
           onMouseLeave={(e) => {
-            (e.currentTarget as HTMLButtonElement).style.background = '#fafafa';
+            (e.currentTarget as HTMLButtonElement).style.background = T.surface2;
           }}
         >
           {action.label}
@@ -84,10 +85,10 @@ export function Toast({ id, title, message, tone = 'info', action, durationMs = 
         }}
         style={styles.dismiss}
         onMouseEnter={(e) => {
-          (e.currentTarget as HTMLButtonElement).style.color = '#333';
+          (e.currentTarget as HTMLButtonElement).style.color = T.text;
         }}
         onMouseLeave={(e) => {
-          (e.currentTarget as HTMLButtonElement).style.color = '#888';
+          (e.currentTarget as HTMLButtonElement).style.color = T.textMuted;
         }}
       >
         <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -99,9 +100,9 @@ export function Toast({ id, title, message, tone = 'info', action, durationMs = 
 }
 
 const TONES: Record<ToastTone, { accent: string; titleColor: string }> = {
-  info: { accent: '#1a6fd1', titleColor: '#1a6fd1' },
-  warning: { accent: '#f59e0b', titleColor: '#b45309' },
-  success: { accent: '#10b981', titleColor: '#065f46' },
+  info: { accent: T.accent, titleColor: T.accent },
+  warning: { accent: T.warning, titleColor: T.warningText },
+  success: { accent: T.success, titleColor: T.successText },
 };
 
 const styles: Record<string, React.CSSProperties> = {
@@ -117,10 +118,10 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: 'center',
     gap: 8,
     padding: '10px 12px',
-    background: '#ffffff',
+    background: T.surface,
     borderRadius: 6,
-    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.12)',
-    border: '1px solid #e5e5e5',
+    boxShadow: `0 8px 24px ${T.shadow}`,
+    border: `1px solid ${T.border}`,
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   },
   body: {
@@ -135,16 +136,16 @@ const styles: Record<string, React.CSSProperties> = {
   message: {
     fontSize: 12,
     lineHeight: 1.4,
-    color: '#444',
+    color: T.textSecondary,
   },
   actionBtn: {
     flexShrink: 0,
     padding: '5px 10px',
     fontSize: 11,
     fontWeight: 500,
-    color: '#333',
-    background: '#fafafa',
-    border: '1px solid #d0d0d0',
+    color: T.text,
+    background: T.surface2,
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 5,
     cursor: 'pointer',
     fontFamily: 'inherit',
@@ -160,7 +161,7 @@ const styles: Record<string, React.CSSProperties> = {
     border: 'none',
     background: 'transparent',
     borderRadius: 4,
-    color: '#888',
+    color: T.textMuted,
     cursor: 'pointer',
     padding: 0,
     transition: 'color 0.12s',

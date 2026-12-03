@@ -35,6 +35,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
+import { TEST_SCENE } from '../sketcher/testKit';
 import { make_gcs_wrapper, type GcsWrapper } from '@salusoft89/planegcs';
 import { OcctKernel } from 'occt-wasm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -158,7 +159,11 @@ function open(s: AppServices, part: string, feature: string) {
     ?.frame as FrameDisplay;
   expect(frame).toBeDefined();
   const session = new SketchSession(
-    { editor: s.editor, part, feature, frame, group: new THREE.Group(), requestRender: () => undefined },
+    { editor: s.editor, part, feature, frame, group: new THREE.Group(),
+      requestRender: () => undefined,
+      scene: () => TEST_SCENE,
+      onSceneChange: () => () => undefined,
+    },
     gcs,
   );
   const event = (type: SketchPointer['type'], u: number, v: number): SketchPointer => ({

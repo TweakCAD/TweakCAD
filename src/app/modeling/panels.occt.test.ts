@@ -1304,7 +1304,8 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
     ok(setColor(s.editor, part, (await bodyAt()).target, null));
     display = await settled(s);
     expect(attributes()).toBe(0);
-    expect(shownBody().color).toBe('#6699cc');
+    // No colour of its own: the viewer draws its default.
+    expect(shownBody().color).toBeUndefined();
     s.dispose();
   });
 

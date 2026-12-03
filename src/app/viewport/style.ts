@@ -1,8 +1,19 @@
-/** The viewport's colours and sizes. */
+/**
+ * The viewport's colours and sizes that are the same in every theme. The
+ * ones that follow the theme (background, grid, edges, sketch lines) are in
+ * `app/theme/scene.ts`.
+ */
+import type { DefaultBodyColor } from '../../storage/appSettings';
 
-/** A body's colour when no attribute sets one (16.1). */
-export const DEFAULT_BODY_COLOR = '#6699cc';
-export const EDGE_COLOR = 0x333333;
+/**
+ * The colour of a body no attribute colours (16.1), by the display
+ * setting: `scene` is drawn, `icon` stands for it in the browser.
+ */
+export const DEFAULT_BODY_COLORS: Readonly<Record<DefaultBodyColor, { scene: number; icon: string }>> = {
+  steel: { scene: 0xeceef1, icon: '#8a94a3' },
+  blue: { scene: 0x6699cc, icon: '#6699cc' },
+};
+
 /** Edges of a body whose feature is selected. */
 export const SELECTED_EDGE_COLOR = 0x1a6fd1;
 /** A selected body glows in its own colour mixed halfway to white, at this intensity. */
@@ -39,10 +50,10 @@ export const PRESELECTION: HighlightStyle = {
   planeOpacity: 0.45,
 };
 
-export const SKETCH_LINE = 0x3b82f6;
 export const SKETCH_CONSTRUCTION = 0x94a3b8;
-export const SKETCH_REGION = 0x93c5fd;
-export const SKETCH_REGION_OPACITY = 0.15;
+/** A shown sketch's closed profiles: a pale orange that stays visible on every body colour. */
+export const SKETCH_PROFILE = 0xffb066;
+export const SKETCH_PROFILE_OPACITY = 0.38;
 /** Sketch curves sit this far above their plane, so a sketch on a face is not hidden by it. */
 export const SKETCH_LIFT = 0.01;
 

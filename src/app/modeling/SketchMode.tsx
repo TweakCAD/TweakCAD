@@ -29,6 +29,7 @@ import type { AppServices } from '../services';
 import { settled, startExtrude } from './commands';
 import { regionKeysAt } from './profiles';
 import { takePendingDrawing } from './sketchFiles';
+import { sketchScene } from '../viewport/look';
 
 /** The open sketch session, for what sits outside the viewport (the ribbon). */
 export type SessionStore = StoreApi<{ session: SketchSession | null }>;
@@ -106,7 +107,16 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
       if (!frame)
         return leave('This sketch is not shown, so it cannot be edited: it is past the rollback or does not build.');
       const s = await openSketchSession(
-        { editor, part, feature, frame, group, requestRender: () => viewport.requestRender() },
+        {
+          editor,
+          part,
+          feature,
+          frame,
+          group,
+          requestRender: () => viewport.requestRender(),
+          scene: () => sketchScene(viewport.getLook()),
+          onSceneChange: (listener) => viewport.onLookChange(listener),
+        },
         { externals: shownExternals(services, part, feature) },
       );
       if (cancelled) {

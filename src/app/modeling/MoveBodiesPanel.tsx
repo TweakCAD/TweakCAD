@@ -23,6 +23,8 @@ import { Actions, Check, ErrorLine, ExprField, Note, PanelCard, PickList, Row, T
 import { bodyItem, inOtherPart, kindOf, OWN_GEOMETRY } from './picks';
 import { clickWhenShown } from './viewportClicks';
 import { keysOf, usePicking, useFeaturePanel, useShownPicks, useTreeClicks, type PanelSpec } from './usePanel';
+import { T } from '../theme/tokens';
+import { H } from '../theme/hues';
 
 const SPEC: PanelSpec<MoveForm> = {
   type: 'core.move',
@@ -359,7 +361,7 @@ export function MoveBodiesPanel(props: PanelProps) {
   return (
     <PanelCard
       title={whole ? 'Move/Copy All' : 'Move/Copy'}
-      icon={<MoveIcon size={14} color="#0ea5e9" />}
+      icon={<MoveIcon size={14} color={H.sky} />}
       onClose={close}
     >
       <PickList
@@ -381,7 +383,7 @@ export function MoveBodiesPanel(props: PanelProps) {
       />
       {form.kept ? (
         <Row label="Transform">
-          <span style={{ fontSize: 12, color: '#555' }}>As written</span>
+          <span style={{ fontSize: 12, color: T.textSecondary }}>As written</span>
         </Row>
       ) : (
         <>

@@ -78,6 +78,10 @@ import { editableInPanel } from './modeling/panelTypes';
 import { freezable } from './modeling/freeze';
 import { VIEW_FEATURE_ACTIONS } from './storage/preview';
 import type { StandardDatum, StandardPlane } from './selection';
+import { T, tint } from './theme/tokens';
+import { useAppSettings } from '../hooks/useAppSettings';
+import { DEFAULT_BODY_COLORS } from './viewport/style';
+import { H } from './theme/hues';
 
 export type FeatureAction =
   | 'editSketch'
@@ -229,7 +233,8 @@ export interface BrowserBody {
   id: string;
   name: string;
   feature: string;
-  color: string;
+  /** Absent when no attribute colours it: it shows in the default body colour. */
+  color?: string;
   visible: boolean;
 }
 
@@ -325,17 +330,17 @@ export interface BrowserTreeProps {
 
 /** The standard planes in the colours the viewport draws them in, by their normals: XY blue (Z), XZ green (Y), YZ red (X). */
 const STANDARD_ROWS: { name: StandardPlane; label: string; color: string }[] = [
-  { name: 'xy', label: 'XY Plane', color: '#3b82f6' },
-  { name: 'xz', label: 'XZ Plane', color: '#22c55e' },
-  { name: 'yz', label: 'YZ Plane', color: '#ef4444' },
+  { name: 'xy', label: 'XY Plane', color: T.accentBright },
+  { name: 'xz', label: 'XZ Plane', color: H.green },
+  { name: 'yz', label: 'YZ Plane', color: H.red },
 ];
 
 /** The standard axes (X red, Y green, Z blue, as the viewport draws them when picked) and the origin point. */
 const DATUM_ROWS: { name: StandardDatum; label: string; color: string }[] = [
-  { name: 'x', label: 'X Axis', color: '#ef4444' },
-  { name: 'y', label: 'Y Axis', color: '#22c55e' },
-  { name: 'z', label: 'Z Axis', color: '#3b82f6' },
-  { name: 'origin', label: 'Origin Point', color: '#888888' },
+  { name: 'x', label: 'X Axis', color: H.red },
+  { name: 'y', label: 'Y Axis', color: H.green },
+  { name: 'z', label: 'Z Axis', color: T.accentBright },
+  { name: 'origin', label: 'Origin Point', color: T.textMuted },
 ];
 
 /** A body row's menu: the body, and the row of the feature that made it. */
@@ -350,6 +355,7 @@ interface BodyMenu {
 
 export function BrowserTree(props: BrowserTreeProps) {
   const open = useTreeOpen();
+  const defaultColor = DEFAULT_BODY_COLORS[useAppSettings().display.bodyColor];
   const toggle = toggleNode;
   const [menu, setMenu] = useState<{ feature: string; entries: MenuEntry[]; x: number; y: number } | null>(null);
   const [bodyMenu, setBodyMenu] = useState<BodyMenu | null>(null);
@@ -555,8 +561,8 @@ export function BrowserTree(props: BrowserTreeProps) {
         onContextMenu={row.onContextMenu}
         {...row.rowProps}
       >
-        {assembly ? <Layers size={12} color="#6366f1" /> : <Puzzle size={12} color="#6366f1" />}
-        <span style={{ ...styles.originLabel, fontSize: 12, color: '#444', fontWeight: 500 }}>{name}</span>
+        {assembly ? <Layers size={12} color={H.indigo} /> : <Puzzle size={12} color={H.indigo} />}
+        <span style={{ ...styles.originLabel, fontSize: 12, color: T.textSecondary, fontWeight: 500 }}>{name}</span>
       </div>
     );
   };
@@ -571,7 +577,7 @@ export function BrowserTree(props: BrowserTreeProps) {
       <TreeNode
         key={id}
         label={folder.name}
-        icon={<Folder size={13} color="#c08a1e" />}
+        icon={<Folder size={13} color={H.ochre} />}
         expanded={open(id)}
         onToggle={() => toggle(id)}
         depth={depth}
@@ -722,7 +728,7 @@ export function BrowserTree(props: BrowserTreeProps) {
       <TreeNode
         key={part.id}
         label={part.name}
-        icon={<Box size={13} color="#ff9800" />}
+        icon={<Box size={13} color={H.tangerine} />}
         expanded={open(part.id)}
         onToggle={() => toggle(part.id)}
         depth={depth}
@@ -732,7 +738,7 @@ export function BrowserTree(props: BrowserTreeProps) {
         {...(props.onOpenPart && props.openedPart !== part.id
           ? {
               trailingAction: {
-                icon: <ExternalLink size={11} color="#777" />,
+                icon: <ExternalLink size={11} color={T.textTertiary} />,
                 onClick: () => props.onOpenPart?.(part.id),
                 ariaLabel: `Open ${part.name} on its own`,
               },
@@ -768,7 +774,7 @@ export function BrowserTree(props: BrowserTreeProps) {
         )}
         <TreeNode
           label="Origin"
-          icon={<Crosshair size={12} color="#888" />}
+          icon={<Crosshair size={12} color={T.textMuted} />}
           expanded={open(`${part.id}/origin`)}
           onToggle={() => toggle(`${part.id}/origin`)}
           depth={depth + 1}
@@ -819,7 +825,7 @@ export function BrowserTree(props: BrowserTreeProps) {
         </TreeNode>
         <TreeNode
           label="Sketches"
-          icon={<PenLine size={12} color="#2196f3" />}
+          icon={<PenLine size={12} color={H.azure} />}
           expanded={open(`${part.id}/sketches`)}
           onToggle={() => toggle(`${part.id}/sketches`)}
           depth={depth + 1}
@@ -861,7 +867,7 @@ export function BrowserTree(props: BrowserTreeProps) {
         {construction.length > 0 && (
           <TreeNode
             label="Construction"
-            icon={<SquareDashed size={12} color="#3b82f6" />}
+            icon={<SquareDashed size={12} color={H.blue} />}
             expanded={open(`${part.id}/construction`)}
             onToggle={() => toggle(`${part.id}/construction`)}
             depth={depth + 1}
@@ -900,7 +906,7 @@ export function BrowserTree(props: BrowserTreeProps) {
         )}
         <TreeNode
           label="Components"
-          icon={<Puzzle size={12} color="#6366f1" />}
+          icon={<Puzzle size={12} color={H.indigo} />}
           expanded={open(`${part.id}/components`)}
           onToggle={() => toggle(`${part.id}/components`)}
           depth={depth + 1}
@@ -950,7 +956,7 @@ export function BrowserTree(props: BrowserTreeProps) {
         </TreeNode>
         <TreeNode
           label="Bodies"
-          icon={<Box size={12} color="#ff9800" />}
+          icon={<Box size={12} color={H.tangerine} />}
           expanded={open(`${part.id}/bodies`)}
           onToggle={() => toggle(`${part.id}/bodies`)}
           depth={depth + 1}
@@ -978,6 +984,7 @@ export function BrowserTree(props: BrowserTreeProps) {
               <BodyRowView
                 key={b.id}
                 body={b}
+                defaultIcon={defaultColor.icon}
                 depth={rowDepth}
                 selected={b.key >= 0 && props.selectedKeys.has(b.key)}
                 onClick={(additive) => {
@@ -1023,7 +1030,7 @@ export function BrowserTree(props: BrowserTreeProps) {
               <div key={id}>
                 <TreeNode
                   label={g.feature.name}
-                  icon={<Box size={12} color="#ff9800" />}
+                  icon={<Box size={12} color={H.tangerine} />}
                   expanded={open(id)}
                   onToggle={() => toggle(id)}
                   depth={depth + 2}
@@ -1060,23 +1067,23 @@ export function BrowserTree(props: BrowserTreeProps) {
   return (
     <div style={styles.root}>
       <div style={styles.header}>
-        <Layers size={12} style={{ color: '#888' }} />
+        <Layers size={12} style={{ color: T.textMuted }} />
         <span style={styles.headerTitle}>Browser</span>
         <span style={styles.headerActions}>
           <HeaderButton label="Expand all" onClick={() => setAllOpen(true)}>
-            <ChevronsUpDown size={12} color="#666" />
+            <ChevronsUpDown size={12} color={T.textTertiary} />
           </HeaderButton>
           <HeaderButton label="Collapse all" onClick={() => setAllOpen(false)}>
-            <ChevronsDownUp size={12} color="#666" />
+            <ChevronsDownUp size={12} color={T.textTertiary} />
           </HeaderButton>
           {props.onNewPart && (
             <HeaderButton label="New part" onClick={() => props.onNewPart?.()}>
-              <Plus size={12} color="#666" />
+              <Plus size={12} color={T.textTertiary} />
             </HeaderButton>
           )}
           {filing && props.onNewFolder && (
             <HeaderButton label="New folder" onClick={() => newFolder(null, [])}>
-              <FolderPlus size={12} color="#666" />
+              <FolderPlus size={12} color={T.textTertiary} />
             </HeaderButton>
           )}
         </span>
@@ -1101,7 +1108,7 @@ export function BrowserTree(props: BrowserTreeProps) {
       >
         <TreeNode
           label={props.documentName}
-          icon={<FileBox size={13} color="#888" />}
+          icon={<FileBox size={13} color={T.textMuted} />}
           expanded={open(DOCUMENT_NODE)}
           onToggle={() => toggle(DOCUMENT_NODE)}
           depth={0}
@@ -1119,7 +1126,7 @@ export function BrowserTree(props: BrowserTreeProps) {
         >
           <TreeNode
             label="Parameters"
-            icon={<Ruler size={12} color="#9c27b0" />}
+            icon={<Ruler size={12} color={H.magenta} />}
             expanded={open('parameters')}
             onToggle={() => toggle('parameters')}
             depth={1}
@@ -1128,7 +1135,7 @@ export function BrowserTree(props: BrowserTreeProps) {
               ? {}
               : {
                   trailingAction: {
-                    icon: <Settings size={11} color="#777" />,
+                    icon: <Settings size={11} color={T.textTertiary} />,
                     onClick: props.onEditParameters,
                     ariaLabel: 'Edit parameters',
                   },
@@ -1231,7 +1238,7 @@ export function BrowserTree(props: BrowserTreeProps) {
                 style={{
                   ...styles.swatch,
                   background: c.color,
-                  outline: bodyMenu.body.color === c.color ? '2px solid #1a6fd1' : 'none',
+                  outline: bodyMenu.body.color === c.color ? `2px solid ${T.accent}` : 'none',
                 }}
                 onClick={() => {
                   setBodyMenu(null);
@@ -1254,7 +1261,7 @@ export function BrowserTree(props: BrowserTreeProps) {
             <label style={styles.colorTextBtn} title="Custom color">
               Custom…
               <CustomColour
-                initial={bodyMenu.body.color}
+                initial={bodyMenu.body.color ?? `#${defaultColor.scene.toString(16).padStart(6, '0')}`}
                 onPick={(color) => {
                   setBodyMenu(null);
                   props.onBodyAction(bodyMenu.part, keysOf(bodyMenu.body), { kind: 'color', color });
@@ -1360,8 +1367,8 @@ export function BrowserTree(props: BrowserTreeProps) {
 
 /** The marks of parts not made: bought ones, and ones there only for fit. */
 const BOM_MARKS: Partial<Record<BomKind, { icon: React.ReactNode; label: string }>> = {
-  purchased: { icon: <ShoppingCart size={11} color="#0d9488" />, label: 'Purchased' },
-  reference: { icon: <CircleDashed size={11} color="#94a3b8" />, label: 'Reference' },
+  purchased: { icon: <ShoppingCart size={11} color={H.tealDeep} />, label: 'Purchased' },
+  reference: { icon: <CircleDashed size={11} color={H.slateLight} />, label: 'Reference' },
 };
 
 /**
@@ -1377,8 +1384,8 @@ const EM_SPACE = String.fromCharCode(0x2003);
 
 /** How a row shows that a drop would land in it, or before it. */
 export function dropHintStyle(hint: 'into' | 'before' | null | undefined): React.CSSProperties {
-  if (hint === 'into') return { background: '#dbeafe', boxShadow: 'inset 0 0 0 1px #3b82f6' };
-  if (hint === 'before') return { boxShadow: 'inset 0 2px 0 #3b82f6' };
+  if (hint === 'into') return { background: T.accentSoft, boxShadow: `inset 0 0 0 1px ${T.accentBright}` };
+  if (hint === 'before') return { boxShadow: `inset 0 2px 0 ${T.accentBright}` };
   return {};
 }
 
@@ -1392,7 +1399,7 @@ function HeaderButton({ label, onClick, children }: { label: string; onClick: ()
       aria-label={label}
       title={label}
       onMouseEnter={(e) => {
-        (e.currentTarget as HTMLButtonElement).style.background = '#e6e6e6';
+        (e.currentTarget as HTMLButtonElement).style.background = T.surface4;
       }}
       onMouseLeave={(e) => {
         (e.currentTarget as HTMLButtonElement).style.background = 'transparent';
@@ -1459,12 +1466,12 @@ export function TreeNode({
               paddingRight: 8 + controls * 22,
               fontWeight: bold ? 600 : 500,
               fontSize: bold ? 12 : 11,
-              color: bold ? '#444' : '#555',
+              color: bold ? T.textSecondary : T.textSecondary,
             }}
             onClick={onToggle}
             onContextMenu={onContextMenu ?? row?.onContextMenu}
             onMouseEnter={(e) => {
-              (e.currentTarget as HTMLButtonElement).style.background = '#f0f0f0';
+              (e.currentTarget as HTMLButtonElement).style.background = T.surface4;
             }}
             onMouseLeave={(e) => {
               (e.currentTarget as HTMLButtonElement).style.background = 'transparent';
@@ -1554,20 +1561,20 @@ function FeatureRowView({
   onRename: (name: string | null) => void;
   onContextMenu: (e: React.MouseEvent) => void;
 }) {
-  const color = featureTypeColors[row.iconKey] ?? '#888';
+  const color = featureTypeColors[row.iconKey] ?? T.textMuted;
   const failed = row.status === 'failed';
   const blocked = row.status === 'blocked';
   // Built, but not as authored: amber as a blocked row, with the warning as its tooltip.
   const warned = row.status === 'success' && row.warning !== undefined;
   const border = selected
-    ? '2px solid #1a6fd1'
+    ? `2px solid ${T.accent}`
     : failed
-      ? '2px solid #dc2626'
+      ? `2px solid ${T.danger}`
       : blocked || warned
-        ? '2px solid #d97706'
+        ? `2px solid ${T.warningStrong}`
         : '2px solid transparent';
-  const background = selected ? '#e3effb' : failed ? '#fef2f2' : 'transparent';
-  const hoverBackground = failed ? '#fee2e2' : '#f4f4f4';
+  const background = selected ? T.accentSoft : failed ? T.dangerSoft : 'transparent';
+  const hoverBackground = failed ? T.dangerSoftHover : T.surface3;
   const type = featureTypeLabel(row.type, row.iconKey);
   const tooltip = failed
     ? `${row.name} (${type}): ${row.message ?? 'did not build'}`
@@ -1601,13 +1608,13 @@ function FeatureRowView({
       }}
       title={tooltip}
     >
-      <span style={{ ...styles.featureIconWrap, background: `${color}18`, color }}>
+      <span style={{ ...styles.featureIconWrap, background: tint(color, 9), color }}>
         {getFeatureIcon(row.iconKey, 12)}
       </span>
       {renaming ? (
         <RenameField name={row.name} onDone={onRename} />
       ) : (
-        <span style={{ ...styles.featureName, color: failed ? '#b91c1c' : undefined }}>{row.name}</span>
+        <span style={{ ...styles.featureName, color: failed ? T.dangerStrong : undefined }}>{row.name}</span>
       )}
       {row.suppressed && (
         <span style={styles.statusIcon}>
@@ -1616,22 +1623,22 @@ function FeatureRowView({
       )}
       {row.frozen && (
         <span style={styles.statusIcon} title="Frozen" aria-label="Frozen">
-          <Snowflake size={11} strokeWidth={1.5} color="#0ea5e9" />
+          <Snowflake size={11} strokeWidth={1.5} color={H.sky} />
         </span>
       )}
       {failed && (
         <span style={styles.statusIcon} title={row.message}>
-          <FeatureWarningIcon size={12} color="#dc2626" />
+          <FeatureWarningIcon size={12} color={T.danger} />
         </span>
       )}
       {blocked && (
         <span style={styles.statusIcon} title={row.message}>
-          <Pause size={11} strokeWidth={1.5} color="#d97706" />
+          <Pause size={11} strokeWidth={1.5} color={T.warningStrong} />
         </span>
       )}
       {!row.suppressed && !failed && !blocked && row.dof === 0 && (
         <span style={styles.statusIcon} title="Fully constrained" aria-label="Fully constrained">
-          <Lock size={11} strokeWidth={1.5} color="#1a6fd1" />
+          <Lock size={11} strokeWidth={1.5} color={T.accent} />
         </span>
       )}
       {!row.suppressed && !failed && !blocked && row.dof !== undefined && row.dof > 0 && (
@@ -1640,7 +1647,7 @@ function FeatureRowView({
           title={`Under-constrained · ${row.dof} DOF`}
           aria-label={`Under-constrained, ${row.dof} DOF`}
         >
-          <LockOpen size={11} strokeWidth={1.5} color="#9ca3af" />
+          <LockOpen size={11} strokeWidth={1.5} color={T.textFaint} />
         </span>
       )}
       {eye && (
@@ -1664,6 +1671,7 @@ function FeatureRowView({
 /** A body row: its colour, its name (edited in place on a double-click or Rename), and its eye; dimmed while hidden. */
 function BodyRowView({
   body,
+  defaultIcon,
   depth,
   selected,
   onClick,
@@ -1674,6 +1682,8 @@ function BodyRowView({
   onRename,
 }: {
   body: BrowserBody;
+  /** The icon colour of a body with no colour of its own. */
+  defaultIcon: string;
   depth: number;
   selected: boolean;
   onClick: (additive: boolean) => void;
@@ -1684,7 +1694,8 @@ function BodyRowView({
   onStartRename: () => void;
   onRename: (name: string | null) => void;
 }) {
-  const background = selected ? '#e3effb' : 'transparent';
+  const background = selected ? T.accentSoft : 'transparent';
+  const color = body.color ?? defaultIcon;
   return (
     <div style={{ position: 'relative' }}>
       <button
@@ -1694,22 +1705,22 @@ function BodyRowView({
           paddingLeft: rowIndent(depth),
           paddingRight: 28,
           background,
-          borderLeft: selected ? '2px solid #1a6fd1' : '2px solid transparent',
+          borderLeft: selected ? `2px solid ${T.accent}` : '2px solid transparent',
           opacity: body.visible ? 1 : 0.45,
         }}
         onClick={(e) => onClick(e.shiftKey || e.ctrlKey || e.metaKey)}
         onDoubleClick={onStartRename}
         onContextMenu={onContextMenu}
         onMouseEnter={(e) => {
-          if (!selected) e.currentTarget.style.background = '#f4f4f4';
+          if (!selected) e.currentTarget.style.background = T.surface3;
         }}
         onMouseLeave={(e) => {
           e.currentTarget.style.background = background;
         }}
         title={`${body.name}. Double-click to rename, right-click for options`}
       >
-        <span style={{ ...styles.featureIconWrap, background: `${body.color}18`, color: body.color }}>
-          <Box size={12} fill={body.color} fillOpacity={0.35} />
+        <span style={{ ...styles.featureIconWrap, background: tint(color, 9), color }}>
+          <Box size={12} fill={color} fillOpacity={0.35} />
         </span>
         {renaming ? (
           <RenameField name={body.name} onDone={onRename} />
@@ -1760,16 +1771,16 @@ function OriginRow({
         style={{ ...styles.originItem, paddingLeft: rowIndent(depth), ...(selected ? styles.selectedRow : {}) }}
         onClick={(e) => onClick(e.shiftKey || e.ctrlKey || e.metaKey)}
         onMouseEnter={(e) => {
-          if (!selected) e.currentTarget.style.background = '#f4f4f4';
+          if (!selected) e.currentTarget.style.background = T.surface3;
         }}
         onMouseLeave={(e) => {
-          e.currentTarget.style.background = selected ? '#e3effb' : 'transparent';
+          e.currentTarget.style.background = selected ? T.accentSoft : 'transparent';
         }}
       >
         <span style={{ ...styles.originDot, background: color }} />
         {plane && (
           <svg width={12} height={12} viewBox="0 0 12 12" style={{ flexShrink: 0 }}>
-            <rect x="1" y="3" width="10" height="6" rx="1" stroke={color} strokeWidth="1" fill={`${color}15`} />
+            <rect x="1" y="3" width="10" height="6" rx="1" stroke={color} strokeWidth="1" fill={tint(color, 8)} />
           </svg>
         )}
         <span style={styles.originLabel}>{label}</span>
@@ -1848,10 +1859,10 @@ export function MenuButton({
   return (
     <button
       type="button"
-      style={{ ...styles.contextItem, color: danger ? '#dc2626' : '#444' }}
+      style={{ ...styles.contextItem, color: danger ? T.danger : T.textSecondary }}
       onClick={onClick}
       onMouseEnter={(e) => {
-        (e.currentTarget as HTMLButtonElement).style.background = danger ? '#fef2f2' : '#f4f4f4';
+        (e.currentTarget as HTMLButtonElement).style.background = danger ? T.dangerSoft : T.surface3;
       }}
       onMouseLeave={(e) => {
         (e.currentTarget as HTMLButtonElement).style.background = 'transparent';
@@ -1882,10 +1893,10 @@ const ContextMenu = forwardRef<
           {entry.danger && <div style={styles.contextDivider} />}
           <button
             type="button"
-            style={{ ...styles.contextItem, color: entry.danger ? '#dc2626' : '#444' }}
+            style={{ ...styles.contextItem, color: entry.danger ? T.danger : T.textSecondary }}
             onClick={() => onAction(entry.action)}
             onMouseEnter={(e) => {
-              (e.currentTarget as HTMLButtonElement).style.background = entry.danger ? '#fef2f2' : '#f4f4f4';
+              (e.currentTarget as HTMLButtonElement).style.background = entry.danger ? T.dangerSoft : T.surface3;
             }}
             onMouseLeave={(e) => {
               (e.currentTarget as HTMLButtonElement).style.background = 'transparent';
@@ -1901,8 +1912,14 @@ const ContextMenu = forwardRef<
 });
 
 const styles: Record<string, React.CSSProperties> = {
-  root: { width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: '#fafafa' },
-  header: { padding: '8px 12px', borderBottom: '1px solid #d8d8d8', display: 'flex', alignItems: 'center', gap: 6 },
+  root: { width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: T.surface2 },
+  header: {
+    padding: '8px 12px',
+    borderBottom: `1px solid ${T.borderStrong}`,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+  },
   headerActionBtn: {
     width: 20,
     height: 20,
@@ -1920,12 +1937,12 @@ const styles: Record<string, React.CSSProperties> = {
     width: 10,
     height: 10,
     borderRadius: '50%',
-    border: '1.5px solid #9a9a9a',
+    border: `1.5px solid ${T.borderControl}`,
     boxSizing: 'border-box',
-    background: '#ffffff',
+    background: T.surface,
   },
-  radioOn: { border: '3px solid #2563eb' },
-  headerTitle: { fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, color: '#888' },
+  radioOn: { border: `3px solid ${T.accent}` },
+  headerTitle: { fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1, color: T.textMuted },
   content: { flex: 1, overflow: 'auto', padding: '2px 0' },
   treeNodeBtn: {
     display: 'flex',
@@ -1939,7 +1956,7 @@ const styles: Record<string, React.CSSProperties> = {
     cursor: 'pointer',
     fontSize: 11,
     fontWeight: 500,
-    color: '#555',
+    color: T.textSecondary,
     transition: 'background 0.1s',
     textAlign: 'left',
   },
@@ -1949,14 +1966,14 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: 'center',
     justifyContent: 'center',
     width: 14,
-    color: '#999',
+    color: T.textFaint,
     flexShrink: 0,
   },
   badge: {
     fontSize: 9,
     fontWeight: 600,
-    color: '#999',
-    background: '#e8e8e8',
+    color: T.textFaint,
+    background: T.surface4,
     padding: '1px 5px',
     borderRadius: 8,
     minWidth: 16,
@@ -1977,7 +1994,7 @@ const styles: Record<string, React.CSSProperties> = {
     cursor: 'pointer',
     borderRadius: 3,
     padding: 0,
-    color: '#aaa',
+    color: T.textDisabled,
   },
   featureNode: {
     display: 'flex',
@@ -1990,12 +2007,12 @@ const styles: Record<string, React.CSSProperties> = {
     background: 'transparent',
     cursor: 'pointer',
     fontSize: 11,
-    color: '#555',
+    color: T.textSecondary,
     transition: 'background 0.1s',
     textAlign: 'left',
     userSelect: 'none',
   },
-  selectedRow: { background: '#e3effb', borderLeft: '2px solid #1a6fd1' },
+  selectedRow: { background: T.accentSoft, borderLeft: `2px solid ${T.accent}` },
   featureIconWrap: {
     display: 'inline-flex',
     alignItems: 'center',
@@ -2013,7 +2030,7 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 5,
     height: 22,
     fontSize: 10,
-    color: '#999',
+    color: T.textFaint,
     padding: '0 8px',
     width: '100%',
     border: 'none',
@@ -2024,22 +2041,22 @@ const styles: Record<string, React.CSSProperties> = {
   },
   originDot: { width: 4, height: 4, borderRadius: 2, flexShrink: 0 },
   originLabel: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-  emptyText: { display: 'block', padding: '4px 12px', fontSize: 10, color: '#ccc', fontStyle: 'italic' },
+  emptyText: { display: 'block', padding: '4px 12px', fontSize: 10, color: T.textDisabled, fontStyle: 'italic' },
   renameInput: {
     flex: 1,
     minWidth: 0,
     fontSize: 11,
     padding: '1px 4px',
-    border: '1px solid #a8cef0',
+    border: `1px solid ${T.accentBorder}`,
     borderRadius: 3,
     outline: 'none',
   },
   contextMenu: {
     position: 'fixed',
-    background: '#fff',
-    border: '1px solid #d8d8d8',
+    background: T.surface,
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 8,
-    boxShadow: '0 4px 16px rgba(0,0,0,0.15)',
+    boxShadow: `0 4px 16px ${T.shadow}`,
     padding: 4,
     zIndex: 1000,
     minWidth: 160,
@@ -2057,7 +2074,7 @@ const styles: Record<string, React.CSSProperties> = {
     cursor: 'pointer',
     fontSize: 12,
     fontWeight: 500,
-    color: '#444',
+    color: T.textSecondary,
     textAlign: 'left',
     transition: 'background 0.1s',
   },
@@ -2068,23 +2085,31 @@ const styles: Record<string, React.CSSProperties> = {
     width: 18,
     color: 'inherit',
   },
-  contextDivider: { height: 1, background: '#e8e8e8', margin: '3px 8px' },
+  contextDivider: { height: 1, background: T.surface4, margin: '3px 8px' },
   menuScroll: { maxHeight: 240, overflowY: 'auto' },
   mark: { display: 'inline-flex', alignItems: 'center', flexShrink: 0 },
-  paramRow: { display: 'flex', alignItems: 'center', gap: 6, height: 22, fontSize: 11, color: '#666', paddingRight: 8 },
-  paramName: { color: '#555', fontWeight: 500, flexShrink: 0 },
+  paramRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    height: 22,
+    fontSize: 11,
+    color: T.textTertiary,
+    paddingRight: 8,
+  },
+  paramName: { color: T.textSecondary, fontWeight: 500, flexShrink: 0 },
   paramConfigured: {
     flexShrink: 0,
     fontSize: 9,
-    color: '#9c27b0',
-    background: '#f3e5f5',
+    color: H.magenta,
+    background: tint(H.magenta, 10),
     borderRadius: 3,
     padding: '0 3px',
     lineHeight: '13px',
   },
   paramValue: {
     flex: 1,
-    color: '#999',
+    color: T.textFaint,
     fontFamily: 'monospace',
     fontSize: 10,
     overflow: 'hidden',
@@ -2097,14 +2122,14 @@ const styles: Record<string, React.CSSProperties> = {
     minWidth: 0,
     height: 20,
     fontSize: 11,
-    border: '1px solid #ddd',
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 3,
-    background: '#fff',
+    background: T.surface,
   },
   colorLabel: {
     fontSize: 10,
     fontWeight: 600,
-    color: '#999',
+    color: T.textFaint,
     textTransform: 'uppercase',
     letterSpacing: 0.3,
     padding: '6px 10px 2px',
@@ -2118,10 +2143,10 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
-    border: '1px solid #e0e0e0',
+    border: `1px solid ${T.border}`,
     borderRadius: 4,
-    background: '#f7f7f7',
-    color: '#444',
+    background: T.surface2,
+    color: T.textSecondary,
     fontSize: 11,
     cursor: 'pointer',
     padding: 0,
@@ -2133,7 +2158,7 @@ const styles: Record<string, React.CSSProperties> = {
     width: 18,
     height: 18,
     borderRadius: 3,
-    border: '1px solid rgba(0,0,0,0.15)',
+    border: `1px solid ${T.borderStrong}`,
     cursor: 'pointer',
     padding: 0,
   },

@@ -41,10 +41,7 @@ import {
   CONSTRUCTION_OPACITY,
   CONSTRUCTION_OUTLINE,
   CONSTRUCTION_PLANE_SIZE,
-  DEFAULT_BODY_COLOR,
-  EDGE_COLOR,
   GHOST_OPACITY,
-  HIGHLIGHT_GLOW,
   EDGE_PICK_PIXELS,
   ORDER,
   PICK_PIXELS,
@@ -53,13 +50,14 @@ import {
   SELECTION,
   SKETCH_CONSTRUCTION,
   SKETCH_LIFT,
-  SKETCH_LINE,
-  SKETCH_REGION,
-  SKETCH_REGION_OPACITY,
+  SKETCH_PROFILE,
+  SKETCH_PROFILE_OPACITY,
   STANDARD_PLANE_OPACITY,
-  STANDARD_PLANE_SIZE,
   type HighlightStyle,
 } from './style';
+import { bodyMaterial, isMetal, paint, type BodyMaterial } from './bodyMaterial';
+import { HOUSE_LOOK, edgeColor, type SceneLook } from './look';
+import { originSizes } from './originSize';
 
 /** Render order of the section cap's stencil passes; the cap draws after them. */
 export const SECTION_STENCIL_ORDER = 1;
@@ -146,6 +144,9 @@ interface BodyEntry {
 interface SketchEntry {
   sketch: SketchDisplay;
   group: THREE.Group;
+  /** Its curves' and points' materials, which take the theme's sketch colour. */
+  line: THREE.LineBasicMaterial;
+  points: THREE.PointsMaterial | null;
 }
 
 const PICK_ORDER: Record<PickKind, number> = {
@@ -190,13 +191,14 @@ export class ModelScene {
    * Body face and edge materials of the display before, taken again by the
    * next: a new material costs the renderer a program lookup on its first
    * frame, thousands of them a long frame. `applyBodyLooks` sets everything
-   * that differs between bodies.
+   * that differs between bodies. They are all of the look's shading.
    */
-  private spareFaces: THREE.MeshPhongMaterial[] = [];
+  private spareFaces: BodyMaterial[] = [];
   private spareEdges: THREE.LineBasicMaterial[] = [];
   private sketches: SketchEntry[] = [];
   private byFeature = new Map<string, Drawn[]>();
   private display: Display | null = null;
+  private look: SceneLook = HOUSE_LOOK;
   private geometries = new GeometryCache();
   private ghost = false;
   private hiddenSketch: string | null = null;
@@ -221,6 +223,7 @@ export class ModelScene {
     this.root.add(this.content, this.standard, this.datums);
     this.buildStandardPlanes();
     this.buildStandardDatums();
+    this.sizeOrigin();
   }
 
   // ---- Content ----
@@ -242,6 +245,7 @@ export class ModelScene {
     this.geometries = GeometryCache.after(before);
     try {
       this.drawDisplay(display, shown, view);
+      this.sizeOrigin();
     } finally {
       // Geometry of a mesh drawn before and not now is let go; what is drawn again keeps its GPU buffers.
       before.disposeUnless(this.geometries);
@@ -331,7 +335,7 @@ export class ModelScene {
     const styleOf = new Map<Key, number>();
     for (const fs of body.faceStyles) {
       styleOf.set(fs.key, styles.length);
-      styles.push({ color: fs.color, opacity: fs.opacity, visible: fs.visible });
+      styles.push(fs);
     }
     const triangles = data.indices.length / 3;
     const faceRanges: { first: number; count: number; key: Key }[] = [];
@@ -367,16 +371,7 @@ export class ModelScene {
       return made;
     });
 
-    const materials = styles.map(
-      () =>
-        this.spareFaces.pop() ??
-        new THREE.MeshPhongMaterial({
-          color: DEFAULT_BODY_COLOR,
-          specular: 0x222222,
-          shininess: 30,
-          flatShading: false,
-        }),
-    );
+    const materials = styles.map(() => this.spareFaces.pop() ?? bodyMaterial(this.look.shading, this.look.falloff));
     const mesh = new THREE.Mesh(geometry, materials);
     mesh.name = body.name;
     mesh.userData.pick = withInstance({ kind: 'face', mesh: data }, instance) satisfies PickTag;
@@ -392,7 +387,7 @@ export class ModelScene {
       });
       edges = new THREE.LineSegments(
         edgeGeom,
-        this.spareEdges.pop() ?? new THREE.LineBasicMaterial({ color: EDGE_COLOR }),
+        this.spareEdges.pop() ?? new THREE.LineBasicMaterial(),
       );
       edges.userData.pick = withInstance({ kind: 'edge', mesh: data }, instance) satisfies PickTag;
       parent.add(edges);
@@ -433,7 +428,7 @@ export class ModelScene {
     group.name = `sketch ${sketch.feature}`;
     group.visible = this.sketchShown(sketch);
     group.position.copy(v3(sketch.frame.normal).multiplyScalar(SKETCH_LIFT));
-    const line = new THREE.LineBasicMaterial({ color: SKETCH_LINE });
+    const line = new THREE.LineBasicMaterial({ color: this.look.palette.sketch });
     const dashed = new THREE.LineDashedMaterial({ color: SKETCH_CONSTRUCTION, dashSize: 1, gapSize: 1 });
     for (const c of sketch.curves) {
       const geom = new THREE.BufferGeometry();
@@ -446,15 +441,14 @@ export class ModelScene {
       this.index(itemId(c.key, instance), { kind: 'line', line: object });
       this.indexFeature(sketch.feature, { kind: 'line', line: object });
     }
+    let pointsMaterial: THREE.PointsMaterial | null = null;
     if (sketch.points.length > 0) {
       const positions = new Float32Array(sketch.points.length * 3);
       sketch.points.forEach((p, i) => positions.set(p.at, i * 3));
       const geom = new THREE.BufferGeometry();
       geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      const points = new THREE.Points(
-        geom,
-        new THREE.PointsMaterial({ color: SKETCH_LINE, size: 5, sizeAttenuation: false }),
-      );
+      pointsMaterial = new THREE.PointsMaterial({ color: this.look.palette.sketch, size: 5, sizeAttenuation: false });
+      const points = new THREE.Points(geom, pointsMaterial);
       points.userData.pick = withInstance(
         { kind: 'sketchPoint', keys: sketch.points.map((p) => p.key) },
         instance,
@@ -464,9 +458,9 @@ export class ModelScene {
       sketch.points.forEach((p, index) => this.index(itemId(p.key, instance), { kind: 'point', points, index }));
     }
     const fill = new THREE.MeshBasicMaterial({
-      color: SKETCH_REGION,
+      color: SKETCH_PROFILE,
       transparent: true,
-      opacity: SKETCH_REGION_OPACITY,
+      opacity: SKETCH_PROFILE_OPACITY,
       side: THREE.DoubleSide,
       depthWrite: false,
       polygonOffset: true,
@@ -486,7 +480,7 @@ export class ModelScene {
       this.index(itemId(r.key, instance), { kind: 'surface', mesh });
     }
     parent.add(group);
-    this.sketches.push({ sketch, group });
+    this.sketches.push({ sketch, group, line, points: pointsMaterial });
   }
 
   private buildConstruction(parent: THREE.Group, c: ConstructionDisplay, instance: InstanceRef | undefined): void {
@@ -555,12 +549,12 @@ export class ModelScene {
     }
   }
 
+  /** The standard planes, one unit square each, placed and sized by `sizeOrigin`. */
   private buildStandardPlanes(): void {
-    const plane = new THREE.PlaneGeometry(STANDARD_PLANE_SIZE, STANDARD_PLANE_SIZE);
+    const plane = new THREE.PlaneGeometry(1, 1);
     const edges = new THREE.EdgesGeometry(plane);
     for (const name of STANDARD_PLANES) {
       const color = STANDARD_COLORS[name];
-      const matrix = frameMatrix(STANDARD_FRAMES[name]);
       const mesh = new THREE.Mesh(
         plane,
         new THREE.MeshBasicMaterial({
@@ -571,7 +565,6 @@ export class ModelScene {
           depthWrite: false,
         }),
       );
-      mesh.applyMatrix4(matrix);
       mesh.renderOrder = ORDER.standard;
       mesh.name = name;
       mesh.userData.pick = { kind: 'standard', name } satisfies PickTag;
@@ -579,7 +572,6 @@ export class ModelScene {
         edges,
         new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 }),
       );
-      outline.applyMatrix4(matrix);
       outline.renderOrder = ORDER.standard + 1;
       this.standard.add(mesh, outline);
       this.standardMeshes.set(name, mesh);
@@ -587,8 +579,8 @@ export class ModelScene {
     }
   }
 
+  /** The standard axes and the origin point; the axes are spanned by `sizeOrigin`. */
   private buildStandardDatums(): void {
-    const h = STANDARD_PLANE_SIZE / 2;
     for (const name of STANDARD_DATUMS) {
       const color = DATUM_COLORS[name];
       let object: THREE.Object3D;
@@ -600,11 +592,8 @@ export class ModelScene {
           new THREE.PointsMaterial({ color, size: 9, sizeAttenuation: false, depthTest: false, transparent: true }),
         );
       } else {
-        const d = v3(DATUM_DIRECTIONS[name]);
-        const geom = new THREE.BufferGeometry().setFromPoints([
-          d.clone().multiplyScalar(-h),
-          d.clone().multiplyScalar(h),
-        ]);
+        const geom = new THREE.BufferGeometry();
+        geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
         object = new THREE.Line(geom, new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true }));
       }
       object.name = name;
@@ -612,6 +601,35 @@ export class ModelScene {
       object.visible = false;
       this.datums.add(object);
       this.datumObjects.set(name, object);
+    }
+  }
+
+  /** Fits the standard planes and axes to the shown bodies (`originSizes`). */
+  private sizeOrigin(): void {
+    const sizes = originSizes(this.bodiesBox(), STANDARD_FRAMES);
+    const placed = new THREE.Matrix4();
+    for (const name of STANDARD_PLANES) {
+      const { u, v } = sizes.planes[name];
+      placed
+        .copy(frameMatrix(STANDARD_FRAMES[name]))
+        .multiply(new THREE.Matrix4().makeTranslation((u.min + u.max) / 2, (v.min + v.max) / 2, 0))
+        .multiply(new THREE.Matrix4().makeScale(u.max - u.min, v.max - v.min, 1));
+      for (const object of [this.standardMeshes.get(name), this.standardOutlines.get(name)]) {
+        if (!object) continue;
+        placed.decompose(object.position, object.quaternion, object.scale);
+        object.updateMatrix();
+      }
+    }
+    for (const axis of ['x', 'y', 'z'] as const) {
+      const line = this.datumObjects.get(axis) as THREE.Line | undefined;
+      if (!line) continue;
+      const { min, max } = sizes.axes[axis];
+      const d = DATUM_DIRECTIONS[axis];
+      const position = line.geometry.getAttribute('position') as THREE.BufferAttribute;
+      position.setXYZ(0, d[0] * min, d[1] * min, d[2] * min);
+      position.setXYZ(1, d[0] * max, d[1] * max, d[2] * max);
+      position.needsUpdate = true;
+      line.geometry.computeBoundingSphere();
     }
   }
 
@@ -638,7 +656,7 @@ export class ModelScene {
     const kept = new Set<THREE.Material>();
     if (spare) {
       for (const entry of this.bodies) {
-        for (const m of entry.mesh.material as THREE.MeshPhongMaterial[]) {
+        for (const m of entry.mesh.material as BodyMaterial[]) {
           kept.add(m);
           this.spareFaces.push(m);
         }
@@ -681,6 +699,36 @@ export class ModelScene {
     this.applyBodyLooks();
   }
 
+  /**
+   * Draws in `look`: body materials of another shading are replaced, a new
+   * falloff is set on the metal ones, and colours follow the palette and
+   * the default body colour.
+   */
+  setLook(look: SceneLook): void {
+    const before = this.look;
+    this.look = look;
+    if (look.shading !== before.shading) {
+      // Copies a drag draws share their bodies' materials; the next drag frame draws them again.
+      this.removeGhosts();
+      for (const m of this.spareFaces) m.dispose();
+      this.spareFaces = [];
+      for (const entry of this.bodies) {
+        const old = entry.mesh.material as BodyMaterial[];
+        entry.mesh.material = old.map(() => bodyMaterial(look.shading, look.falloff));
+        for (const m of old) m.dispose();
+      }
+    } else if (look.falloff !== before.falloff) {
+      for (const entry of this.bodies)
+        for (const m of entry.mesh.material as BodyMaterial[]) if (isMetal(m)) m.setFalloff(look.falloff);
+      for (const m of this.spareFaces) if (isMetal(m)) m.setFalloff(look.falloff);
+    }
+    for (const s of this.sketches) {
+      s.line.color.setHex(look.palette.sketch);
+      s.points?.color.setHex(look.palette.sketch);
+    }
+    this.applyBodyLooks();
+  }
+
   private sketchShown(sketch: SketchDisplay): boolean {
     return (sketch.visible || this.shownSketches.has(sketch.feature)) && sketch.feature !== this.hiddenSketch;
   }
@@ -712,27 +760,21 @@ export class ModelScene {
 
   private applyBodyLooks(): void {
     const glowing = new Set(this.selection.flatMap((i) => ('feature' in i ? [i.feature] : [])));
+    const color = new THREE.Color();
     for (const entry of this.bodies) {
-      const materials = entry.mesh.material as THREE.MeshPhongMaterial[];
+      const materials = entry.mesh.material as BodyMaterial[];
       const glow = glowing.has(entry.body.feature);
       entry.styles.forEach((style, i) => {
-        const m = materials[i] as THREE.MeshPhongMaterial;
+        const m = materials[i] as BodyMaterial;
         // Only what changes the shader program asks for it again: transparency and the number of cutting planes.
         const program = `${m.transparent}|${m.clippingPlanes?.length ?? 0}`;
-        m.color.set(entry.override.color ?? style.color);
+        paint(m, color.set(entry.override.color ?? style.color ?? this.look.bodyColor), glow);
         const opacity = (entry.override.opacity ?? style.opacity) * (this.ghost ? GHOST_OPACITY : 1);
         m.transparent = opacity < 1;
         m.opacity = opacity;
         m.depthWrite = opacity >= 1;
         m.visible = style.visible;
         m.clippingPlanes = this.clipping;
-        if (glow) {
-          m.emissive.copy(m.color).lerp(new THREE.Color(0xffffff), 0.5);
-          m.emissiveIntensity = HIGHLIGHT_GLOW;
-        } else {
-          m.emissive.setHex(0x000000);
-          m.emissiveIntensity = 0;
-        }
         if (`${m.transparent}|${m.clippingPlanes?.length ?? 0}` !== program) m.needsUpdate = true;
       });
       const visible = entry.body.visible && entry.override.visible !== false;
@@ -743,7 +785,8 @@ export class ModelScene {
         entry.edges.visible = visible;
         const edgeMaterial = entry.edges.material as THREE.LineBasicMaterial;
         const planes = edgeMaterial.clippingPlanes?.length ?? 0;
-        edgeMaterial.color.setHex(glow ? SELECTED_EDGE_COLOR : EDGE_COLOR);
+        const bodyColor = color.set(entry.override.color ?? entry.body.color ?? this.look.bodyColor);
+        edgeMaterial.color.setHex(glow ? SELECTED_EDGE_COLOR : edgeColor(this.look, bodyColor));
         edgeMaterial.clippingPlanes = this.clipping;
         if ((this.clipping?.length ?? 0) !== planes) edgeMaterial.needsUpdate = true;
       }
@@ -752,7 +795,7 @@ export class ModelScene {
   }
 
   /** The cap's stencil passes under a body's mesh while a section cuts it; a see-through body gets no cap. */
-  private applyStencil(entry: BodyEntry, materials: THREE.MeshPhongMaterial[]): void {
+  private applyStencil(entry: BodyEntry, materials: BodyMaterial[]): void {
     const existing = entry.mesh.children.find((c) => c.name === 'section stencil');
     if (!this.clipping) {
       if (existing) entry.mesh.remove(existing);
@@ -871,15 +914,24 @@ export class ModelScene {
 
   /** The distance along the ray to the nearest shown opaque body face, picked or not; Infinity for none. */
   private nearestOpaqueFace(raycaster: THREE.Raycaster): number {
+    return this.faceHit(raycaster, true)?.distance ?? Infinity;
+  }
+
+  /** Where the ray first meets a shown body face that is not cut away, see-through or not; null for none. */
+  surfacePoint(raycaster: THREE.Raycaster): THREE.Vector3 | null {
+    return this.faceHit(raycaster, false)?.point.clone() ?? null;
+  }
+
+  private faceHit(raycaster: THREE.Raycaster, opaque: boolean): THREE.Intersection | null {
     const faces = this.pickables.filter((o) => (o.userData.pick as PickTag).kind === 'face' && shown(o));
     const clipping = this.clipping;
     for (const h of raycaster.intersectObjects(faces, false)) {
       if (clipping && !clipping.every((p) => p.distanceToPoint(h.point) >= -1e-6)) continue;
       const materials = (h.object as THREE.Mesh).material;
       const material = Array.isArray(materials) ? materials[h.face?.materialIndex ?? 0] : materials;
-      if (material && material.visible !== false && !material.transparent) return h.distance;
+      if (material && material.visible !== false && !(opaque && material.transparent)) return h;
     }
-    return Infinity;
+    return null;
   }
 
   // ---- Selection and hover ----

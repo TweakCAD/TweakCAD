@@ -24,6 +24,7 @@ import {
   type SocialProvider,
 } from '../storage/socialProviders.ts';
 import { Turnstile } from './Turnstile.tsx';
+import { T } from '../app/theme/tokens';
 
 let cachedProvider: BetterAuthIdentityProvider | null = null;
 function provider(): BetterAuthIdentityProvider {
@@ -229,10 +230,10 @@ export function SignInModal({
             cursor: submitting ? 'wait' : 'pointer',
           }}
           onMouseEnter={(e) => {
-            if (!submitting) (e.currentTarget as HTMLButtonElement).style.background = '#1557a0';
+            if (!submitting) (e.currentTarget as HTMLButtonElement).style.background = T.accentHover;
           }}
           onMouseLeave={(e) => {
-            (e.currentTarget as HTMLButtonElement).style.background = '#1a6fd1';
+            (e.currentTarget as HTMLButtonElement).style.background = T.accent;
           }}
         >
           {submitting ? 'Signing in...' : 'Sign in'}
@@ -302,9 +303,9 @@ const styles: Record<string, React.CSSProperties> = {
     padding: 0,
     border: 'none',
     borderRadius: 10,
-    boxShadow: '0 20px 50px rgba(0, 0, 0, 0.2)',
-    background: '#ffffff',
-    color: '#333',
+    boxShadow: `0 20px 50px ${T.shadowStrong}`,
+    background: T.surface,
+    color: T.text,
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   },
   body: {
@@ -317,13 +318,13 @@ const styles: Record<string, React.CSSProperties> = {
     margin: 0,
     fontSize: 15,
     fontWeight: 600,
-    color: '#222',
+    color: T.textStrong,
   },
   subtitle: {
     margin: '4px 0 0',
     fontSize: 12,
     lineHeight: 1.4,
-    color: '#666',
+    color: T.textTertiary,
   },
   field: {
     display: 'flex',
@@ -333,18 +334,18 @@ const styles: Record<string, React.CSSProperties> = {
   fieldLabel: {
     fontSize: 11,
     fontWeight: 500,
-    color: '#555',
+    color: T.textSecondary,
   },
   input: {
     width: '100%',
     height: 32,
     padding: '0 10px',
-    border: '1px solid #d0d0d0',
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 5,
     fontSize: 13,
-    color: '#333',
+    color: T.text,
     outline: 'none',
-    background: '#ffffff',
+    background: T.surface,
     fontFamily: 'inherit',
     boxSizing: 'border-box',
   },
@@ -358,9 +359,9 @@ const styles: Record<string, React.CSSProperties> = {
     padding: '8px 14px',
     fontSize: 13,
     fontWeight: 500,
-    background: '#ffffff',
-    color: '#333',
-    border: '1px solid #d0d0d0',
+    background: T.surface,
+    color: T.text,
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 6,
     fontFamily: 'inherit',
   },
@@ -372,27 +373,27 @@ const styles: Record<string, React.CSSProperties> = {
   dividerLine: {
     flex: 1,
     height: 1,
-    background: '#e5e5e5',
+    background: T.surface4,
   },
   dividerText: {
     fontSize: 11,
-    color: '#999',
+    color: T.textFaint,
   },
   error: {
     fontSize: 12,
-    color: '#dc2626',
-    background: '#fee2e2',
+    color: T.danger,
+    background: T.dangerSoftHover,
     padding: '6px 10px',
     borderRadius: 5,
-    border: '1px solid #fecaca',
+    border: `1px solid ${T.dangerBorder}`,
   },
   submitBtn: {
     marginTop: 4,
     padding: '8px 14px',
     fontSize: 13,
     fontWeight: 500,
-    background: '#1a6fd1',
-    color: '#fff',
+    background: T.accent,
+    color: T.onAccent,
     border: 'none',
     borderRadius: 6,
     cursor: 'pointer',
@@ -404,14 +405,14 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: 'center',
     gap: 6,
     paddingTop: 8,
-    borderTop: '1px solid #eee',
+    borderTop: `1px solid ${T.borderSubtle}`,
     fontSize: 11,
   },
   footerText: {
-    color: '#888',
+    color: T.textMuted,
   },
   signupLink: {
-    color: '#1a6fd1',
+    color: T.accent,
     textDecoration: 'none',
     fontWeight: 500,
   },
@@ -422,7 +423,7 @@ const styles: Record<string, React.CSSProperties> = {
     padding: '5px 10px',
     fontSize: 11,
     background: 'transparent',
-    color: '#666',
+    color: T.textTertiary,
     border: 'none',
     cursor: 'pointer',
     fontFamily: 'inherit',

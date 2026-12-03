@@ -27,6 +27,8 @@ const row = (o: Partial<FeatureRow> & { id: string; type: string }): FeatureRow 
 
 const none = () => undefined;
 
+/** The left edge of a selected row. */
+const SELECTED = 'border-left:2px solid var(--tc-accent)';
 const BODY: BrowserBody = { key: 1, id: 'b1', name: 'Body 1', feature: 'feat_e', color: '#6699cc', visible: true };
 
 function props(
@@ -297,9 +299,9 @@ describe('the browser rows and menus', () => {
     const html = renderToStaticMarkup(<BrowserTree {...props([ext], { selectedKeys: new Set([5]) }, bodies)} />);
     for (const label of ['Hide Body 1', 'Hide Body 2', 'Show Body 3']) expect(html).toContain(`aria-label="${label}"`);
     // Only Body 2's row is selected.
-    expect(html.match(/border-left:2px solid #1a6fd1/g)).toHaveLength(1);
-    expect(html.indexOf('#1a6fd1')).toBeGreaterThan(html.indexOf('title="Body 1.'));
-    expect(html.indexOf('#1a6fd1')).toBeLessThan(html.indexOf('title="Body 3.'));
+    expect(html.match(/border-left:2px solid var\(--tc-accent\)/g)).toHaveLength(1);
+    expect(html.indexOf(SELECTED)).toBeGreaterThan(html.indexOf('title="Body 1.'));
+    expect(html.indexOf(SELECTED)).toBeLessThan(html.indexOf('title="Body 3.'));
   });
 
   it('lists a body the preview does not hold, and selects nothing for it', () => {
@@ -307,7 +309,7 @@ describe('the browser rows and menus', () => {
       <BrowserTree {...props([], { selectedKeys: new Set([-1]) }, [{ ...BODY, key: -1 }])} />,
     );
     expect(html).toContain('title="Body 1.');
-    expect(html).not.toContain('#1a6fd1');
+    expect(html).not.toContain(SELECTED);
   });
 
   it('shows a feature that built but not as authored in amber, with the warning', () => {
@@ -319,7 +321,7 @@ describe('the browser rows and menus', () => {
       />,
     );
     expect(html).toContain('Plane 1 (Plane): replays its stored shape');
-    expect(html).toContain('border-left:2px solid #d97706');
+    expect(html).toContain('border-left:2px solid var(--tc-warning-strong)');
   });
 });
 

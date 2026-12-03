@@ -25,6 +25,7 @@ import { ThreadSizeRows } from './ThreadSizeRows';
 import { mmOf } from './thread';
 import { sameReference } from './feature';
 import { useClicks, useFeaturePanel, usePickOutlines, usePicking, useShownPicks, type PanelSpec } from './usePanel';
+import { H } from '../theme/hues';
 
 const SPEC: PanelSpec<ThreadForm> = {
   type: 'core.thread',
@@ -121,7 +122,7 @@ export function ThreadPanel(props: PanelProps) {
   const { form } = panel;
   const classes = classesFor(form.internal);
   return (
-    <PanelCard title="Thread" icon={<ThreadIcon size={14} color="#f97316" />} onClose={close}>
+    <PanelCard title="Thread" icon={<ThreadIcon size={14} color={H.orange} />} onClose={close}>
       <PickList
         label="Face"
         single

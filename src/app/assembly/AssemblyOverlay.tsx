@@ -17,6 +17,7 @@ import { ComponentsPanel } from './ComponentsPanel';
 import { outOfDate, setPolicy, updateContext } from './contexts';
 import { inContextOf } from './focus';
 import { useReadOnly } from '../storage/preview';
+import { T } from '../theme/tokens';
 
 export function AssemblyOverlay({ services }: { services: AppServices }) {
   const doc = useDocument(services.editor);
@@ -52,7 +53,7 @@ export function AssemblyOverlay({ services }: { services: AppServices }) {
     <>
       {context && (
         <div style={styles.bar}>
-          <PenLine size={13} color="#1a6fd1" />
+          <PenLine size={13} color={T.accent} />
           <span>
             Editing <b>{String(partOf(doc, context.part)?.name ?? 'part')}</b> in{' '}
             <b>{String(assemblyOf(doc, context.assembly)?.name ?? 'assembly')}</b>
@@ -66,7 +67,7 @@ export function AssemblyOverlay({ services }: { services: AppServices }) {
         <div style={styles.notices}>
           {stale.map((s) => (
             <div key={s.context} style={styles.notice} role="status">
-              <AlertTriangle size={13} color="#d97706" style={{ flexShrink: 0, marginTop: 1 }} />
+              <AlertTriangle size={13} color={T.warningStrong} style={{ flexShrink: 0, marginTop: 1 }} />
               <div style={{ flex: 1 }}>
                 <div>
                   The context of <b>{s.partName}</b> is out of date: {s.reasons.join('; ')}.
@@ -117,19 +118,19 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: 'center',
     gap: 8,
     padding: '5px 8px 5px 10px',
-    background: '#fff',
-    border: '1px solid #a8cef0',
+    background: T.surface,
+    border: `1px solid ${T.accentBorder}`,
     borderRadius: 6,
-    boxShadow: '0 2px 8px rgba(0,0,0,0.12)',
+    boxShadow: `0 2px 8px ${T.shadow}`,
     fontSize: 12,
-    color: '#333',
+    color: T.text,
     zIndex: 15,
   },
   finish: {
     border: 'none',
     borderRadius: 4,
-    background: '#1a6fd1',
-    color: '#fff',
+    background: T.accent,
+    color: T.onAccent,
     fontSize: 11,
     fontWeight: 600,
     padding: '4px 10px',
@@ -150,19 +151,19 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: 'flex-start',
     gap: 8,
     padding: '7px 9px',
-    background: '#fffbeb',
-    border: '1px solid #fcd34d',
+    background: T.warningSoft,
+    border: `1px solid ${T.warningBorder}`,
     borderRadius: 6,
-    boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
+    boxShadow: `0 2px 8px ${T.shadow}`,
     fontSize: 12,
-    color: '#444',
+    color: T.textSecondary,
   },
-  auto: { display: 'flex', alignItems: 'center', gap: 4, marginTop: 4, fontSize: 11, color: '#666' },
+  auto: { display: 'flex', alignItems: 'center', gap: 4, marginTop: 4, fontSize: 11, color: T.textTertiary },
   update: {
-    border: '1px solid #d97706',
+    border: `1px solid ${T.warningStrong}`,
     borderRadius: 4,
-    background: '#fff',
-    color: '#b45309',
+    background: T.surface,
+    color: T.warningText,
     fontSize: 11,
     fontWeight: 600,
     padding: '3px 8px',

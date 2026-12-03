@@ -82,6 +82,7 @@ import { readOnlyTools, usePreview, VIEW_FEATURE_ACTIONS } from './storage/previ
 import type { AppServices } from './services';
 import type { Viewport } from './viewport/Viewport';
 import { ViewportView } from './viewport/ViewportView';
+import { T } from './theme/tokens';
 
 export interface PanelProps {
   services: AppServices;
@@ -864,14 +865,14 @@ const styles: Record<string, React.CSSProperties> = {
     flexDirection: 'column',
     width: '100%',
     height: '100%',
-    background: '#f5f5f5',
-    color: '#333333',
+    background: T.surface3,
+    color: T.text,
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   },
   main: { display: 'flex', flex: 1, overflow: 'hidden' },
   leftPanel: {
-    background: '#fafafa',
-    borderRight: '1px solid #d8d8d8',
+    background: T.surface2,
+    borderRight: `1px solid ${T.borderStrong}`,
     display: 'flex',
     flexDirection: 'column',
     transition: 'width 140ms ease-out, min-width 140ms ease-out',

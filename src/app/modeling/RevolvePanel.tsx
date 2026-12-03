@@ -23,6 +23,7 @@ import { profileReferences, profilesSketch, startingProfiles, toggleProfile } fr
 import { useProfileSketches } from './profileSketches';
 import { TARGET_PICKING, TargetBodies, toggleTarget } from './TargetBodies';
 import { useClicks, useFeaturePanel, usePicking, useShownPicks, useTreeClicks, type PanelSpec } from './usePanel';
+import { H } from '../theme/hues';
 
 const SPEC: PanelSpec<RevolveForm> = {
   type: 'core.revolve',
@@ -148,7 +149,7 @@ export function RevolvePanel(props: PanelProps) {
   const angleShown = form.extent !== 'full' && form.extent !== 'kept';
 
   return (
-    <PanelCard title="Revolve" icon={<RevolveIcon size={14} color="#ec4899" />} onClose={close}>
+    <PanelCard title="Revolve" icon={<RevolveIcon size={14} color={H.pink} />} onClose={close}>
       <ProfileRow
         profiles={form.profiles}
         sketchName={sketchName}

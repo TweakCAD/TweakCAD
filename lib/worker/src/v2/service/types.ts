@@ -69,9 +69,12 @@ export interface BodyMesh {
   vertices: Uint32Array;
 }
 
-/** How a face or body shows (16.1). `color` is `#rrggbb`. */
+/**
+ * How a face or body shows (16.1). `color` is `#rrggbb`; absent when no
+ * attribute colours it, so the viewer draws its own default colour.
+ */
 export interface Style {
-  color: string;
+  color?: string;
   opacity: number;
   visible: boolean;
 }

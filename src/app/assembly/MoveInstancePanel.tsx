@@ -33,6 +33,7 @@ import { currentAssembly, reported, selectedInstances } from './commands';
 import { assemblyDisplay } from './focus';
 import { jointsOf } from './joints';
 import { carried, jointValues } from './pose';
+import { H } from '../theme/hues';
 
 const CLICK_PIXELS = 3;
 
@@ -230,7 +231,7 @@ export function MoveInstancePanel(props: PanelProps) {
           ? `Moves within ${asm ? jointLabel(asm, held.joint.id as string) : 'its joint'}`
           : 'Free: drag to move or turn it';
   return (
-    <PanelCard title={name ? `Move ${name}` : 'Move'} icon={<Move3d size={14} color="#6366f1" />} onClose={close}>
+    <PanelCard title={name ? `Move ${name}` : 'Move'} icon={<Move3d size={14} color={H.indigo} />} onClose={close}>
       {slides.length > 0 && turns.length > 0 && (
         <ToggleRow
           label="Gizmo"

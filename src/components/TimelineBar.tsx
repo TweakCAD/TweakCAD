@@ -19,6 +19,8 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { SkipBack, ChevronLeft, ChevronRight, SkipForward, Play, Folder, FolderOpen } from 'lucide-react';
 import { getFeatureIcon, featureTypeColors } from '../icons/cadIcons.tsx';
+import { T, tint } from '../app/theme/tokens';
+import { H } from '../app/theme/hues';
 
 // ---- Types ----
 
@@ -113,7 +115,7 @@ export interface TimelineMenuEntry {
 }
 
 /** The ring of a frozen feature's chip. */
-const FROZEN_COLOR = '#0ea5e9';
+const FROZEN_COLOR = H.sky;
 
 /**
  * The features from `anchor` to `to` in timeline `order`, both included,
@@ -249,7 +251,7 @@ export function TimelineBar({
   const chip = (feature: TimelineFeature, index: number, pastRollback: boolean) => {
     const selected = isSelected(feature.id);
     const iconKey = feature.iconKey ?? feature.type;
-    const typeColor = featureTypeColors[iconKey] ?? '#888';
+    const typeColor = featureTypeColors[iconKey] ?? T.textMuted;
     const status = feature.status ?? 'success';
     if (renaming === feature.id) {
       return (
@@ -266,7 +268,7 @@ export function TimelineBar({
 
     // Status-driven border + corner dot. failed / blocked override
     // the selection ring color so the user sees the problem first.
-    const statusBorderColor = status === 'failed' ? '#dc2626' : status === 'blocked' ? '#f59e0b' : null;
+    const statusBorderColor = status === 'failed' ? T.danger : status === 'blocked' ? T.warning : null;
 
     // Tooltip lines: 1) base "<name> (<type>)", 2) status-specific
     // detail (error message for failed, upstream attribution for
@@ -281,7 +283,7 @@ export function TimelineBar({
     }
     if (feature.frozen) tooltipLines.push('Frozen');
     tooltipLines.push('Right-click for options');
-    const rest = selected ? '#e3effb' : pastRollback ? '#f0f0f0' : `${typeColor}15`;
+    const rest = selected ? T.accentSoft : pastRollback ? T.surface4 : tint(typeColor, 8);
 
     return (
       <div style={styles.chipContainer}>
@@ -290,11 +292,11 @@ export function TimelineBar({
           data-timeline-index={index}
           style={{
             ...styles.chip,
-            borderColor: statusBorderColor ?? (selected ? '#1a6fd1' : feature.frozen ? FROZEN_COLOR : 'transparent'),
+            borderColor: statusBorderColor ?? (selected ? T.accent : feature.frozen ? FROZEN_COLOR : 'transparent'),
             ...(feature.frozen && statusBorderColor === null && !selected ? { borderStyle: 'dashed' } : {}),
             background: rest,
             opacity: !feature.enabled || pastRollback ? 0.4 : 1,
-            boxShadow: selected ? '0 0 0 1px #1a6fd1' : 'none',
+            boxShadow: selected ? `0 0 0 1px ${T.accent}` : 'none',
           }}
           onClick={(e) => {
             const order = features.flatMap((f) => [
@@ -317,7 +319,7 @@ export function TimelineBar({
           title={tooltipLines.join('\n')}
           onMouseEnter={(e) => {
             if (!selected) {
-              (e.currentTarget as HTMLButtonElement).style.background = `${typeColor}25`;
+              (e.currentTarget as HTMLButtonElement).style.background = tint(typeColor, 15);
               (e.currentTarget as HTMLButtonElement).style.transform = 'scale(1.1)';
             }
           }}
@@ -326,7 +328,7 @@ export function TimelineBar({
             (e.currentTarget as HTMLButtonElement).style.transform = 'scale(1)';
           }}
         >
-          <span style={{ color: selected ? '#1a6fd1' : typeColor }}>{getFeatureIcon(iconKey, 14)}</span>
+          <span style={{ color: selected ? T.accent : typeColor }}>{getFeatureIcon(iconKey, 14)}</span>
         </button>
         {statusBorderColor !== null && (
           <span
@@ -354,7 +356,7 @@ export function TimelineBar({
   const childChips = (feature: TimelineFeature, pastRollback: boolean) =>
     feature.children && openComposites.has(feature.id)
       ? feature.children.map((c, i) => (
-          <div key={c.id} style={{ ...styles.chipWrapper, borderBottom: '2px dotted #94a3b8' }}>
+          <div key={c.id} style={{ ...styles.chipWrapper, borderBottom: `2px dotted ${H.slateLight}` }}>
             <div style={{ ...styles.connector, opacity: pastRollback ? 0.2 : 0.5 }} />
             {chip(c, i, pastRollback)}
           </div>
@@ -377,15 +379,15 @@ export function TimelineBar({
         <button
           style={{
             ...styles.chip,
-            borderColor: !open && failed ? '#dc2626' : 'transparent',
-            background: open ? '#64748b25' : '#64748b15',
+            borderColor: !open && failed ? T.danger : 'transparent',
+            background: open ? tint(H.slate, 15) : tint(H.slate, 8),
             opacity: !open && pastRollback ? 0.4 : 1,
           }}
           onClick={() => toggleGroup(group.id)}
           onContextMenu={(e) => handleGroupContextMenu(e, group.id)}
           title={open ? `${group.name}\nClick to close` : `${group.name} (${count} features)\nClick to open`}
         >
-          <span style={{ color: '#64748b' }}>{open ? <FolderOpen size={14} /> : <Folder size={14} />}</span>
+          <span style={{ color: H.slate }}>{open ? <FolderOpen size={14} /> : <Folder size={14} />}</span>
         </button>
       </div>
     );
@@ -478,7 +480,7 @@ export function TimelineBar({
               {head}
               <div
                 data-slot-index={head ? undefined : index}
-                style={{ ...styles.chipWrapper, ...(group ? { borderBottom: '2px solid #94a3b8' } : {}) }}
+                style={{ ...styles.chipWrapper, ...(group ? { borderBottom: `2px solid ${H.slateLight}` } : {}) }}
               >
                 {(index > 0 || head) && <div style={{ ...styles.connector, opacity: pastRollback ? 0.2 : 0.5 }} />}
                 {chip(feature, index, pastRollback)}
@@ -526,7 +528,7 @@ export function TimelineBar({
                 ? menuFor(feature).map((entry) => (
                     <button
                       key={entry.action}
-                      style={entry.danger ? { ...menuItemStyle, color: '#e53e3e' } : menuItemStyle}
+                      style={entry.danger ? { ...menuItemStyle, color: T.danger } : menuItemStyle}
                       onClick={() => handleMenuAction(entry.action)}
                     >
                       {entry.label}
@@ -571,7 +573,7 @@ export function TimelineBar({
               </button>
             ))}
           {!menuFor && (
-            <button style={{ ...menuItemStyle, color: '#e53e3e' }} onClick={() => handleMenuAction('delete')}>
+            <button style={{ ...menuItemStyle, color: T.danger }} onClick={() => handleMenuAction('delete')}>
               Delete
             </button>
           )}
@@ -646,7 +648,7 @@ const menuItemStyle: React.CSSProperties = {
   textAlign: 'left',
   cursor: 'pointer',
   fontSize: 12,
-  color: '#333',
+  color: T.text,
 };
 
 // ---- Sub-components ----
@@ -669,7 +671,7 @@ function NavButton({ icon, label, onClick, disabled }: NavButtonProps) {
       disabled={disabled}
       title={label}
       onMouseEnter={(e) => {
-        if (!disabled) (e.currentTarget as HTMLButtonElement).style.background = '#ebebeb';
+        if (!disabled) (e.currentTarget as HTMLButtonElement).style.background = T.surface4;
       }}
       onMouseLeave={(e) => {
         (e.currentTarget as HTMLButtonElement).style.background = 'transparent';
@@ -685,8 +687,8 @@ function NavButton({ icon, label, onClick, disabled }: NavButtonProps) {
 const styles: Record<string, React.CSSProperties> = {
   root: {
     height: 36,
-    background: '#ffffff',
-    borderTop: '1px solid #d8d8d8',
+    background: T.surface,
+    borderTop: `1px solid ${T.borderStrong}`,
     display: 'flex',
     alignItems: 'center',
     padding: '0 8px',
@@ -697,10 +699,10 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'flex',
     alignItems: 'center',
     gap: 0,
-    background: '#f5f5f5',
+    background: T.surface3,
     borderRadius: 4,
     padding: 1,
-    border: '1px solid #e4e4e4',
+    border: `1px solid ${T.border}`,
     flexShrink: 0,
   },
   navBtn: {
@@ -712,7 +714,7 @@ const styles: Record<string, React.CSSProperties> = {
     background: 'transparent',
     border: 'none',
     borderRadius: 3,
-    color: '#555',
+    color: T.textSecondary,
     cursor: 'pointer',
     padding: 0,
     transition: 'background 0.12s',
@@ -734,7 +736,7 @@ const styles: Record<string, React.CSSProperties> = {
   connector: {
     width: 8,
     height: 1,
-    background: '#ccc',
+    background: T.borderStrong,
   },
   chip: {
     width: 28,
@@ -744,7 +746,7 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: 'center',
     border: '1.5px solid transparent',
     borderRadius: 6,
-    background: '#f5f5f5',
+    background: T.surface3,
     cursor: 'pointer',
     padding: 0,
     transition: 'border-color 0.12s, background 0.12s, transform 0.12s',
@@ -764,29 +766,29 @@ const styles: Record<string, React.CSSProperties> = {
     width: 8,
     height: 8,
     borderRadius: '50%',
-    border: '1.5px solid #fff',
+    border: `1.5px solid ${T.surface}`,
     pointerEvents: 'none',
-    boxShadow: '0 0 0 0.5px rgba(0,0,0,0.1)',
+    boxShadow: `0 0 0 0.5px ${T.shadow}`,
   },
   rollbackMarker: {
     position: 'absolute',
     top: 2,
     bottom: 2,
     width: 2,
-    background: '#cc7700',
+    background: T.warningStrong,
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    color: '#cc7700',
+    color: T.warningStrong,
     zIndex: 2,
     borderRadius: 1,
   },
   menu: {
     position: 'fixed',
-    background: '#fff',
-    border: '1px solid #d8d8d8',
+    background: T.surface,
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 6,
-    boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+    boxShadow: `0 4px 12px ${T.shadow}`,
     zIndex: 10000,
     minWidth: 140,
     padding: '4px 0',
@@ -797,7 +799,7 @@ const styles: Record<string, React.CSSProperties> = {
     height: 24,
     fontSize: 12,
     padding: '0 6px',
-    border: '1px solid #1a6fd1',
+    border: `1px solid ${T.accent}`,
     borderRadius: 4,
     outline: 'none',
   },
@@ -809,18 +811,18 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: 'center',
     border: 'none',
     background: 'transparent',
-    color: '#64748b',
+    color: T.textTertiary,
     cursor: 'pointer',
     padding: 0,
   },
   emptyMessage: {
     fontSize: 10,
-    color: '#ccc',
+    color: T.textDisabled,
     fontStyle: 'italic',
   },
   count: {
     fontSize: 10,
-    color: '#aaa',
+    color: T.textDisabled,
     fontFamily: 'monospace',
     whiteSpace: 'nowrap',
     flexShrink: 0,

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CAD_TOOLS, CAD_TOOLS_CONTRACT } from '@tweakcad/cad-tools';
-import type { AppSettings } from '../storage/appSettings';
+import { defaultAppSettings, mergeAppSettings, type AppSettings } from '../storage/appSettings';
 import { getBridgeStatus } from './bridgeStatusStore';
 import { startBridgeClient, type BridgeSocket } from './bridgeClient';
 import type { AiContext } from './context';
@@ -30,7 +30,7 @@ class FakeSocket implements BridgeSocket {
 }
 
 function settings(on: boolean) {
-  let current: AppSettings = { ai: { bridgeEnabled: on, bridgeHost: 'localhost', bridgePort: 7788 } };
+  let current: AppSettings = mergeAppSettings(defaultAppSettings(), { ai: { bridgeEnabled: on } });
   const listeners = new Set<(s: AppSettings) => void>();
   return {
     get: () => current,
@@ -39,7 +39,7 @@ function settings(on: boolean) {
       return () => listeners.delete(fn);
     },
     set(next: Partial<AppSettings['ai']>) {
-      current = { ai: { ...current.ai, ...next } };
+      current = mergeAppSettings(current, { ai: next });
       for (const fn of listeners) fn(current);
     },
   };

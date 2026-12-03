@@ -9,6 +9,8 @@
  */
 
 import type { CSSProperties, ReactElement } from 'react';
+import { T } from '../app/theme/tokens';
+import { H } from '../app/theme/hues';
 
 interface IconProps {
   size?: number;
@@ -1303,7 +1305,7 @@ export function DimensionToolIcon({
  */
 export function ConstructionGeometryIcon({
   size = defaults.size,
-  color = '#964B00',
+  color = H.brown,
   strokeWidth = defaults.strokeWidth,
   ...rest
 }: IconProps) {
@@ -1326,7 +1328,7 @@ export function ConstructionGeometryIcon({
 /** Green checkmark - Finish Sketch */
 export function FinishSketchIcon({
   size = defaults.size,
-  color = '#22c55e',
+  color = H.green,
   strokeWidth = defaults.strokeWidth,
   ...rest
 }: IconProps) {
@@ -1346,7 +1348,7 @@ export function FinishSketchIcon({
 // ---- Feature Status Icons ----
 
 /** Green checkmark for successful features */
-export function FeatureSuccessIcon({ size = 12, color = '#22aa44', ...rest }: IconProps) {
+export function FeatureSuccessIcon({ size = 12, color = T.success, ...rest }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 12 12" fill="none" {...rest}>
       <path d="M2.5 6.5L5 9L9.5 3.5" stroke={color} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -1355,7 +1357,7 @@ export function FeatureSuccessIcon({ size = 12, color = '#22aa44', ...rest }: Ic
 }
 
 /** Warning triangle for features with warnings */
-export function FeatureWarningIcon({ size = 12, color = '#cc7700', ...rest }: IconProps) {
+export function FeatureWarningIcon({ size = 12, color = T.warningStrong, ...rest }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 12 12" fill="none" {...rest}>
       <path d="M6 1L11 10H1L6 1Z" stroke={color} strokeWidth="1.2" strokeLinejoin="round" />
@@ -1366,7 +1368,7 @@ export function FeatureWarningIcon({ size = 12, color = '#cc7700', ...rest }: Ic
 }
 
 /** Red X for failed features */
-export function FeatureErrorIcon({ size = 12, color = '#cc2222', ...rest }: IconProps) {
+export function FeatureErrorIcon({ size = 12, color = T.danger, ...rest }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 12 12" fill="none" {...rest}>
       <circle cx="6" cy="6" r="4.5" stroke={color} strokeWidth="1.2" />
@@ -1376,7 +1378,7 @@ export function FeatureErrorIcon({ size = 12, color = '#cc2222', ...rest }: Icon
 }
 
 /** Suppressed / disabled indicator */
-export function FeatureSuppressedIcon({ size = 12, color = '#999', ...rest }: IconProps) {
+export function FeatureSuppressedIcon({ size = 12, color = T.textFaint, ...rest }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 12 12" fill="none" {...rest}>
       <circle cx="6" cy="6" r="4.5" stroke={color} strokeWidth="1.2" />
@@ -1631,41 +1633,41 @@ export function getFeatureIcon(featureType: string, size = 14): ReactElement {
 
 /** Icon color mapping for feature types in tree/timeline */
 export const featureTypeColors: Record<string, string> = {
-  sketch: '#3b82f6', // blue
-  extrude: '#22c55e', // green
-  hole: '#f97316', // orange
-  cut: '#ef4444', // red
-  fuse: '#8b5cf6', // purple
-  fillet: '#06b6d4', // cyan
-  chamfer: '#06b6d4', // cyan
-  mirror: '#a855f7', // violet
-  pattern: '#eab308', // yellow
-  linearPattern: '#eab308',
-  circularPattern: '#eab308',
-  shell: '#64748b', // slate
-  revolve: '#ec4899', // pink
-  constructionPlane: '#3b82f6', // blue — same family as Sketch (both are reference-geometry inputs)
-  constructionAxis: '#3b82f6',
-  constructionPoint: '#3b82f6',
-  constructionFrame: '#3b82f6',
-  loft: '#eab308',
-  sweep: '#eab308',
-  thread: '#f97316',
-  removeBody: '#ef4444',
-  split: '#f59e0b', // amber
-  measure: '#0d9488',
-  joint: '#6366f1',
-  component: '#6366f1', // indigo
-  boolean: '#8b5cf6', // purple — matches the ribbon Combine/Cut
-  move: '#0ea5e9', // sky — a placement, not new material
-  importedGeometry: '#64748b', // slate
-  untranslated: '#94a3b8', // light slate: kept, not built
+  sketch: H.blue, // blue
+  extrude: H.green, // green
+  hole: H.orange, // orange
+  cut: H.red, // red
+  fuse: H.violet, // purple
+  fillet: H.cyan, // cyan
+  chamfer: H.cyan, // cyan
+  mirror: H.purple, // violet
+  pattern: H.yellow, // yellow
+  linearPattern: H.yellow,
+  circularPattern: H.yellow,
+  shell: H.slate, // slate
+  revolve: H.pink, // pink
+  constructionPlane: H.blue, // blue — same family as Sketch (both are reference-geometry inputs)
+  constructionAxis: H.blue,
+  constructionPoint: H.blue,
+  constructionFrame: H.blue,
+  loft: H.yellow,
+  sweep: H.yellow,
+  thread: H.orange,
+  removeBody: H.red,
+  split: H.amber, // amber
+  measure: H.tealDeep,
+  joint: H.indigo,
+  component: H.indigo, // indigo
+  boolean: H.violet, // purple — matches the ribbon Combine/Cut
+  move: H.sky, // sky — a placement, not new material
+  importedGeometry: H.slate, // slate
+  untranslated: H.slateLight, // light slate: kept, not built
   // Primitives key on their shape (see `featureIconType`) and share one
   // teal, because they are one feature type doing one job.
-  primitive: '#14b8a6',
-  box: '#14b8a6',
-  cylinder: '#14b8a6',
-  sphere: '#14b8a6',
-  cone: '#14b8a6',
-  torus: '#14b8a6',
+  primitive: H.teal,
+  box: H.teal,
+  cylinder: H.teal,
+  sphere: H.teal,
+  cone: H.teal,
+  torus: H.teal,
 };

@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { useSlice } from '../hooks';
 import { statusText } from '../display/status';
 import { importJobs } from './importJobs';
+import { T } from '../theme/tokens';
 
 export function ImportBadges() {
   const jobs = useSlice(importJobs, (s) => s.jobs);
@@ -41,8 +42,8 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 6,
     fontSize: 11,
     fontWeight: 700,
-    color: '#ffffff',
-    background: '#1565c0',
+    color: T.onAccent,
+    background: T.accent,
     padding: '2px 4px 2px 8px',
     borderRadius: 10,
     letterSpacing: 0.3,
@@ -54,8 +55,8 @@ const styles: Record<string, React.CSSProperties> = {
   cancel: {
     fontSize: 11,
     fontWeight: 700,
-    color: '#1565c0',
-    background: '#ffffff',
+    color: T.accent,
+    background: T.surface,
     border: 'none',
     borderRadius: 8,
     padding: '1px 8px',

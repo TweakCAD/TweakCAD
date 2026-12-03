@@ -15,7 +15,7 @@ describe('the timeline bar', () => {
     const html = renderToStaticMarkup(
       <TimelineBar features={[chip('a'), chip('b'), chip('c')]} selectedFeatureIds={new Set(['a', 'c'])} />,
     );
-    expect(html.match(/box-shadow:0 0 0 1px #1a6fd1/g)).toHaveLength(2);
+    expect(html.match(/box-shadow:0 0 0 1px var\(--tc-accent\)/g)).toHaveLength(2);
   });
 
   it('marks a frozen feature in its tooltip', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shellAction, type ShellKey, type ShellState } from './shellKeys';
+import { SHELL_SHORTCUTS, shellAction, type ShellKey, type ShellState } from './shellKeys';
 
 const press = (key: string, mods: Partial<Omit<ShellKey, 'key'>> = {}): ShellKey => ({
   key,
@@ -54,5 +54,16 @@ describe('shell keys', () => {
     expect(shellAction(press('Escape'), { ...typing, section: true })).toBeNull();
     expect(shellAction(press('`'), typing)).toBeNull();
     expect(shellAction(press('Backspace'), typing)).toBeNull();
+  });
+});
+
+describe('the shell keys the Keyboard settings list', () => {
+  it('each do what they are listed as doing, under Ctrl and under Cmd', () => {
+    for (const { press: p, action } of SHELL_SHORTCUTS) {
+      for (const mod of ['ctrlKey', 'metaKey'] as const) {
+        const e = press(p.key, { [mod]: p.mod ?? false, shiftKey: p.shift ?? false, altKey: p.alt ?? false });
+        expect(shellAction(e, { panel: action === 'closePanel', section: false, sketching: false })).toBe(action);
+      }
+    }
   });
 });

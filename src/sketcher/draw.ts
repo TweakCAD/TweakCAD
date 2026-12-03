@@ -21,13 +21,13 @@ import type { FrameDisplay } from '@tweakcad/worker/src/v2/service/types';
 import type { DimensionLines } from './dimensionLines';
 import type { SketchGeometry } from './geometry';
 import { STANDARD_IDS, type P2 } from './rows';
+import type { SketchScene } from './host';
 import type { SketchOptions } from './session';
 import { regionId } from './regionPick';
 import type { Snap } from './snap';
 
+/** Colours that read on every theme's background; the rest come from the host's `SketchScene`. */
 export const COLORS = {
-  line: 0x3b82f6,
-  lineFullyDefined: 0x1f2937,
   origin: 0xf97316,
   construction: 0x94a3b8,
   selected: 0xf59e0b,
@@ -41,13 +41,8 @@ export const COLORS = {
   snapCurve: 0x0ea5e9,
   snapGrid: 0x22c55e,
   point: 0xffffff,
-  pointStroke: 0x3b82f6,
-  gridMinor: 0xe0e0e0,
   gridXAxis: 0xef4444,
   gridYAxis: 0x22c55e,
-  box: 0x3b82f6,
-  dimension: 0x6b7280,
-  dimensionDriven: 0xb6bcc6,
 };
 
 const LINE_WIDTH = 0.8;
@@ -91,6 +86,8 @@ export interface DrawingView {
   /** The horizontal or vertical constraint a line in progress will get. */
   hint: { kind: 'horizontal' | 'vertical'; at: P2 } | null;
   gridSpacing: number;
+  /** The theme's sketch colours and the grid's least reach. */
+  scene: SketchScene;
   /** Glyph contours of the sketch's text, by text row. */
   glyphs: { text: string; polyline: P2[] }[];
 }
@@ -210,16 +207,17 @@ void main() {
 export class SketchDrawing {
   /** Sketch coordinates to part coordinates. */
   readonly root = new THREE.Group();
+  /** Line, box and dimension materials take their colours from the view's `scene` on each update. */
   private readonly materials = {
-    line: makeLineMaterial(COLORS.line),
+    line: makeLineMaterial(0),
     construction: makeLineMaterial(COLORS.construction, true, 1),
     selected: makeLineMaterial(COLORS.selected),
     hovered: makeLineMaterial(COLORS.hovered),
     preview: makeLineMaterial(COLORS.preview, true, 1.5),
-    box: makeLineMaterial(COLORS.box),
+    box: makeLineMaterial(0),
     crossing: makeLineMaterial(COLORS.preview, true, 1.5),
-    dimension: makeLineMaterial(COLORS.dimension),
-    dimensionDriven: makeLineMaterial(COLORS.dimensionDriven),
+    dimension: makeLineMaterial(0),
+    dimensionDriven: makeLineMaterial(0),
   };
   private readonly arrowMaterials = new Map<number, THREE.MeshBasicMaterial>();
   private readonly pointMaterial = new THREE.ShaderMaterial({
@@ -248,8 +246,12 @@ export class SketchDrawing {
   update(view: DrawingView): void {
     this.clear();
     const { geometry, options } = view;
-    this.materials.line.color.setHex(view.fullyDefined ? COLORS.lineFullyDefined : COLORS.line);
-    if (options.grid) this.drawGrid(geometry, view.gridSpacing);
+    const palette = view.scene.palette;
+    this.materials.line.color.setHex(view.fullyDefined ? palette.defined : palette.line);
+    this.materials.box.color.setHex(palette.box);
+    this.materials.dimension.color.setHex(palette.dimension);
+    this.materials.dimensionDriven.color.setHex(palette.dimensionDriven);
+    if (options.grid) this.drawGrid(geometry, view.gridSpacing, view.scene);
     if (options.profile && view.detection) this.drawRegions(view.detection, view);
     for (const c of geometry.curves.values()) {
       if (c.kind === 'point' || c.polyline.length < 2) continue;
@@ -361,8 +363,8 @@ export class SketchDrawing {
       : view.hover.has(d.id)
         ? [this.materials.hovered, COLORS.hovered]
         : d.driven
-          ? [this.materials.dimensionDriven, COLORS.dimensionDriven]
-          : [this.materials.dimension, COLORS.dimension];
+          ? [this.materials.dimensionDriven, view.scene.palette.dimensionDriven]
+          : [this.materials.dimension, view.scene.palette.dimension];
     for (const points of d.lines) if (points.length >= 2) this.root.add(this.line(points, material, LIFT.curve));
     for (const arrow of d.arrows) this.root.add(this.arrowhead(arrow, color));
   }
@@ -414,8 +416,10 @@ export class SketchDrawing {
     return line;
   }
 
-  private drawGrid(geometry: SketchGeometry, spacing: number): void {
-    let [x0, y0, x1, y1] = [-100, -100, 100, 100];
+  /** The grid over at least the grid size, centred on the origin, grown to hold every point. */
+  private drawGrid(geometry: SketchGeometry, spacing: number, scene: SketchScene): void {
+    const half = scene.gridSize / 2;
+    let [x0, y0, x1, y1] = [-half, -half, half, half];
     for (const p of geometry.points.values()) {
       x0 = Math.min(x0, p[0] - spacing * 2);
       y0 = Math.min(y0, p[1] - spacing * 2);
@@ -431,7 +435,7 @@ export class SketchDrawing {
     for (let y = y0; y <= y1 + 1e-9; y += step) if (Math.abs(y) > 1e-9) minor.push(x0, y, 0, x1, y, 0);
     const grid = new THREE.LineSegments(
       new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(minor, 3)),
-      new THREE.LineBasicMaterial({ color: COLORS.gridMinor, transparent: true, opacity: 0.5 }),
+      new THREE.LineBasicMaterial({ color: scene.palette.grid, transparent: true, opacity: scene.palette.gridOpacity }),
     );
     grid.renderOrder = 998;
     this.root.add(grid);
@@ -546,7 +550,10 @@ export class SketchDrawing {
       const hovered = view.hover.has(id) || (curve !== undefined && view.hover.has(curve));
       if (selected) push(p, COLORS.selected, COLORS.selected, SELECTED_POINT_SIZE);
       else if (hovered) push(p, COLORS.hovered, COLORS.hovered, POINT_SIZE);
-      else push(p, COLORS.point, view.fullyDefined ? COLORS.lineFullyDefined : COLORS.pointStroke, POINT_SIZE);
+      else {
+        const palette = view.scene.palette;
+        push(p, COLORS.point, view.fullyDefined ? palette.defined : palette.line, POINT_SIZE);
+      }
     }
     if (positions.length === 0) return;
     const g = new THREE.BufferGeometry();

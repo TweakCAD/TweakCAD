@@ -35,6 +35,8 @@ import {
   VerticalConstraintIcon,
 } from '../icons/cadIcons';
 import type { BrowsedRow, SketchSession } from './session';
+import { T } from '../app/theme/tokens';
+import { H } from '../app/theme/hues';
 
 type Icon = (props: { size?: number; color?: string }) => ReactElement;
 
@@ -85,9 +87,9 @@ export function SketchBrowser({ session, startCollapsed = true }: SketchBrowserP
     dof === null ? 'Does not solve' : dof === 0 ? 'Fully constrained' : `Under-constrained · ${dof} DOF`;
   const lock =
     dof === 0 ? (
-      <Lock size={12} color="#1a6fd1" strokeWidth={2} aria-label={stateLabel} />
+      <Lock size={12} color={T.accent} strokeWidth={2} aria-label={stateLabel} />
     ) : dof !== null ? (
-      <LockOpen size={12} color="#9ca3af" strokeWidth={2} aria-label={stateLabel} />
+      <LockOpen size={12} color={T.textFaint} strokeWidth={2} aria-label={stateLabel} />
     ) : null;
   const header = (
     <button
@@ -213,7 +215,7 @@ function Row({
       }}
     >
       <span style={styles.rowIcon}>
-        <Icon size={14} color={row.construction ? '#964B00' : '#555'} />
+        <Icon size={14} color={row.construction ? H.brown : T.textSecondary} />
       </span>
       <span style={styles.rowLabel}>
         {row.label}
@@ -224,7 +226,7 @@ function Row({
           type="button"
           title={row.construction ? 'Make normal' : 'Make construction'}
           aria-label={row.construction ? 'Make normal' : 'Make construction'}
-          style={{ ...styles.rowButton, color: row.construction ? '#964B00' : '#9ca3af' }}
+          style={{ ...styles.rowButton, color: row.construction ? H.brown : T.textFaint }}
           onClick={(e) => {
             e.stopPropagation();
             onConstruction();
@@ -258,13 +260,13 @@ const styles: Record<string, CSSProperties> = {
     left: 0,
     width: 240,
     maxHeight: '100%',
-    background: '#ffffff',
-    borderRight: '1px solid #d0d0d0',
-    borderBottom: '1px solid #d0d0d0',
+    background: T.surface,
+    borderRight: `1px solid ${T.borderStrong}`,
+    borderBottom: `1px solid ${T.borderStrong}`,
     borderBottomRightRadius: 6,
-    boxShadow: '0 4px 14px rgba(0,0,0,0.08)',
+    boxShadow: `0 4px 14px ${T.shadowWeak}`,
     fontSize: 12,
-    color: '#333',
+    color: T.text,
     zIndex: 10,
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
     display: 'flex',
@@ -276,9 +278,9 @@ const styles: Record<string, CSSProperties> = {
     fontSize: 11,
     fontWeight: 600,
     letterSpacing: 0.5,
-    color: '#555',
-    borderBottom: '1px solid #ececec',
-    background: '#f5f5f5',
+    color: T.textSecondary,
+    borderBottom: `1px solid ${T.borderSubtle}`,
+    background: T.surface3,
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -288,17 +290,23 @@ const styles: Record<string, CSSProperties> = {
   },
   headerEnd: { display: 'inline-flex', alignItems: 'center', gap: 6 },
   headerButton: { borderWidth: 0, cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' },
-  status: { padding: '4px 8px', fontSize: 11, fontWeight: 600, borderBottom: '1px solid #d0d0d0', textAlign: 'center' },
-  statusBad: { background: '#fde7e7', color: '#c1262d' },
-  statusDone: { background: '#e1efff', color: '#1a6fd1' },
-  statusOpen: { background: '#f6f6f6', color: '#666' },
+  status: {
+    padding: '4px 8px',
+    fontSize: 11,
+    fontWeight: 600,
+    borderBottom: `1px solid ${T.borderStrong}`,
+    textAlign: 'center',
+  },
+  statusBad: { background: T.dangerSoft, color: T.danger },
+  statusDone: { background: T.accentSoft, color: T.accent },
+  statusOpen: { background: T.surface3, color: T.textTertiary },
   body: { flex: 1, overflow: 'auto', padding: 4, display: 'flex', flexDirection: 'column', gap: 2 },
   section: {
     display: 'flex',
     flexDirection: 'column',
-    border: '1px solid #ececec',
+    border: `1px solid ${T.borderSubtle}`,
     borderRadius: 4,
-    background: '#fafafa',
+    background: T.surface2,
   },
   sectionHeader: {
     display: 'flex',
@@ -308,13 +316,13 @@ const styles: Record<string, CSSProperties> = {
     background: 'transparent',
     borderWidth: 0,
     cursor: 'pointer',
-    color: '#555',
+    color: T.textSecondary,
     fontFamily: 'inherit',
     textAlign: 'left',
     width: '100%',
   },
   sectionTitle: { fontSize: 11, fontWeight: 600, letterSpacing: 0.3, flex: 1 },
-  sectionCount: { fontSize: 10, color: '#888', fontVariantNumeric: 'tabular-nums' },
+  sectionCount: { fontSize: 10, color: T.textMuted, fontVariantNumeric: 'tabular-nums' },
   sectionBody: { display: 'flex', flexDirection: 'column', padding: '2px 4px 4px 4px', gap: 1 },
   row: {
     display: 'flex',
@@ -328,9 +336,9 @@ const styles: Record<string, CSSProperties> = {
     cursor: 'pointer',
     minHeight: 22,
     fontSize: 11,
-    color: '#333',
+    color: T.text,
   },
-  rowSelected: { background: '#fffbeb', borderColor: '#f59e0b' },
+  rowSelected: { background: T.warningSoft, borderColor: T.warning },
   rowInactive: { opacity: 0.5 },
   rowIcon: {
     display: 'inline-flex',
@@ -341,7 +349,7 @@ const styles: Record<string, CSSProperties> = {
     flexShrink: 0,
   },
   rowLabel: { flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
-  rowSub: { color: '#888', fontFamily: 'ui-monospace, monospace', fontSize: 10 },
+  rowSub: { color: T.textMuted, fontFamily: 'ui-monospace, monospace', fontSize: 10 },
   rowButton: {
     width: 18,
     height: 18,
@@ -351,10 +359,10 @@ const styles: Record<string, CSSProperties> = {
     borderWidth: 0,
     background: 'transparent',
     borderRadius: 3,
-    color: '#888',
+    color: T.textMuted,
     cursor: 'pointer',
     flexShrink: 0,
     padding: 0,
   },
-  empty: { padding: '6px 4px', fontSize: 10, color: '#aaa', fontStyle: 'italic' },
+  empty: { padding: '6px 4px', fontSize: 10, color: T.textDisabled, fontStyle: 'italic' },
 };

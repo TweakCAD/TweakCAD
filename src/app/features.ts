@@ -388,7 +388,8 @@ export interface BodyRow {
   id: string;
   name: string;
   feature: string;
-  color: string;
+  /** Absent when no attribute colours it. */
+  color?: string;
   visible: boolean;
 }
 
@@ -423,7 +424,7 @@ export function bodiesOf(
       id: b.id,
       name: b.name,
       feature: b.feature,
-      color: b.color,
+      ...(b.color !== undefined ? { color: b.color } : {}),
       visible: b.visible,
     }));
   }
@@ -434,7 +435,7 @@ export function bodiesOf(
     id: b.id,
     name: b.name,
     feature: b.feature,
-    color: b.color,
+    ...(b.color !== undefined ? { color: b.color } : {}),
     visible: b.visible,
   }));
 }

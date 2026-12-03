@@ -12,6 +12,7 @@ import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { PanelHeader } from '../../components/PanelHeader.tsx';
 import { distinctLabels } from './pickLabels';
+import { T } from '../theme/tokens';
 
 /** The width of a feature panel, in CSS pixels; the extrude panel's. */
 export const PANEL_WIDTH = 280;
@@ -126,7 +127,7 @@ export function ExprField({
               onEnter();
             }
           }}
-          style={{ ...styles.input, width, borderColor: invalid ? '#dc2626' : '#d0d0d0' }}
+          style={{ ...styles.input, width, borderColor: invalid ? T.danger : T.borderStrong }}
         />
         {unit !== undefined && <span style={styles.unit}>{unit}</span>}
       </div>
@@ -158,7 +159,7 @@ export function XyzRow({
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         {(['X', 'Y', 'Z'] as const).map((axis, i) => (
           <span key={axis} style={{ display: 'flex', alignItems: 'center', gap: 3, flex: 1, minWidth: 0 }}>
-            <span style={{ fontSize: 10, color: '#999', fontWeight: 600 }}>{axis}</span>
+            <span style={{ fontSize: 10, color: T.textFaint, fontWeight: 600 }}>{axis}</span>
             <input
               type="text"
               aria-label={`${label} ${axis}`}
@@ -209,9 +210,9 @@ export function Toggles<T extends string>({
             onClick={() => onChange(o.id)}
             style={{
               ...styles.toggleBtn,
-              background: active ? '#e3effb' : '#f7f7f7',
-              color: active ? '#1a6fd1' : '#666',
-              borderColor: active ? '#a8cef0' : '#e0e0e0',
+              background: active ? T.accentSoft : T.surface2,
+              color: active ? T.accent : T.textTertiary,
+              borderColor: active ? T.accentBorder : T.border,
               fontWeight: active ? 600 : 400,
             }}
           >
@@ -346,8 +347,8 @@ export function PickList({
         aria-pressed={armed}
         style={{
           ...styles.pickBox,
-          borderColor: armed ? '#a8cef0' : '#eee',
-          background: armed ? '#f0f7fe' : '#fafafa',
+          borderColor: armed ? T.accentBorder : T.borderSubtle,
+          background: armed ? T.accentFaint : T.surface2,
         }}
         onClick={onArm}
         onKeyDown={(e) => {
@@ -415,10 +416,10 @@ export function Actions({
         style={styles.cancelBtn}
         onClick={onCancel}
         onMouseEnter={(e) => {
-          e.currentTarget.style.background = '#eee';
+          e.currentTarget.style.background = T.surface4;
         }}
         onMouseLeave={(e) => {
-          e.currentTarget.style.background = '#f5f5f5';
+          e.currentTarget.style.background = T.surface3;
         }}
       >
         Cancel
@@ -431,10 +432,10 @@ export function Actions({
         disabled={!enabled}
         title={enabled ? okTitle : blocked}
         onMouseEnter={(e) => {
-          if (enabled) e.currentTarget.style.background = '#1557a0';
+          if (enabled) e.currentTarget.style.background = T.accentHover;
         }}
         onMouseLeave={(e) => {
-          e.currentTarget.style.background = '#1a6fd1';
+          e.currentTarget.style.background = T.accent;
         }}
       >
         {okLabel}
@@ -444,7 +445,7 @@ export function Actions({
 }
 
 /** The colour of a stored pick that lands on nothing. */
-export const MISSING_COLOR = '#dc2626';
+export const MISSING_COLOR = T.danger;
 
 export const styles: Record<string, React.CSSProperties> = {
   overlay: {
@@ -457,10 +458,10 @@ export const styles: Record<string, React.CSSProperties> = {
     display: 'flex',
   },
   panel: {
-    background: '#fff',
-    border: '1px solid #d0d0d0',
+    background: T.surface,
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 10,
-    boxShadow: '0 4px 20px rgba(0,0,0,0.12)',
+    boxShadow: `0 4px 20px ${T.shadow}`,
     padding: 0,
     overflowX: 'hidden',
     overflowY: 'auto',
@@ -469,17 +470,17 @@ export const styles: Record<string, React.CSSProperties> = {
   label: {
     fontSize: 11,
     fontWeight: 600,
-    color: '#888',
+    color: T.textMuted,
     textTransform: 'uppercase',
     letterSpacing: 0.3,
     flexShrink: 0,
     minWidth: 56,
   },
-  section: { padding: '8px 12px', borderBottom: '1px solid #f0f0f0' },
+  section: { padding: '8px 12px', borderBottom: `1px solid ${T.borderSubtle}` },
   sectionLabel: {
     fontSize: 11,
     fontWeight: 600,
-    color: '#888',
+    color: T.textMuted,
     textTransform: 'uppercase',
     letterSpacing: 0.3,
     marginBottom: 6,
@@ -488,11 +489,11 @@ export const styles: Record<string, React.CSSProperties> = {
   input: {
     height: 28,
     padding: '0 8px',
-    border: '1px solid #d0d0d0',
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 5,
     fontSize: 13,
     fontFamily: 'monospace',
-    color: '#333',
+    color: T.text,
     outline: 'none',
     textAlign: 'right',
     transition: 'border-color 0.15s',
@@ -501,18 +502,18 @@ export const styles: Record<string, React.CSSProperties> = {
   select: {
     height: 28,
     padding: '0 6px',
-    border: '1px solid #d0d0d0',
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 5,
     fontSize: 12,
-    color: '#333',
-    background: '#fff',
+    color: T.text,
+    background: T.surface,
     width: '100%',
     minWidth: 0,
   },
-  unit: { fontSize: 11, color: '#999', fontWeight: 500, minWidth: 18 },
+  unit: { fontSize: 11, color: T.textFaint, fontWeight: 500, minWidth: 18 },
   bound: {
     fontSize: 11,
-    color: '#1a6fd1',
+    color: T.accent,
     fontFamily: 'monospace',
     whiteSpace: 'nowrap',
     overflow: 'hidden',
@@ -524,7 +525,7 @@ export const styles: Record<string, React.CSSProperties> = {
     display: 'block',
     fontSize: 10,
     fontWeight: 400,
-    color: '#1a6fd1',
+    color: T.accent,
     fontFamily: 'monospace',
     textTransform: 'none',
     letterSpacing: 0,
@@ -533,15 +534,15 @@ export const styles: Record<string, React.CSSProperties> = {
     textOverflow: 'ellipsis',
     maxWidth: 90,
   },
-  error: { fontSize: 11, color: '#dc2626', padding: '0 12px 4px' },
-  note: { fontSize: 11, color: '#b45309', padding: '0 12px 4px' },
+  error: { fontSize: 11, color: T.danger, padding: '0 12px 4px' },
+  note: { fontSize: 11, color: T.warningText, padding: '0 12px 4px' },
   toggleGroup: { display: 'flex', gap: 2, flex: 1, justifyContent: 'flex-end', flexWrap: 'wrap' },
   toggleBtn: {
     display: 'inline-flex',
     alignItems: 'center',
     height: 26,
     padding: '0 7px',
-    border: '1px solid #e0e0e0',
+    border: `1px solid ${T.border}`,
     borderRadius: 4,
     cursor: 'pointer',
     fontSize: 11,
@@ -553,7 +554,7 @@ export const styles: Record<string, React.CSSProperties> = {
     alignItems: 'center',
     gap: 6,
     fontSize: 12,
-    color: '#555',
+    color: T.textSecondary,
     padding: '6px 12px',
     cursor: 'pointer',
   },
@@ -565,17 +566,17 @@ export const styles: Record<string, React.CSSProperties> = {
     maxHeight: 140,
     overflowY: 'auto',
     padding: '3px 6px',
-    border: '1px solid #eee',
+    border: `1px solid ${T.borderSubtle}`,
     borderRadius: 4,
     cursor: 'pointer',
   },
-  emptyHint: { fontSize: 11, color: '#aaa', fontStyle: 'italic', padding: '3px 0' },
+  emptyHint: { fontSize: 11, color: T.textDisabled, fontStyle: 'italic', padding: '3px 0' },
   pickRow: { display: 'flex', alignItems: 'center', gap: 6, minHeight: 20 },
-  pickIndex: { fontSize: 10, color: '#999', minWidth: 14, textAlign: 'right' },
+  pickIndex: { fontSize: 10, color: T.textFaint, minWidth: 14, textAlign: 'right' },
   pickLabel: {
     flex: 1,
     fontSize: 12,
-    color: '#333',
+    color: T.text,
     overflow: 'hidden',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
@@ -588,7 +589,7 @@ export const styles: Record<string, React.CSSProperties> = {
     justifyContent: 'center',
     border: 'none',
     background: 'transparent',
-    color: '#888',
+    color: T.textMuted,
     cursor: 'pointer',
     borderRadius: 3,
     padding: 0,
@@ -598,19 +599,19 @@ export const styles: Record<string, React.CSSProperties> = {
     gap: 8,
     padding: '8px 12px 12px',
     justifyContent: 'flex-end',
-    borderTop: '1px solid #e8e8e8',
+    borderTop: `1px solid ${T.borderSubtle}`,
     position: 'sticky',
     bottom: 0,
-    background: '#fff',
+    background: T.surface,
     zIndex: 1,
   },
   cancelBtn: {
     height: 30,
     padding: '0 14px',
-    border: '1px solid #d0d0d0',
+    border: `1px solid ${T.borderStrong}`,
     borderRadius: 5,
-    background: '#f5f5f5',
-    color: '#555',
+    background: T.surface3,
+    color: T.textSecondary,
     cursor: 'pointer',
     fontSize: 12,
     fontWeight: 500,
@@ -621,8 +622,8 @@ export const styles: Record<string, React.CSSProperties> = {
     padding: '0 20px',
     border: 'none',
     borderRadius: 5,
-    background: '#1a6fd1',
-    color: '#fff',
+    background: T.accent,
+    color: T.onAccent,
     cursor: 'pointer',
     fontSize: 12,
     fontWeight: 600,

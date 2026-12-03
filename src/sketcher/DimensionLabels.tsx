@@ -9,6 +9,8 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { fieldText } from './dimensions';
 import type { SketchLabel } from './host';
 import type { SketchSession } from './session';
+import { T, tint } from '../app/theme/tokens';
+import { H } from '../app/theme/hues';
 
 /** Where a part-coordinate point shows in the overlay, or null when it is behind the camera. */
 export type Projection = (at: [number, number, number]) => { x: number; y: number } | null;
@@ -138,36 +140,36 @@ const styles: Record<string, CSSProperties> = {
   anchor: { position: 'absolute', top: 0, left: 0, pointerEvents: 'auto' },
   label: {
     padding: '2px 6px',
-    background: 'rgba(255, 255, 255, 0.92)',
+    background: tint(T.surface, 92),
     borderWidth: 1,
     borderStyle: 'solid',
-    borderColor: '#d1d5db',
+    borderColor: T.borderStrong,
     borderRadius: 3,
     fontSize: 11,
     fontFamily: 'ui-monospace, monospace',
-    color: '#1f2937',
-    boxShadow: '0 1px 3px rgba(0,0,0,0.08)',
+    color: T.textStrong,
+    boxShadow: `0 1px 3px ${T.shadowWeak}`,
     whiteSpace: 'nowrap',
     userSelect: 'none',
     cursor: 'text',
   },
   labelDriven: {
-    color: '#9ca3af',
+    color: T.textFaint,
     fontStyle: 'italic',
-    background: 'rgba(243, 244, 246, 0.85)',
-    borderColor: '#e5e7eb',
+    background: tint(T.surface3, 85),
+    borderColor: T.border,
     cursor: 'default',
   },
-  labelHovered: { borderColor: '#ef4444' },
-  labelSelected: { borderColor: '#f59e0b', background: '#fffbeb' },
+  labelHovered: { borderColor: H.red },
+  labelSelected: { borderColor: T.warning, background: T.warningSoft },
   inputWrap: {
     display: 'flex',
     flexWrap: 'wrap',
     alignItems: 'center',
-    background: '#fff',
-    border: '1.5px solid #3b82f6',
+    background: T.surface,
+    border: `1.5px solid ${T.accentBright}`,
     borderRadius: 4,
-    boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+    boxShadow: `0 4px 12px ${T.shadow}`,
     padding: '2px 4px',
   },
   input: {
@@ -178,8 +180,15 @@ const styles: Record<string, CSSProperties> = {
     fontSize: 12,
     fontFamily: 'ui-monospace, monospace',
     background: 'transparent',
-    color: '#111',
+    color: T.textStrong,
   },
-  unit: { fontSize: 10, color: '#6b7280', paddingRight: 4 },
-  error: { flexBasis: '100%', fontSize: 10, color: '#b91c1c', padding: '2px 4px', maxWidth: 180, whiteSpace: 'normal' },
+  unit: { fontSize: 10, color: T.textTertiary, paddingRight: 4 },
+  error: {
+    flexBasis: '100%',
+    fontSize: 10,
+    color: T.dangerStrong,
+    padding: '2px 4px',
+    maxWidth: 180,
+    whiteSpace: 'normal',
+  },
 };
