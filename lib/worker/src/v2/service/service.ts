@@ -77,6 +77,7 @@ import { FreezeError, freezeFeature } from '../freeze';
 import { documentKey, evaluateCached, namesHeld, stepsOf, valuesFor, type Recorded } from './cache';
 import { EXPORT_DEFAULT_COLOR, PartStyles, readProperties, type Properties } from './styles';
 import { asciiStl, binaryStl } from './stl';
+import { meshWhole } from './meshFill';
 import { build3mf, type ThreeMfBody } from './threemf';
 import { importShape, type ImportFormat, type ImportedShape, type ImportProgress } from './importShape';
 import { bodyIdentity } from './identity';
@@ -1275,7 +1276,7 @@ export class EvaluationService {
     const out: EarlyBody[] = [];
     for (const [ref, handle] of result.shapes) {
       try {
-        const m = k.meshShape(handle, deflection);
+        const m = meshWhole(k, handle, deflection);
         // Seams and degenerate edges are not drawn, as in the display.
         const drawn = new Set<number>();
         for (const e of adapter.topology(ref).edges) {
@@ -1338,7 +1339,7 @@ export class EvaluationService {
     const meshed = located?.shape ?? handle;
     const hashes = located?.byHash ?? byHash;
     try {
-      const m = k.meshShape(meshed, options);
+      const m = meshWhole(k, meshed, options);
       const faces: number[] = [];
       const styled: { entity: NamedEntity; key: Key }[] = [];
       const groups = m.faceGroups ?? new Int32Array(0);
@@ -1933,7 +1934,7 @@ export class EvaluationService {
       if (!entity) return null;
       const handle = adapter.handleOf(entity.key);
       if (entity.kind === 'face' || entity.kind === 'body') {
-        const m = k.meshShape(handle, DISPLAY);
+        const m = entity.kind === 'body' ? meshWhole(k, handle, DISPLAY) : k.meshShape(handle, DISPLAY);
         return { kind: entity.kind, positions: new Float32Array(m.positions), indices: new Uint32Array(m.indices) };
       }
       if (entity.kind === 'edge') {
@@ -2753,7 +2754,7 @@ export class EvaluationService {
         case 'stl': {
           // Mesh files go to slicers, which stand a part on Z; the model stands on Y.
           const meshes = bodies.map((b) => {
-            const m = k.meshShape(b.handle, deflection);
+            const m = meshWhole(k, b.handle, deflection);
             return { positions: yUpToZUp(m.positions), indices: m.indices };
           });
           return options.ascii
@@ -2781,7 +2782,7 @@ export class EvaluationService {
         }
         case '3mf': {
           const out: ThreeMfBody[] = bodies.map((b) => {
-            const m = k.meshShape(b.handle, deflection);
+            const m = meshWhole(k, b.handle, deflection);
             const colors: (string | null)[] = new Array<string | null>(m.triangleCount).fill(null);
             if (b.faces.size > 0) {
               const byHash = new Map<number, string>();
