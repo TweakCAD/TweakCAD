@@ -2,6 +2,10 @@ import type { GcsWrapper } from '@salusoft89/planegcs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { openTestSession } from '../../sketcher/testKit';
 import { loadTestSolver } from '../../sketcher/testSetup';
+import { Editor, seededIds } from '@tweakcad/editor';
+import { Docs } from '@tweakcad/worker/src/v2/assemblyDocs';
+import { createAppStore } from '../appState';
+import type { AppServices } from '../services';
 import { modelToolGroups, sketchRibbon } from './ribbons';
 
 let gcs: GcsWrapper;
@@ -100,5 +104,24 @@ describe('modelling ribbon', () => {
       'construction.pointAtCenter',
       'construction.frame',
     ]);
+  });
+});
+
+describe('the Measure tool', () => {
+  it('opens its panel with an assembly shown, where no part is open, and closes it again', () => {
+    const d = new Docs(3);
+    const part = d.part('Block');
+    part.box('20 mm', '10 mm', '5 mm');
+    const a = d.assembly('Pair');
+    a.instance({ part: { id: part.id } }, { grounded: true });
+    const editor = new Editor(d.document({ assembly: { id: a.id } }), { ids: seededIds(5) });
+    const services = { editor, app: createAppStore() } as unknown as AppServices;
+    const measure = modelToolGroups()
+      .flatMap((g) => g.tools)
+      .find((t) => t.id === 'measure');
+    measure?.run(services);
+    expect(services.app.getState().panel).toEqual({ kind: 'measure' });
+    measure?.run(services);
+    expect(services.app.getState().panel).toBeNull();
   });
 });

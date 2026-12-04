@@ -3,10 +3,12 @@
  * Selection 2, and the panel shows what each measures on its own and, with
  * both, the distance and angle between them (Results). A click on a selection
  * drops it; with both filled, a click starts over; Clear selection empties
- * both. An item selected in the browser counts as a selection too. Measures
- * come from the kernel's shapes rather than the display mesh. Keep turns a
- * reading into a named measured value (`m1`, …) that expressions can use, in
- * a `core.measure` feature.
+ * both. An item selected in the browser counts as a selection too. Body
+ * vertices take clicks while the panel is open. In an assembly, picks are
+ * measured where their instances place them. Measures come from the kernel's
+ * shapes rather than the display mesh. Keep turns a reading of a part into a
+ * named measured value (`m1`, …) that expressions can use, in a
+ * `core.measure` feature.
  *
  * The measure feature's own panel lists its values, to rename or remove.
  */
@@ -17,7 +19,7 @@ import { MeasureIcon } from '../../icons/cadIcons.tsx';
 import { report, type PanelProps } from '../AppShell';
 import { consoleLog } from '../console';
 import { useDocument, useSlice } from '../hooks';
-import type { SelectionItem } from '../selection';
+import { sameItem } from '../selection';
 import type { AppServices } from '../services';
 import { activePart } from './commands';
 import {
@@ -26,6 +28,8 @@ import {
   KIND_LABELS,
   type BodyReading,
   keepMeasure,
+  type KeyItem,
+  measuredItems,
   measuredValues,
   measuresFor,
   measureSelections,
@@ -35,11 +39,10 @@ import {
 } from './measure';
 import { ErrorLine, PanelCard, styles } from './panelKit';
 import { kindOf, labelOf } from './picks';
-import { useClicks } from './usePanel';
+import { useClicks, usePicking } from './usePanel';
+import type { Picking } from '../appState';
 import { useReadOnly } from '../storage/preview';
 import { H } from '../theme/hues';
-
-type KeyItem = Extract<SelectionItem, { key: number }>;
 
 /** What one group of keys reads: each measure that applies, and for one body its surface, centre and size. */
 async function readingsOf(
@@ -51,12 +54,15 @@ async function readingsOf(
   for (const kind of measuresFor(kinds)) {
     const m = await services.client.measure(
       kind,
-      keys.map((k) => k.key),
+      keys.map((k) => (k.instance ? { key: k.key, instance: k.instance } : k.key)),
     );
     if ('value' in m) list.push({ kind, label: KIND_LABELS[kind], value: m.value, unit: UNITS[kind] });
   }
+  // A body's centre and size read in its part's frame, so an instance's are left out.
   const one =
-    keys.length === 1 && kinds[0] === 'body' ? await services.client.bodyMeasures?.((keys[0] as KeyItem).key) : null;
+    keys.length === 1 && kinds[0] === 'body' && !keys[0]?.instance
+      ? await services.client.bodyMeasures?.((keys[0] as KeyItem).key)
+      : null;
   return { list, body: one ? bodyReadings(one) : [] };
 }
 
@@ -67,23 +73,31 @@ interface Readings {
   results: Reading[];
 }
 
-const sameKey = (a: KeyItem, b: KeyItem): boolean => a.key === b.key;
+/** Kinds measured only between two selections, which need no word on their own. */
+const POINT_KINDS: ReadonlySet<string> = new Set(['vertex', 'point']);
+
+/** What the panel's clicks land on: body faces, edges and vertices, sketch curves and points, construction. */
+const MEASURE_PICKS: Picking = {
+  kinds: ['face', 'edge', 'vertex', 'sketchCurve', 'sketchPoint', 'construction'],
+  standardPlanes: false,
+};
 
 export function MeasurePanel({ services, viewport, close }: PanelProps) {
   const items = useSlice(services.selection, (s) => s.items);
   const display = useSlice(services.display, (s) => s.display);
-  // A read-only preview measures but keeps no value.
-  const readOnly = useReadOnly(services.session);
+  // A read-only preview, and an assembly, measure but keep no value.
+  const readOnly = useReadOnly(services.session) || activePart(services) === null;
   const [readings, setReadings] = useState<Readings | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const keys = items.filter((i): i is KeyItem => 'key' in i && !i.instance);
-  const selectionKey = `${display?.generation ?? ''}|${keys.map((k) => k.key).join(',')}`;
+  const keys = measuredItems(items);
+  const selectionKey = `${display?.generation ?? ''}|${keys.map((k) => `${k.key}@${k.instance?.assembly ?? ''}:${k.instance?.index ?? ''}`).join(',')}`;
 
+  usePicking(services, MEASURE_PICKS);
   // A click in the view fills Selection 1, then Selection 2.
   useClicks(services, viewport, (item) => {
-    const clicked = item && 'key' in item && !item.instance ? (item as KeyItem) : null;
-    const now = services.selection.getState().items.filter((i): i is KeyItem => 'key' in i && !i.instance);
-    const next = measureSelections(now, clicked, sameKey);
+    const clicked = measuredItems(item ? [item] : [])[0] ?? null;
+    const now = measuredItems(services.selection.getState().items);
+    const next = measureSelections(now, clicked, sameItem);
     services.selection.setState({ items: next, generation: services.display.getState().display?.generation ?? null });
   });
 
@@ -177,7 +191,9 @@ export function MeasurePanel({ services, viewport, close }: PanelProps) {
           </div>
         ) : (
           <div style={styles.emptyHint}>
-            {i === 0 ? 'Click a face, an edge, a vertex or a body' : 'Click a second one to measure between them'}
+            {i === 0
+              ? 'Click a face, an edge or a vertex, or a body in the browser'
+              : 'Click a second one to measure between them'}
           </div>
         )}
         {item && !current && <div style={styles.emptyHint}>Measuring</div>}
@@ -185,6 +201,7 @@ export function MeasurePanel({ services, viewport, close }: PanelProps) {
           own &&
           own.list.length === 0 &&
           own.body.length === 0 &&
+          !POINT_KINDS.has(kindOf(display, item) ?? '') &&
           i === keys.length - 1 &&
           keys.length === 1 && <div style={styles.emptyHint}>Nothing to measure on its own</div>}
         {item && own && readingRows(own.list, [item])}
