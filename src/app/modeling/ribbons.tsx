@@ -422,10 +422,15 @@ export function toggleSection(services: AppServices): void {
   app.setState({ section: { plane: 'XZ', distance: null, angle: 0, flipped: false } });
 }
 
-/** The Measure tool opens its panel, or closes it when open. */
+/** The Measure tool opens its panel, in a part or an assembly, leaving a sketch first; or closes it when open. */
 function toggleMeasure(services: AppServices): void {
-  if (services.app.getState().panel?.kind === 'measure') services.app.setState({ panel: null });
-  else startPanel(services, 'measure', 'Measure');
+  const { app } = services;
+  if (app.getState().panel?.kind === 'measure') app.setState({ panel: null });
+  else
+    app.setState({
+      panel: { kind: 'measure' },
+      ...(app.getState().mode.kind === 'sketch' ? { mode: { kind: 'model' } } : {}),
+    });
 }
 
 /** The modelling ribbon, and its shortcuts while modelling with no panel open. */

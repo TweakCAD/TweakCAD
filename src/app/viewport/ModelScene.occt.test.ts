@@ -13,9 +13,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Docs } from '@tweakcad/worker/src/v2/assemblyDocs';
 import { DocBuilder } from '@tweakcad/worker/src/v2/docBuilder';
 import { EvaluationService } from '@tweakcad/worker/src/v2/service/service';
-import type { Display } from '@tweakcad/worker/src/v2/service/types';
+import type { Display, PickTarget } from '@tweakcad/worker/src/v2/service/types';
 import { pickReference } from '../picking';
-import { ModelScene } from './ModelScene';
+import { ALL_PICKS, ModelScene } from './ModelScene';
 import { diffuseMatcap, isMetal, type BodyMaterial } from './bodyMaterial';
 import { HOUSE_LOOK, type SceneLook } from './look';
 import { SCENE_PALETTES } from '../theme/scene';
@@ -125,6 +125,26 @@ describe('ModelScene', { timeout: 60_000 }, () => {
     const fifthPerPixel = scene.pick(at, 1, () => 0.2);
     expect(tenthPerPixel && 'key' in tenthPerPixel && kindOf(tenthPerPixel.key)).toBe('face');
     expect(fifthPerPixel && 'key' in fifthPerPixel && kindOf(fifthPerPixel.key)).toBe('edge');
+  });
+
+  it('picks a body vertex only where vertices are asked for, highlights it, and the service measures between two', () => {
+    const corner = (x: number, y: number) => scene.pick(ray([x, y, 100], [0, 0, -1]), 0.5);
+    const unasked = corner(60, 40);
+    scene.setPickFilter(new Set(['face', 'edge', 'vertex']));
+    const far = corner(60, 40);
+    const near = corner(0, 40);
+    // Through the top face at (50, 30) on to the bottom corner (60, 40, 0): the face hides the corner.
+    const hidden = scene.pick(ray([-40, -60, 100], [1, 1, -1]), 0.5);
+    scene.setPickFilter(ALL_PICKS);
+    expect(unasked && 'key' in unasked && kindOf(unasked.key)).toBe('edge');
+    expect(far && 'key' in far && kindOf(far.key)).toBe('vertex');
+    expect(near && 'key' in near && kindOf(near.key)).toBe('vertex');
+    expect(hidden && 'key' in hidden && kindOf(hidden.key)).toBe('face');
+    scene.setSelection([far!]);
+    expect(scene.overlayCount.selection).toBe(1);
+    scene.setSelection([]);
+    if (!far || !('key' in far) || !near || !('key' in near)) return;
+    expect(service.measure('distance', [far.key, near.key])).toMatchObject({ value: expect.closeTo(60, 6) });
   });
 
   it('picks the hole sketch region through the hole, and a standard plane where nothing else is', () => {
@@ -395,6 +415,10 @@ describe('ModelScene with an assembly root', { timeout: 60_000 }, () => {
     expect(scene.overlayCount.selection).toBe(1);
     const picked = await pickReference(service, second!);
     expect(picked && 'reference' in picked).toBe(true);
+    // Measured where the instances place them: the blocks' facing sides lie 30 mm apart.
+    expect(service.measure('distance', [first as PickTarget, second as PickTarget])).toMatchObject({
+      value: expect.closeTo(30, 6),
+    });
   });
 });
 
