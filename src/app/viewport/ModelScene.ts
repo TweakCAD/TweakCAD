@@ -87,8 +87,10 @@ function stencilMaterial(side: THREE.Side, op: THREE.StencilOp): THREE.MeshBasic
 const FADED_OPACITY = 0.3;
 
 /** What a pick can land on. */
-export type PickKind = 'face' | 'edge' | 'sketchCurve' | 'sketchPoint' | 'region' | 'construction' | 'standard';
+export type PickKind =
+  'face' | 'edge' | 'vertex' | 'sketchCurve' | 'sketchPoint' | 'region' | 'construction' | 'standard';
 
+/** What picks land on when no panel narrows them: everything but body vertices, which a panel asks for. */
 export const ALL_PICKS: ReadonlySet<PickKind> = new Set<PickKind>([
   'face',
   'edge',
@@ -126,6 +128,7 @@ const DATUM_DIRECTIONS: Record<Exclude<StandardDatum, 'origin'>, Vec3> = { x: [1
 type PickTag =
   | { kind: 'face'; mesh: BodyMesh; instance?: InstanceRef }
   | { kind: 'edge'; mesh: BodyMesh; instance?: InstanceRef }
+  | { kind: 'vertex'; mesh: BodyMesh; instance?: InstanceRef }
   | { kind: 'sketchCurve' | 'region' | 'construction'; key: Key; instance?: InstanceRef }
   | { kind: 'sketchPoint'; keys: Key[]; instance?: InstanceRef }
   | { kind: 'standard'; name: StandardPlane };
@@ -150,6 +153,7 @@ interface SketchEntry {
 }
 
 const PICK_ORDER: Record<PickKind, number> = {
+  vertex: 0,
   sketchPoint: 0,
   sketchCurve: 1,
   construction: 2,
@@ -389,6 +393,17 @@ export class ModelScene {
       edges.userData.pick = withInstance({ kind: 'edge', mesh: data }, instance) satisfies PickTag;
       parent.add(edges);
       this.pickables.push(edges);
+    }
+
+    // Body vertices draw nothing; they take picks where a panel asks for them, and show only highlighted.
+    if (data.vertices.length > 0) {
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.BufferAttribute(data.points, 3));
+      const points = new THREE.Points(geom, new THREE.PointsMaterial({ visible: false }));
+      points.userData.pick = withInstance({ kind: 'vertex', mesh: data }, instance) satisfies PickTag;
+      mesh.add(points);
+      this.pickables.push(points);
+      data.vertices.forEach((key, index) => this.index(itemId(key, instance), { kind: 'point', points, index }));
     }
 
     // A thread does not show on a face its style hides.
@@ -866,7 +881,9 @@ export class ModelScene {
     const unclipped = (h: THREE.Intersection): boolean => {
       const kind = (h.object.userData.pick as PickTag).kind;
       return (
-        !clipping || (kind !== 'face' && kind !== 'edge') || clipping.every((p) => p.distanceToPoint(h.point) >= -1e-6)
+        !clipping ||
+        (kind !== 'face' && kind !== 'edge' && kind !== 'vertex') ||
+        clipping.every((p) => p.distanceToPoint(h.point) >= -1e-6)
       );
     };
     const near = (h: THREE.Intersection): boolean => {
@@ -1260,6 +1277,10 @@ function itemOf(tag: PickTag, h: THREE.Intersection): SelectionItem | null {
   }
   if (tag.kind === 'sketchPoint') {
     const key = typeof h.index === 'number' ? tag.keys[h.index] : undefined;
+    return key === undefined ? null : withInstance({ key }, tag.instance);
+  }
+  if (tag.kind === 'vertex') {
+    const key = typeof h.index === 'number' ? tag.mesh.vertices[h.index] : undefined;
     return key === undefined ? null : withInstance({ key }, tag.instance);
   }
   return withInstance({ key: tag.key }, tag.instance);

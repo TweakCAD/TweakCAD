@@ -12,6 +12,7 @@ import { isPlainObject } from '@tweakcad/format';
 import { CommandError, freeValueName, type CommandResult, type Doc, type Editor, type Json } from '@tweakcad/editor';
 import type { BodyMeasures, MeasureKind } from '@tweakcad/worker/src/v2/service/types';
 import { findFeature } from '../features';
+import type { SelectionItem } from '../selection';
 import { featureBefore, featureRow, insertionPoint, nextFeatureName } from './common';
 
 export interface Reading {
@@ -73,6 +74,14 @@ export function measureSelections<T>(now: readonly T[], clicked: T | null, same:
   const held = now.slice(0, 2);
   if (held.some((h) => same(h, clicked))) return held.filter((h) => !same(h, clicked));
   return held.length < 2 ? [...held, clicked] : [clicked];
+}
+
+/** A selection item that names an entity by key, of a part or of an assembly's instance. */
+export type KeyItem = Extract<SelectionItem, { key: number }>;
+
+/** The selection items Measure takes: entities by key, on an assembly's instances too. */
+export function measuredItems(items: readonly SelectionItem[]): KeyItem[] {
+  return items.filter((i): i is KeyItem => 'key' in i);
 }
 
 /** Significant figures for the readout: a 0.05 mm radius and a 400 mm plate both read usefully. */
