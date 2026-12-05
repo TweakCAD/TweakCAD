@@ -58,6 +58,7 @@ import {
 import { HASH_BOUND, NamingAdapter } from '@tweakcad/kernel/src/namingAdapter.ts';
 import {
   FeaturePause,
+  TEXT,
   type ConstructionOutput,
   type Evaluation,
   type Frame,
@@ -77,7 +78,7 @@ import { runMotion } from '../copies';
 import { updateContexts as recapture } from '../capture';
 import { FreezeError, freezeFeature } from '../freeze';
 import { documentKey, evaluateCached, namesHeld, stepsOf, valuesFor, type Recorded } from './cache';
-import { EXPORT_DEFAULT_COLOR, PartStyles, readProperties, type Properties } from './styles';
+import { EXPORT_DEFAULT_COLOR, PartStyles, inheritable, readProperties, type Properties } from './styles';
 import { asciiStl, binaryStl } from './stl';
 import { meshWhole } from './meshFill';
 import { build3mf, type ThreeMfBody } from './threemf';
@@ -722,7 +723,7 @@ export class EvaluationService {
     for (const [id, def] of this.parts) {
       def.row = rows.get(id) as Json;
       ({ shown: def.shown, rollback: def.rollback } = shownAt(def.row, def.result, def.steps));
-      def.styles = new PartStyles(ev, def.row, def.shown.state);
+      def.styles = new PartStyles(ev, def.row, def.shown.state, this.inheritedFrom(def.result, ev));
     }
     // The display marks again what it shows: a rollback moved shows other states.
     for (const e of this.entries) if (e.type === 'model') e.info.shown = false;
@@ -861,6 +862,51 @@ export class EvaluationService {
     return keys.flatMap((k) => (this.entries[k] ? [{ ...(this.entries[k] as Entry).info }] : []));
   }
 
+  // ---- derived bodies ----
+
+  /**
+   * What a body of `host` derived from another build takes from its source
+   * body there (16.1): the source's colour, opacity, filament slot and name
+   * as that build shows them. The body's finest name is the source body's
+   * with the derive's step (and a mirror's after it) appended to its chain.
+   */
+  private inheritedFrom(host: PartResult, ev: Evaluation): (body: NamedEntity) => Properties | undefined {
+    return (body) => {
+      const hash = body.ladder.at(-1);
+      const level = hash === undefined ? undefined : (ev.names.get(hash) as Json | undefined);
+      const chain = Array.isArray(level?.chain) ? (level.chain as Json[]) : [];
+      let at = -1;
+      chain.forEach((step, i) => {
+        if (isPlainObject((step.key as Json | undefined)?.derive)) at = i;
+      });
+      if (!level || at < 0) return undefined;
+      const feature = ((chain[at] as Json).op as Json | undefined)?.id;
+      const source = typeof feature === 'string' ? deriveSourceOf(host, feature) : undefined;
+      const def = source && this.definitions.find((d) => d.result === source);
+      if (!def) return undefined;
+      const entity = this.bodiesByFinest(def).get(ev.names.intern({ ...level, chain: chain.slice(0, at) } as never));
+      return entity ? inheritable(def.styles.body(entity)) : undefined;
+    };
+  }
+
+  private readonly finestBodies = new WeakMap<Definition, Map<string, NamedEntity>>();
+
+  /** A build's bodies by their finest name. */
+  private bodiesByFinest(def: Definition): Map<string, NamedEntity> {
+    let map = this.finestBodies.get(def);
+    if (!map) {
+      map = new Map();
+      const state = def.result.state;
+      for (const key of state.bodies.keys()) {
+        const e = state.get(key);
+        const finest = e?.ladder.at(-1);
+        if (e && finest !== undefined) map.set(finest, e);
+      }
+      this.finestBodies.set(def, map);
+    }
+    return map;
+  }
+
   // ---- display ----
 
   /** The builds of parts the kept evaluation shows: each part of the document, then each variant of a component. */
@@ -887,7 +933,7 @@ export class EvaluationService {
         shown,
         rollback,
         steps,
-        styles: new PartStyles(of, row, shown.state),
+        styles: new PartStyles(of, row, shown.state, this.inheritedFrom(result, of)),
       };
       this.definitions.push(def);
       byResult.add(result);
@@ -1876,7 +1922,8 @@ export class EvaluationService {
     const before = ((def.row.timeline as Json[]) ?? []).some((f) => f.id === scope.feature) ? scope.feature : undefined;
     const result = this.stateOf(def, before);
     const state = result.state;
-    const styles = result === def.shown ? def.styles : new PartStyles(def.ev, def.row, state);
+    const styles =
+      result === def.shown ? def.styles : new PartStyles(def.ev, def.row, state, this.inheritedFrom(def.result, def.ev));
     const definition: Scope = { definition: def.index };
     const bodies = shownBodies(ev, state, result.shapes, def.steps).map((b): ListedBody => {
       const props = styles.body(b.entity);
@@ -1929,7 +1976,10 @@ export class EvaluationService {
     const def = source && this.definitions.find((d) => d.result === source);
     if (!def) return null;
     const state = def.result.state;
-    const styles = def.result === def.shown ? def.styles : new PartStyles(def.ev, def.row, state);
+    const styles =
+      def.result === def.shown
+        ? def.styles
+        : new PartStyles(def.ev, def.row, state, this.inheritedFrom(def.result, def.ev));
     return shownBodies(def.ev, state, def.result.shapes, def.steps).map((b): SourceBody => {
       const props = styles.body(b.entity);
       const record = writeRecord(b.entity, state, def.ev.adapter);
@@ -2762,13 +2812,47 @@ export class EvaluationService {
       library: def.ev !== this.ev,
     });
     const root = doc.root as Json;
-    if (assembly === undefined && !('assembly' in root)) {
-      return this.definitions.filter((d) => d.variant === '' && d.steps !== undefined).map((d) => line(d, 1));
-    }
-    const view = this.assemblies.get(assembly ?? ((root.assembly as Json).id as string));
     const counts = new Map<Definition, number>();
-    for (const leaf of view?.leaves ?? []) counts.set(leaf.definition, (counts.get(leaf.definition) ?? 0) + 1);
+    const add = (def: Definition, n: number) => {
+      counts.set(def, (counts.get(def) ?? 0) + n);
+      // A purchased or reference component a part derives as a new body is a line of its own.
+      for (const [source, m] of this.derivedParts(def)) add(source, n * m);
+    };
+    if (assembly === undefined && !('assembly' in root)) {
+      for (const d of this.definitions) if (d.variant === '' && d.steps !== undefined) add(d, 1);
+    } else {
+      const view = this.assemblies.get(assembly ?? ((root.assembly as Json).id as string));
+      for (const leaf of view?.leaves ?? []) add(leaf.definition, 1);
+    }
     return [...counts].map(([def, n]) => line(def, n));
+  }
+
+  /**
+   * The purchased and reference builds `def`'s derives bring in as new
+   * bodies, each with how many derives bring it in. A derive that joins,
+   * cuts or intersects adds to the part itself and is no part of its own.
+   */
+  private derivedParts(def: Definition): Map<Definition, number> {
+    const out = new Map<Definition, number>();
+    const visit = (features: unknown) => {
+      for (const f of Array.isArray(features) ? (features as Json[]) : []) {
+        visit(f.children);
+        if (f.type !== 'core.derive') continue;
+        const source = deriveSourceOf(def.result, String(f.id));
+        const from = source && this.definitions.find((d) => d.result === source);
+        if (!from || from.styles.bom === 'normal') continue;
+        let op: unknown;
+        try {
+          op = def.ev.values.literal(((f.inputs as Json).operation as Json).op, TEXT);
+        } catch (e) {
+          if (e instanceof ValuePause) continue;
+          throw e;
+        }
+        if (op === 'new') out.set(from, (out.get(from) ?? 0) + 1);
+      }
+    };
+    visit(def.row.timeline);
+    return out;
   }
 
   exportFile(format: ExportFormat, scope: ExportScope, options: ExportOptions = {}): Uint8Array {

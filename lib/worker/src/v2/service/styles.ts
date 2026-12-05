@@ -1,7 +1,9 @@
 /**
  * Appearance and visibility from a part's attributes (16.1). A property set
  * on a face wins over its body's, a body's over the feature's that created
- * the body, and a feature's over the part's. After a join an attribute whose
+ * the body, that over what a derived body takes from its source body (its
+ * colour, opacity, filament slot and name, as its source build shows them),
+ * and that over the part's. After a join an attribute whose
  * target resolves directly wins over one that reaches the body only through
  * an alias; among those, the alias created first wins. An entity is shown
  * when no `visible` along its path is false.
@@ -65,6 +67,16 @@ export function readProperties(ev: Evaluation, row: Json): Properties {
   return out;
 }
 
+/** The properties a derived body takes from its source body. */
+export function inheritable(from: Properties): Properties {
+  const out: Properties = {};
+  if (from.color !== undefined) out.color = from.color;
+  if (from.opacity !== undefined) out.opacity = from.opacity;
+  if (from.filamentSlot !== undefined) out.filamentSlot = from.filamentSlot;
+  if (from.name !== undefined) out.name = from.name;
+  return out;
+}
+
 /** Fills what `into` lacks from `from`. */
 function under(into: Properties, from: Properties | undefined): Properties {
   if (!from) return into;
@@ -87,6 +99,8 @@ export class PartStyles {
     private readonly ev: Evaluation,
     row: Json,
     private readonly state: NamedState,
+    /** What a derived body takes from its source body; absent for a body not derived. */
+    private readonly inherited: (body: NamedEntity) => Properties | undefined = () => undefined,
   ) {
     const ordinals = new Map(((row.timeline as Json[]) ?? []).map((f, i) => [f.id as string, i]));
     const sets = new Map(
@@ -143,9 +157,12 @@ export class PartStyles {
     return out;
   }
 
-  /** A body's properties: its own, then its feature's, then the part's. */
+  /** A body's properties: its own, then its feature's, then its source body's when derived, then the part's. */
   body(body: NamedEntity): Properties {
-    const props = under(under(this.own(body.key), this.features.get(body.createdBy)), this.part);
+    const props = under(
+      under(under(this.own(body.key), this.features.get(body.createdBy)), this.inherited(body)),
+      this.part,
+    );
     // Visibility is not inherited by precedence: any false along the path hides it.
     const hidden =
       this.own(body.key).visible === false ||

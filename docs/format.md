@@ -1615,7 +1615,11 @@ effect.
 - **Appearance**: for `color`, `opacity`, `appearance`, `material`, an
   attribute on an instance overrides everything inside that instance; within
   a part the most
-  specific target wins: face, then body, then feature, then part. A
+  specific target wins: face, then body, then feature, then part. A body a
+  derive (11.1) brings in takes its source body's `color`, `opacity`,
+  `filamentSlot` and `name` as the source build resolves them, below what
+  the host sets on its face, body or the derive feature and above the host
+  part's. A
   property on a feature target applies to the bodies that feature creates; a
   face takes its body's appearance unless a face target sets its own.
 - **After a join**: the merged body keeps the target's identity and the tool

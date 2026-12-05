@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { make_gcs_wrapper, type GcsWrapper } from '@salusoft89/planegcs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { OcctKernel } from 'occt-wasm';
-import { isNameHash, readDocument, type EntityRecord } from '@tweakcad/format';
+import { indexItem, isNameHash, readDocument, type EntityRecord } from '@tweakcad/format';
 import { DocBuilder } from '../docBuilder';
 import { Docs, instancePath, pathOf } from '../assemblyDocs';
 import { BASE, attachmentModels } from '../attachmentDocs';
@@ -747,6 +747,48 @@ describe('derive sources', { timeout: 60_000 }, () => {
     expect(service.evaluate(one.doc).pauses).toEqual([]);
     const brep = k.fromBREPBinary(service.exportFile('brep', { part: one.host }));
     expect(k.getVolume(brep)).toBeCloseTo(40 * 10 * 2 - 4 * 4 * 2, 6);
+  });
+});
+
+describe('derived components', { timeout: 60_000 }, () => {
+  it("draws derived bodies in their source's colour and name, and counts purchased new derives in the BOM", () => {
+    // A purchased component: a 10 mm "Motor" in #2f3237 and a 4 mm cube, with a designation.
+    const lib = new Docs(5);
+    const part = lib.part('Motor');
+    part.parameter('size', '38 mm');
+    const motor = part.box('10 mm', '10 mm', '10 mm');
+    part.box('4 mm', '4 mm', '4 mm', [20, 0, 0]);
+    const attr = (target: Json, properties: Json) => (part.json.attributes as Json[]).push({ id: lib.id('attr'), target, properties });
+    attr(lib.ref('body', motor, 'body', [], [indexItem(0) as Json]), { color: lib.val('"#2f3237"'), name: lib.val('"Motor"') });
+    attr({ object: { part: { id: part.id } } }, { bom: lib.val('"purchased"') });
+    part.json.properties = { designation: { type: 'text', value: lib.val(JSON.stringify('Motor {size}')) } };
+    const component = lib.document({ part: { id: part.id } });
+
+    const d = new Docs();
+    const entry = d.embed(component);
+    const host = d.part('Bracket');
+    host.box('60 mm', '60 mm', '2 mm', [0, 0, -20]);
+    const from = { component: { value: d.val('c', { c: entry }) } };
+    const first = host.derive(from, { op: 'new' });
+    host.derive(from, { op: 'new', at: [0, 30, 0] });
+    host.derive(from, { op: 'cut', at: [0, 0, -20] });
+    // The host's own colour on one derive wins over the source's.
+    (host.json.attributes as Json[]).push({
+      id: d.id('attr'),
+      target: { object: { feature: { id: first } } },
+      properties: { color: d.val('"#ff0000"') },
+    });
+    const display = service.evaluate(d.document({ part: { id: host.id } }));
+    expect(display.pauses).toEqual([]);
+    const own = display.definitions.find((x) => x.part === host.id && x.variant === '')!;
+    const motors = own.bodies.filter((b) => b.name === 'Motor');
+    expect(motors.map((b) => b.color).sort()).toEqual(['#2f3237', '#ff0000']);
+    // The source's unnamed body keeps the host's numbering.
+    expect(own.bodies.filter((b) => b.name.startsWith('Body ')).length).toBe(3);
+    expect(service.billOfMaterials().map((l) => [l.name, l.kind, l.quantity])).toEqual([
+      ['Bracket', 'normal', 1],
+      ['Motor 38', 'purchased', 2],
+    ]);
   });
 });
 
