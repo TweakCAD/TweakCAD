@@ -36,7 +36,7 @@ import { usePlacementGizmo, type GizmoMode } from '../modeling/usePlacementGizmo
 import { anglesOf, parseTriple, placementOf, quaternionFromAngles, tidy } from './placement';
 import { clickedOffset, offsetOf, worldOf } from './facePlacement';
 import { usePlaneFrame } from '../modeling/PrimitivePanel';
-import { kindOf, pickFor, planeFrameOf } from '../modeling/picks';
+import { placeOn } from '../modeling/picks';
 import type { ViewportPointer } from '../viewport/Viewport';
 
 /** A gizmo's drag written to a field: to 0.01 mm or 0.01°. */
@@ -103,16 +103,14 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
     if (armed === 'place') {
       // A plane or a flat face: the component stands on it where it was clicked.
       const feature = site.feature;
-      void (async () => {
-        const kind = kindOf(services.display.getState().display, item);
-        const frame = kind === 'standard' || kind === 'plane' || kind === 'face' ? await planeFrameOf(services, item) : null;
-        if (!frame) {
-          setHint(kind === 'face' ? 'This face is not flat' : 'Click a plane or a flat face');
+      void placeOn(services, { part: derivePart, feature }, item).then((r) => {
+        if (!r) return;
+        if ('hint' in r) {
+          setHint(r.hint);
           return;
         }
-        const place = await pickFor(services, { part: derivePart, feature }, item);
-        if (!place) return;
-        const position = clickedOffset(e && viewport ? viewport.planePoint(e.clientX, e.clientY, frame) : null);
+        const place = r.place;
+        const position = clickedOffset(e && viewport ? viewport.planePoint(e.clientX, e.clientY, r.frame) : null);
         setHint(null);
         setArmed(null);
         setEdit((now) =>
@@ -124,7 +122,7 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
               }
             : now,
         );
-      })();
+      });
       return;
     }
     if (armed === 'mate') {

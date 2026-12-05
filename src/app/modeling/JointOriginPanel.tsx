@@ -26,7 +26,7 @@ import {
   type JointOriginForm,
 } from './jointOrigin';
 import { Actions, Check, ErrorLine, ExprField, PanelCard, PickList, ToggleRow } from './panelKit';
-import { kindOf, pickFor, planeFrameOf } from './picks';
+import { placeOn } from './picks';
 import { usePlaneFrame } from './PrimitivePanel';
 import { useClicks, usePicking, useShownPicks, useTreeClicks } from './usePanel';
 import { usePlacementGizmo, type GizmoMode } from './usePlacementGizmo';
@@ -83,19 +83,18 @@ export function JointOriginPanel({ services, request, viewport, close }: PanelPr
   useShownPicks(services, setup?.part ?? null, form?.place ? [form.place.reference] : []);
   const onClick = (item: SelectionItem | null, e?: ViewportPointer) => {
     if (!armed || !item || !setup) return;
-    void (async () => {
-      const kind = kindOf(services.display.getState().display, item);
-      const frame = kind === 'standard' || kind === 'plane' || kind === 'face' ? await planeFrameOf(services, item) : null;
-      if (!frame) {
-        setHint(kind === 'face' ? 'This face is not flat' : 'Click a plane or a flat face');
+    // A joint origin follows the part's whole timeline: the face is read in the state shown.
+    void placeOn(services, null, item).then((r) => {
+      if (!r) return;
+      if ('hint' in r) {
+        setHint(r.hint);
         return;
       }
-      const place = await pickFor(services, { part: setup.part, feature: setup.id }, item);
-      if (!place) return;
       setHint(null);
       setArmed(false);
-      update({ place, position: clickedOffset(e && viewport ? viewport.planePoint(e.clientX, e.clientY, frame) : null) });
-    })();
+      const point = e && viewport ? viewport.planePoint(e.clientX, e.clientY, r.frame) : null;
+      update({ place: r.place, position: clickedOffset(point) });
+    });
   };
 
   // The gizmo on the origin, in the frame of the plane it is on.

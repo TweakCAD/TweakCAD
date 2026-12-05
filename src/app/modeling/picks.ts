@@ -199,6 +199,32 @@ export async function planarFrame(services: AppServices, at: number | SelectionI
 }
 
 /**
+ * What a "Place on" click puts a frame on (Derive, Edit Component, Joint
+ * Origin): a standard plane, a construction plane or a flat face, as a
+ * reference, with the frame `plane` mode makes on it; or the hint to show
+ * when the click is on something else. `target` is the derive being made or
+ * edited, whose pick is read in the state before it; null for a joint
+ * origin, which follows the part's whole timeline, so its pick is read in
+ * the state shown. Null when the pick does not resolve.
+ */
+export async function placeOn(
+  services: AppServices,
+  target: FeatureTarget | null,
+  item: SelectionItem,
+): Promise<{ place: PickedRef; frame: FrameDisplay } | { hint: string } | null> {
+  const kind = kindOf(services.display.getState().display, item);
+  const frame = kind === 'standard' || kind === 'plane' || kind === 'face' ? await planeFrameOf(services, item) : null;
+  if (!frame) return { hint: kind === 'face' ? 'This face is not flat' : 'Click a plane or a flat face' };
+  if (target) {
+    const place = await pickFor(services, target, item);
+    return place ? { place, frame } : null;
+  }
+  const picked = await services.pick(item, {});
+  if (!picked || isPickedRegion(picked)) return null;
+  return { place: { reference: picked.reference, names: picked.names, label: labelOf(services, item) }, frame };
+}
+
+/**
  * The frame the `plane` attachment mode makes on a picked plane (7.3), in
  * the frame the scene shows: a standard plane's, a construction plane's,
  * or a flat face's (`planarFrame`). Null for anything else.
