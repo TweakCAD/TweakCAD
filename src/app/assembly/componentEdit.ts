@@ -15,7 +15,16 @@ import type { Doc, EditorCommand, Json } from '@tweakcad/editor';
 import type { Placement } from '@tweakcad/worker/src/v2/service/types';
 import { findFeature, partOfFeature } from '../features';
 import { kindTarget, storedText } from '../parameters';
-import { exprText, fieldReader, fieldText, namesBound } from '../modeling/feature';
+import {
+  exprText,
+  fieldReader,
+  fieldText,
+  namesBound,
+  namesOf,
+  readTargets,
+  targetsInput,
+  type PickedRef,
+} from '../modeling/feature';
 import { vectorText } from '../modeling/hole';
 import { assemblyOf, instanceLabel, libraryEntryOf, rowsOf, storedPlacement } from './assembly';
 import {
@@ -81,6 +90,8 @@ export interface ComponentEdit {
   /** A derive's `items`, and the name-table entries newly chosen references need; absent for an instance. */
   items?: Json;
   names?: Json;
+  /** A derive's target bodies in its part (none: all); absent for an instance. */
+  targets?: PickedRef[];
 }
 
 interface SiteRow {
@@ -91,6 +102,7 @@ interface SiteRow {
   operationBound?: string;
   placement?: PlacementEdit;
   items?: Json;
+  targets?: PickedRef[];
 }
 
 /** The text a derive's fixed frame shows, when it is a `placement(...)` with a rotation of numbers. */
@@ -136,6 +148,7 @@ function siteOf(doc: Doc, site: ComponentSite): SiteRow | null {
     ...(bound ? { operationBound: bound.text } : {}),
     ...(placement ? { placement } : {}),
     items: isPlainObject(inputs.items) ? inputs.items : { all: {} },
+    targets: readTargets(inputs.operation),
   };
 }
 
@@ -194,6 +207,7 @@ export function readComponentEdit(doc: Doc, site: ComponentSite): ComponentEdit 
     ...(at.operationBound !== undefined ? { operationBound: at.operationBound } : {}),
     ...(at.placement ? { placement: at.placement } : {}),
     ...(at.items ? { items: at.items } : {}),
+    ...(at.targets ? { targets: at.targets } : {}),
   };
 }
 
@@ -248,6 +262,9 @@ export function componentEditCommands(doc: Doc, site: ComponentSite, edit: Compo
   ) {
     operation.op = { ...operation.op, def: { expr: { text: `"${edit.operation}"`, grammar: GRAMMAR, refs: {} } } };
   }
+  // Targets read back from the stored set carry no names; written again unchanged, the set stays as stored.
+  const targetNames = edit.targets && edit.operation !== 'new' ? namesOf(edit.targets) : {};
+  if (edit.targets && isPlainObject(operation)) operation.targets = targetsInput(edit.operation === 'new' ? [] : edit.targets);
   const frame = inputs.frame as Json | undefined;
   const rotation = edit.placement ? parseTriple(edit.placement.rotation) : null;
   if (
@@ -270,7 +287,7 @@ export function componentEditCommands(doc: Doc, site: ComponentSite, edit: Compo
       feature: site.feature,
       pointer: '',
       with: inputs,
-      ...(edit.names && Object.keys(edit.names).length > 0 ? { names: edit.names } : {}),
+      ...(Object.keys({ ...edit.names, ...targetNames }).length > 0 ? { names: { ...edit.names, ...targetNames } } : {}),
     },
   ];
 }

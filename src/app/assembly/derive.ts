@@ -15,8 +15,12 @@ import {
   exprText,
   fieldReader,
   fieldText,
+  namesOf,
+  readTargets,
+  targetsInput,
   type Built,
   type FeatureTarget,
+  type PickedRef,
   type ValueSlots,
 } from '../modeling/feature';
 import { vectorText } from '../modeling/hole';
@@ -41,6 +45,8 @@ export interface DeriveForm {
   items: Json;
   /** The name-table entries chosen references need. */
   names?: Json;
+  /** The bodies of this part a join, cut or intersect acts on; none: all of them. */
+  targets: PickedRef[];
   /** Inputs the panel does not show (overrides), kept as found. */
   kept?: { overrides?: Json };
 }
@@ -89,6 +95,7 @@ export function newDeriveForm(doc: Doc, part: string, instance: string): DeriveF
     mirror: 'none',
     instance,
     items: { all: {} },
+    targets: [],
   };
 }
 
@@ -132,13 +139,14 @@ export function buildDerive(doc: Doc, target: FeatureTarget, form: DeriveForm, v
     frame: { fixed: { placement: offset.value } },
     operation: {
       op: values.choice(['operation', 'op'], form.operation),
-      targets: { all: {} },
+      targets: targetsInput(form.operation === 'new' ? [] : form.targets),
       keepTools: values.flag(['operation', 'keepTools'], false),
     },
   };
   delete inputs.mirror;
   if (form.mirror !== 'none') inputs.mirror = { plane: { standard: { name: form.mirror } } };
-  return { ok: true, inputs, names: form.names ?? {} };
+  const targetNames = form.operation === 'new' ? {} : namesOf(form.targets);
+  return { ok: true, inputs, names: { ...(form.names ?? {}), ...targetNames } };
 }
 
 export function readDerive(doc: Doc, _part: string, inputs: Json): DeriveForm | null {
@@ -171,6 +179,7 @@ export function readDerive(doc: Doc, _part: string, inputs: Json): DeriveForm | 
     rotation: placed.rotation,
     instance: String(inputs.instance),
     items: isPlainObject(inputs.items) ? inputs.items : { all: {} },
+    targets: readTargets(inputs.operation),
     kept: { overrides: inputs.overrides as Json },
   };
 }

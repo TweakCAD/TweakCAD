@@ -4,10 +4,13 @@
  * default plane for an opposite-hand part, as a new body, joined, cut or
  * intersected; every body of the source, or those of the names chosen.
  */
+import { useState } from 'react';
 import { Copy } from 'lucide-react';
 import type { PanelProps } from '../AppShell';
 import { Actions, ErrorLine, ExprField, PanelCard, Select, ToggleRow } from '../modeling/panelKit';
-import { useFeaturePanel, type PanelSpec } from '../modeling/usePanel';
+import { useClicks, useFeaturePanel, usePicking, useShownPicks, useTreeClicks, type PanelSpec } from '../modeling/usePanel';
+import { TARGET_PICKING, TargetBodies, toggleTarget } from '../modeling/TargetBodies';
+import type { SelectionItem } from '../selection';
 import {
   buildDerive,
   deriveSources,
@@ -30,8 +33,29 @@ const SPEC: PanelSpec<DeriveForm> = {
 };
 
 export function DerivePanel(props: PanelProps) {
-  const { services, close } = props;
+  const { services, viewport, close } = props;
   const panel = useFeaturePanel(props, SPEC);
+  const [armed, setArmed] = useState(false);
+  const [hint, setHint] = useState<string | null>(null);
+  const targeting = armed && panel !== null && panel.form.operation !== 'new';
+  usePicking(services, targeting ? TARGET_PICKING : { kinds: [], standardPlanes: false });
+  useShownPicks(
+    services,
+    panel?.target.part ?? null,
+    panel && panel.form.operation !== 'new' ? panel.form.targets.map((t) => t.reference) : [],
+  );
+  const onClick = (item: SelectionItem | null) => {
+    if (!panel || !targeting || !item) return;
+    void toggleTarget(services, panel.target, item).then((r) => {
+      if ('hint' in r) setHint(r.hint);
+      else {
+        setHint(null);
+        panel.update((f) => ({ targets: r.toggle(f.targets) }));
+      }
+    });
+  };
+  useClicks(services, viewport, onClick);
+  useTreeClicks(services, onClick);
   if (!panel) return null;
   const { form } = panel;
   const sources = deriveSources(services.editor.document, panel.target.part).map((s) => ({
@@ -76,6 +100,14 @@ export function DerivePanel(props: PanelProps) {
         bound={panel.values.boundText(['operation', 'op'], form.operation)}
         onChange={(operation) => panel.update({ operation })}
       />
+      {form.operation !== 'new' && (
+        <TargetBodies
+          targets={form.targets}
+          armed={armed}
+          onArm={() => setArmed(true)}
+          onChange={(targets) => panel.update({ targets })}
+        />
+      )}
       <DeriveBodies
         services={services}
         part={panel.target.part}
@@ -83,7 +115,7 @@ export function DerivePanel(props: PanelProps) {
         items={form.items}
         onChange={({ items, names }) => panel.update({ items, names })}
       />
-      <ErrorLine message={panel.error} />
+      <ErrorLine message={hint ?? panel.error} />
       <Actions onCancel={close} onOk={panel.confirm} />
     </PanelCard>
   );

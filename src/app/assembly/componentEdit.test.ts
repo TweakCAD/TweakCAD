@@ -142,6 +142,23 @@ describe('Edit Component', () => {
     expect(text.text).toBe('placement(vector(7 mm, 2 * 3 mm, 0 mm), rotate(vector(1, 0, 0), 90 deg))');
   });
 
+  it("writes a derive's target bodies, with their names, and all bodies again for a new body", () => {
+    const { editor, part, embedded } = host();
+    run(editor, insertComponentCommands(editor, embedded, { part }, [], 'cut'));
+    const feature = String(((((editor.document.parts as Json[])[0] as Json).timeline as Json[]).at(-1) as Json).id);
+    const site: ComponentSite = { feature };
+    const edit = readComponentEdit(editor.document, site)!;
+    expect(edit.targets).toEqual([]);
+    const plate = { reference: { entity: { id: ['plate'] } }, names: { plate: { kind: 'body' } }, label: 'Plate' };
+    const [command] = componentEditCommands(editor.document, site, { ...edit, targets: [plate] }) as Json[];
+    const operation = (command!.with as Json).operation as Json;
+    expect(operation.targets).toEqual({ bodies: { set: [plate.reference] } });
+    expect(command!.names).toEqual(plate.names);
+    const [asNew] = componentEditCommands(editor.document, site, { ...edit, operation: 'new', targets: [plate] }) as Json[];
+    expect(((asNew!.with as Json).operation as Json).targets).toEqual({ all: {} });
+    expect(asNew!.names).toBeUndefined();
+  });
+
   it("reads a derive's operation set by a parameter, and keeps it until another is picked", () => {
     const { editor, part, embedded } = host();
     run(editor, insertComponentCommands(editor, embedded, { part }, []));
