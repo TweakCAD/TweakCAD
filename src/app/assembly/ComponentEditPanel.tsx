@@ -27,10 +27,17 @@ import {
 } from './componentEdit';
 import type { PublicParameter } from './library';
 import { DeriveBodies } from './DeriveBodies';
-import { partOfFeature } from '../features';
+import type { Json } from '@tweakcad/editor';
+import { findFeature, partOfFeature } from '../features';
+import { sourceKey, sourceOfFrom } from './derive';
 import { TARGET_PICKING, TargetBodies, toggleTarget } from '../modeling/TargetBodies';
 import { useClicks, usePicking, useShownPicks, useTreeClicks } from '../modeling/usePanel';
 import type { SelectionItem } from '../selection';
+import { usePlacementGizmo, type GizmoMode } from '../modeling/usePlacementGizmo';
+import { anglesOf, parseTriple, placementOf, tidy } from './placement';
+
+/** A gizmo's drag written to a field: to 0.01 mm or 0.01°. */
+const dragged = (n: number): string => tidy(Math.round(n * 100) / 100);
 import { T } from '../theme/tokens';
 import { H } from '../theme/hues';
 
@@ -90,7 +97,24 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
       }
     });
   };
-  useClicks(services, viewport, onClick);
+  // The gizmo on the placement, when its fields read as numbers.
+  const [handle, setHandle] = useState<GizmoMode>('translate');
+  const at = edit?.placement ? parseTriple(edit.placement.position) : null;
+  const turned = edit?.placement ? parseTriple(edit.placement.rotation) : null;
+  const dragging = usePlacementGizmo(viewport, at && turned ? placementOf(at, turned) : null, handle, (p) =>
+    setEdit((now) =>
+      now?.placement
+        ? {
+            ...now,
+            placement: {
+              position: p.position.map(dragged) as [string, string, string],
+              rotation: anglesOf(p.rotation).map(dragged) as [string, string, string],
+            },
+          }
+        : now,
+    ),
+  );
+  useClicks(services, viewport, onClick, dragging);
   useTreeClicks(services, onClick);
 
   // The preview follows the fields, and the document, a moment after they change.
@@ -162,8 +186,20 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
           services={services}
           part={derivePart ?? ''}
           feature={site.feature}
+          source={sourceKey(sourceOfFrom((findFeature(editor.document, site.feature)?.inputs as Json | undefined)?.from))}
           items={edit.items}
           onChange={({ items, names }) => update({ items, names })}
+        />
+      )}
+      {edit.placement && (
+        <ToggleRow
+          label="Handle"
+          value={handle}
+          options={[
+            { id: 'translate', label: 'Move' },
+            { id: 'rotate', label: 'Rotate' },
+          ]}
+          onChange={setHandle}
         />
       )}
       {edit.placement && (

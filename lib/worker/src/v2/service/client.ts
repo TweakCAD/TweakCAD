@@ -39,7 +39,7 @@ import type {
   ExportScope,
   ResolveScope,
   ShapeMeasures,
-  SourceBody,
+  SourceBodies,
 } from './types';
 
 export type * from './types';
@@ -252,7 +252,7 @@ export class ServiceClient {
   }
 
   /** The bodies of the build a derive copies from, to choose among; see `EvaluationService.deriveSourceBodies`. */
-  deriveSourceBodies(scope: BeforeScope): Promise<SourceBody[] | null> {
+  deriveSourceBodies(scope: BeforeScope): Promise<SourceBodies | null> {
     return this.#api.deriveSourceBodies(scope);
   }
 

@@ -6,47 +6,60 @@
 import { useEffect, useState } from 'react';
 import type { Json } from '@tweakcad/editor';
 import type { SourceBody } from '@tweakcad/worker/src/v2/service/types';
+import { sourceKey, sourceOfFrom } from './derive';
 import { useSlice } from '../hooks';
 import { Check, Section } from '../modeling/panelKit';
 import type { AppServices } from '../services';
 import { bodyGroups, toggleGroup, type DeriveItems } from './deriveItems';
 
-/** The source bodies of derive `feature` of `part`, listed again whenever the display changes; null until listed. */
-export function useSourceBodies(services: AppServices, part: string, feature: string): SourceBody[] | null {
+/**
+ * The source bodies of derive `feature` of `part`, listed again whenever the
+ * display changes; null until they are listed for the source `source` (a
+ * `sourceKey`), so a list of the source chosen before never shows.
+ */
+export function useSourceBodies(
+  services: AppServices,
+  part: string,
+  feature: string,
+  source: string,
+): SourceBody[] | null {
   const generation = useSlice(services.display, (s) => s.display?.generation ?? null);
-  const [listed, setListed] = useState<SourceBody[] | null>(null);
+  const [listed, setListed] = useState<{ source: string; bodies: SourceBody[] } | null>(null);
   useEffect(() => {
     const list = services.client.deriveSourceBodies;
     if (!list || generation === null) return;
     let live = true;
     list
       .call(services.client, { part, feature })
-      .then((bodies) => {
+      .then((found) => {
         // A display that lacks the derive (a form that cannot build) keeps the last list.
-        if (live && bodies) setListed(bodies);
+        if (live && found) setListed({ source: sourceKey(sourceOfFrom(found.from)), bodies: found.bodies });
       })
       .catch(() => {});
     return () => {
       live = false;
     };
   }, [services, part, feature, generation]);
-  return listed;
+  return listed && listed.source === source ? listed.bodies : null;
 }
 
 export function DeriveBodies({
   services,
   part,
   feature,
+  source,
   items,
   onChange,
 }: {
   services: AppServices;
   part: string;
   feature: string;
+  /** The source the derive copies from (a `sourceKey`): a list of another one is not shown. */
+  source: string;
   items: Json;
   onChange: (next: DeriveItems) => void;
 }) {
-  const listed = useSourceBodies(services, part, feature);
+  const listed = useSourceBodies(services, part, feature, source);
   if (!listed) return null;
   const groups = bodyGroups(listed, items);
   if (groups.length < 2) return null;

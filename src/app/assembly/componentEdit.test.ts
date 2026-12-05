@@ -132,11 +132,12 @@ describe('Edit Component', () => {
     expect(read.placement).toEqual({ position: ['5', '2 * 3 mm', '0'], rotation: ['90', '0', '0'] });
     expect(readDocument(editor.document).refused).toBe(false);
 
-    // The Derive panel reads the turned frame, offers Cut, and writes the rotation back as it found it.
+    // The Derive panel reads the turned frame as angles, offers Cut, and writes the rotation back as it found it.
     const featureRow = (((editor.document.parts as Json[])[0] as Json).timeline as Json[]).at(-1) as Json;
     const form = readDerive(editor.document, part, featureRow.inputs as Json)!;
     expect(form.operation).toBe('cut');
-    expect(form.rotation).toBe('rotate(vector(1, 0, 0), 90 deg)');
+    expect(form.angles).toEqual(['90', '0', '0']);
+    expect(form.rotation).toBeUndefined();
     const target = newTarget(editor, part, 'Derive');
     const built = buildDerive(
       editor.document,
@@ -187,6 +188,35 @@ describe('Edit Component', () => {
     const a = assemblyOf(editor.document, asm.assembly)!;
     const instance = String(rowsOf(a, 'instances').at(-1)!.id);
     expect(instanceLabel(editor.document, a, instance)).toBe('20 wide block:1');
+  });
+
+  it("chooses a component's configuration row and turns it by angles in the Derive panel", () => {
+    const { editor, part, embedded, input } = host();
+    run(editor, insertComponentCommands(editor, embedded, { part }, []));
+    const row = (((editor.document.parts as Json[])[0] as Json).timeline as Json[]).at(-1) as Json;
+    const form = readDerive(editor.document, part, row.inputs as Json)!;
+    expect(form.rows).toEqual({ [input]: null });
+    expect(form.angles).toEqual(['0', '0', '0']);
+    const target = { part, feature: String(row.id), base: row.inputs as Json };
+    const built = buildDerive(
+      editor.document,
+      target,
+      { ...form, rows: { [input]: 'Wide' }, angles: ['0', '90', '0'] },
+      new ValueSlots(() => editor.newId('val')),
+    );
+    if (!built.ok) throw new Error(built.message);
+    const overrides = built.inputs.overrides as Json[];
+    expect(overrides.map((o) => ((o.value as Json).def as Json).expr)).toEqual([
+      expect.objectContaining({ text: '"Wide"' }),
+    ]);
+    const text = ((((built.inputs.frame as Json).fixed as Json).placement as Json).def as Json).expr as Json;
+    expect(text.text).toBe('placement(vector(0 mm, 0 mm, 0 mm), rotate(vector(0, 1, 0), 90 deg))');
+    // Read back, the row and the angles are as chosen.
+    run(editor, [{ type: 'replaceInput', feature: String(row.id), pointer: '', with: built.inputs }]);
+    const stored = (((editor.document.parts as Json[])[0] as Json).timeline as Json[]).at(-1) as Json;
+    const again = readDerive(editor.document, part, stored.inputs as Json)!;
+    expect(again.rows).toEqual({ [input]: 'Wide' });
+    expect(again.angles).toEqual(['0', '90', '0']);
   });
 
   it("reads a derive's operation set by a parameter, and keeps it until another is picked", () => {

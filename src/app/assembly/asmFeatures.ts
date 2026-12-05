@@ -392,6 +392,8 @@ function oppositePart(editor: Editor, seedPart: string, name: string): { part: s
       operation: 'new',
       items: { all: {} },
       targets: [],
+      angles: ['0', '0', '0'],
+      rows: {},
       mirror: 'yz',
       instance: editor.newId('inst'),
     },

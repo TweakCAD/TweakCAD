@@ -358,6 +358,12 @@ export interface SourceBody extends Style {
   picked: PickedEntity;
 }
 
+/** The bodies a derive copies from, and the derive's `from` they were listed for. */
+export interface SourceBodies {
+  from: Record<string, unknown>;
+  bodies: SourceBody[];
+}
+
 /** Where a stored reference lands in a part's state before a feature. */
 export interface PlacedReference {
   /** False when it resolves to nothing there. */

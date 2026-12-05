@@ -109,6 +109,7 @@ import type {
   FrameDisplay,
   InstanceDisplay,
   ListedBody,
+  SourceBodies,
   SourceBody,
   Key,
   MeasureKind,
@@ -1966,21 +1967,29 @@ export class EvaluationService {
   /**
    * The bodies of the part build that `scope.feature`, a derive of
    * `scope.part`, copies from, in creation order, named and styled as that
-   * build shows them, each with its reference written against it. Null when
-   * the derive copies no part's build (an assembly), or did not get as far
-   * as choosing one.
+   * build shows them, each with its reference written against it, and the
+   * derive's `from` they were listed for. Null when the derive copies no
+   * part's build (an assembly), or did not get as far as choosing one.
    */
-  deriveSourceBodies(scope: BeforeScope): SourceBody[] | null {
+  deriveSourceBodies(scope: BeforeScope): SourceBodies | null {
     const host = this.definitionOfPart(scope.part);
     const source = deriveSourceOf(host.result, scope.feature);
     const def = source && this.definitions.find((d) => d.result === source);
     if (!def) return null;
+    let from: Json = {};
+    const visit = (features: unknown) => {
+      for (const f of Array.isArray(features) ? (features as Json[]) : []) {
+        if (f.id === scope.feature) from = ((f.inputs as Json | undefined)?.from as Json | undefined) ?? {};
+        visit(f.children);
+      }
+    };
+    visit(host.row.timeline);
     const state = def.result.state;
     const styles =
       def.result === def.shown
         ? def.styles
         : new PartStyles(def.ev, def.row, state, this.inheritedFrom(def.result, def.ev));
-    return shownBodies(def.ev, state, def.result.shapes, def.steps).map((b): SourceBody => {
+    const bodies = shownBodies(def.ev, state, def.result.shapes, def.steps).map((b): SourceBody => {
       const props = styles.body(b.entity);
       const record = writeRecord(b.entity, state, def.ev.adapter);
       return {
@@ -1991,6 +2000,7 @@ export class EvaluationService {
         picked: { reference: { entity: record }, names: this.namesFor(record) },
       };
     });
+    return { from, bodies };
   }
 
   /**

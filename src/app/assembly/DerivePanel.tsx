@@ -11,8 +11,14 @@ import { Actions, ErrorLine, ExprField, PanelCard, Select, ToggleRow } from '../
 import { useClicks, useFeaturePanel, usePicking, useShownPicks, useTreeClicks, type PanelSpec } from '../modeling/usePanel';
 import { TARGET_PICKING, TargetBodies, toggleTarget } from '../modeling/TargetBodies';
 import type { SelectionItem } from '../selection';
+import { usePlacementGizmo, type GizmoMode } from '../modeling/usePlacementGizmo';
+import { anglesOf, parseTriple, placementOf, tidy } from './placement';
+
+/** A gizmo's drag written to a field: to 0.01 mm or 0.01°. */
+const dragged = (n: number): string => tidy(Math.round(n * 100) / 100);
 import {
   buildDerive,
+  deriveConfigurations,
   deriveSources,
   newDeriveForm,
   readDerive,
@@ -54,10 +60,19 @@ export function DerivePanel(props: PanelProps) {
       }
     });
   };
-  useClicks(services, viewport, onClick);
+  // The gizmo on the derived placement, when its fields read as numbers.
+  const [handle, setHandle] = useState<GizmoMode>('translate');
+  const position = panel ? parseTriple([panel.form.x, panel.form.y, panel.form.z]) : null;
+  const angles = panel && !panel.form.rotation ? parseTriple(panel.form.angles) : null;
+  const dragging = usePlacementGizmo(viewport, position && angles ? placementOf(position, angles) : null, handle, (p) => {
+    const turned = anglesOf(p.rotation).map(dragged) as [string, string, string];
+    panel?.update({ x: dragged(p.position[0]), y: dragged(p.position[1]), z: dragged(p.position[2]), angles: turned });
+  });
+  useClicks(services, viewport, onClick, dragging);
   useTreeClicks(services, onClick);
   if (!panel) return null;
   const { form } = panel;
+  const configurations = deriveConfigurations(services.editor.document, form.source);
   const sources = deriveSources(services.editor.document, panel.target.part).map((s) => ({
     id: s.key,
     label: s.label,
@@ -71,12 +86,50 @@ export function DerivePanel(props: PanelProps) {
           label="From"
           value={sourceKey(form.source)}
           options={sources}
-          onChange={(key) => panel.update({ source: sourceOfKey(key), items: { all: {} }, names: {} })}
+          onChange={(key) => panel.update({ source: sourceOfKey(key), items: { all: {} }, names: {}, rows: {} })}
         />
       )}
       <ExprField label="X" value={form.x} unit="mm" onChange={(x) => panel.update({ x })} onEnter={panel.confirm} />
       <ExprField label="Y" value={form.y} unit="mm" onChange={(y) => panel.update({ y })} onEnter={panel.confirm} />
       <ExprField label="Z" value={form.z} unit="mm" onChange={(z) => panel.update({ z })} onEnter={panel.confirm} />
+      {!form.rotation &&
+        (['X', 'Y', 'Z'] as const).map((axis, i) => (
+          <ExprField
+            key={axis}
+            label={`Rotation ${axis}`}
+            value={form.angles[i] as string}
+            unit="deg"
+            onChange={(text) =>
+              panel.update((f) => {
+                const angles = [...f.angles] as typeof f.angles;
+                angles[i] = text;
+                return { angles };
+              })
+            }
+            onEnter={panel.confirm}
+          />
+        ))}
+      {configurations.map((c) => (
+        <Select
+          key={c.input.id}
+          label={c.input.name === 'size' ? 'Size' : c.input.name}
+          value={form.rows[c.input.id] ?? ''}
+          options={[
+            { id: '', label: `Component's own${c.own ? ` (${c.own})` : ''}` },
+            ...c.options.map((o) => ({ id: o, label: o })),
+          ]}
+          onChange={(row) => panel.update((f) => ({ rows: { ...f.rows, [c.input.id]: row === '' ? null : row } }))}
+        />
+      ))}
+      <ToggleRow
+        label="Handle"
+        value={handle}
+        options={[
+          { id: 'translate', label: 'Move' },
+          { id: 'rotate', label: 'Rotate' },
+        ]}
+        onChange={setHandle}
+      />
       <ToggleRow
         label="Mirror"
         value={form.mirror}
@@ -112,6 +165,7 @@ export function DerivePanel(props: PanelProps) {
         services={services}
         part={panel.target.part}
         feature={panel.target.feature}
+        source={sourceKey(form.source)}
         items={form.items}
         onChange={({ items, names }) => panel.update({ items, names })}
       />

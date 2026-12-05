@@ -732,7 +732,9 @@ describe('derive sources', { timeout: 60_000 }, () => {
     };
     const all = hostWith();
     expect(service.evaluate(all.doc).pauses).toEqual([]);
-    const listed = service.deriveSourceBodies({ part: all.host, feature: all.derive })!;
+    const listing = service.deriveSourceBodies({ part: all.host, feature: all.derive })!;
+    expect(listing.from).toHaveProperty('component');
+    const listed = listing.bodies;
     expect(listed.map((b) => [b.name, b.visible])).toEqual([
       ['Body 1', true],
       ['Body 2', true],
