@@ -11,7 +11,7 @@ import { resolve, startFeature, type EntityRecord, type ShapeRef } from '@tweakc
 import type { ShapeHandle } from 'occt-wasm';
 import { FeaturePause, registerBuilder, type BuildContext, type Json } from '../context';
 import { applyToCopies } from '../copies';
-import { recordDerive } from '../deriveRecords';
+import { recordDerive, recordDeriveSource } from '../deriveRecords';
 import { STANDARD, frameOf } from '../places';
 import { fromFrame, type Plane } from '../rigid';
 import { copyShapes, mergeStates, variantOf, type Placeable } from '../variants';
@@ -58,6 +58,7 @@ registerBuilder('core.derive', (ctx) => {
   const { ev, part, inputs, id, ordinal } = ctx;
   const variant = variantOf(ev, inputs.from as Json, inputs.overrides as Json[], id);
   const source = variant.result;
+  if (variant.kind === 'part') recordDeriveSource(part, id, source);
   const shapes = picked(ctx, source, inputs.items as Json);
   if (shapes.length === 0) throw new FeaturePause('the source has no body to derive');
   const frame = fromFrame(frameOf(ctx, inputs.frame as Json));

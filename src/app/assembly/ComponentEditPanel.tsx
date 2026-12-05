@@ -1,7 +1,7 @@
 /**
  * Edit Component: the panel that edits an inserted component's public
  * parameter values, its configuration row, where it is placed and, for one
- * derived into a part, its operation; the viewport previews the edit, OK writes it as one undo step, Cancel and
+ * derived into a part, its operation and the bodies it brings in; the viewport previews the edit, OK writes it as one undo step, Cancel and
  * Escape write nothing.
  *
  * Opened on `request.feature`: an instance id with its assembly in
@@ -26,6 +26,11 @@ import {
   type PlacementEdit,
 } from './componentEdit';
 import type { PublicParameter } from './library';
+import { DeriveBodies } from './DeriveBodies';
+import { partOfFeature } from '../features';
+import { TARGET_PICKING, TargetBodies, toggleTarget } from '../modeling/TargetBodies';
+import { useClicks, usePicking, useShownPicks, useTreeClicks } from '../modeling/usePanel';
+import type { SelectionItem } from '../selection';
 import { T } from '../theme/tokens';
 import { H } from '../theme/hues';
 
@@ -42,7 +47,7 @@ const OPERATIONS: { id: DeriveOperation; label: string }[] = [
 
 const unquoted = (text: string): string => /^\s*"(.*)"\s*$/.exec(text)?.[1] ?? text;
 
-export function ComponentEditPanel({ services, request, close }: PanelProps) {
+export function ComponentEditPanel({ services, request, close, viewport }: PanelProps) {
   const { editor, scheduler } = services;
   const site = useMemo<ComponentSite | null>(() => {
     if (!request.feature) return null;
@@ -67,6 +72,26 @@ export function ComponentEditPanel({ services, request, close }: PanelProps) {
     };
   }, []);
   const doc = useDocument(editor);
+
+  // A derive's target bodies: a click on a body of its part adds it or drops it while the list is armed.
+  const [armed, setArmed] = useState(false);
+  const [hint, setHint] = useState<string | null>(null);
+  const derivePart = site && 'feature' in site ? partOfFeature(editor.document, site.feature) : null;
+  const targeting = armed && derivePart !== null && !!edit?.targets && edit.operation !== 'new';
+  usePicking(services, targeting ? TARGET_PICKING : { kinds: [], standardPlanes: false });
+  useShownPicks(services, derivePart, edit?.targets && edit.operation !== 'new' ? edit.targets.map((t) => t.reference) : []);
+  const onClick = (item: SelectionItem | null) => {
+    if (!targeting || !item || !site || !('feature' in site) || !derivePart) return;
+    void toggleTarget(services, { part: derivePart, feature: site.feature }, item).then((r) => {
+      if ('hint' in r) setHint(r.hint);
+      else {
+        setHint(null);
+        setEdit((now) => (now?.targets ? { ...now, targets: r.toggle(now.targets) } : now));
+      }
+    });
+  };
+  useClicks(services, viewport, onClick);
+  useTreeClicks(services, onClick);
 
   // The preview follows the fields, and the document, a moment after they change.
   useEffect(() => {
@@ -122,6 +147,23 @@ export function ComponentEditPanel({ services, request, close }: PanelProps) {
           options={OPERATIONS}
           bound={edit.operation === initial?.operation ? (edit.operationBound ?? null) : null}
           onChange={(operation) => update({ operation })}
+        />
+      )}
+      {derivePart && edit.targets && edit.operation !== 'new' && (
+        <TargetBodies
+          targets={edit.targets}
+          armed={armed}
+          onArm={() => setArmed(true)}
+          onChange={(targets) => update({ targets })}
+        />
+      )}
+      {'feature' in site && edit.items && (
+        <DeriveBodies
+          services={services}
+          part={derivePart ?? ''}
+          feature={site.feature}
+          items={edit.items}
+          onChange={({ items, names }) => update({ items, names })}
         />
       )}
       {edit.placement && (
@@ -212,7 +254,7 @@ export function ComponentEditPanel({ services, request, close }: PanelProps) {
           </button>
         </div>
       )}
-      <ErrorLine message={error} />
+      <ErrorLine message={hint ?? error} />
       <Actions onCancel={close} onOk={confirm} />
     </PanelCard>
   );

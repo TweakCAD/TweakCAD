@@ -171,4 +171,30 @@ describe('purchased and reference parts', { timeout: 60_000 }, () => {
       ['Board', 'reference', 1, false],
     ]);
   });
+  it('names BOM lines of a component by its designation, one line per variant', () => {
+    const lib = new Docs(4);
+    const pin = lib.part('Dowel pin');
+    const length = pin.parameter('length', '10 mm');
+    pin.box('4 mm', '4 mm', length);
+    pin.json.properties = {
+      designation: { type: 'text', value: lib.val(JSON.stringify('Ø4 × {length} dowel pin — ISO 8734')) },
+    };
+    const d = new Docs();
+    const entry = d.embed(lib.document({ part: { id: pin.id } }));
+    const a = d.assembly('Fixture');
+    const of = { component: { value: d.val('c', { c: entry }) } };
+    a.instance(of, { grounded: true, overrides: [d.override(length, '25 mm')] });
+    a.instance(of, { grounded: true, at: [10, 0, 0], overrides: [d.override(length, '25 mm')] });
+    a.instance(of, { grounded: true, at: [20, 0, 0], overrides: [d.override(length, '35 mm')] });
+    const display = service.evaluate(d.document({ assembly: { id: a.id } }));
+    expect(display.pauses).toEqual([]);
+    expect(service.billOfMaterials().map((l) => [l.name, l.quantity])).toEqual([
+      ['Ø4 × 25 dowel pin — ISO 8734', 2],
+      ['Ø4 × 35 dowel pin — ISO 8734', 1],
+    ]);
+    expect(display.definitions.map((x) => x.designation).sort()).toEqual([
+      'Ø4 × 25 dowel pin — ISO 8734',
+      'Ø4 × 35 dowel pin — ISO 8734',
+    ]);
+  });
 });

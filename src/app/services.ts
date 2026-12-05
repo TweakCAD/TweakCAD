@@ -9,6 +9,7 @@ import type { FcstdExport } from '@tweakcad/worker/src/v2/fcstd/export';
 import type {
   BeforeScope,
   BodiesBefore,
+  SourceBody,
   ContextRequest,
   ContextsUpdate,
   ExportFormat,
@@ -67,6 +68,8 @@ export interface AppServiceClient extends Evaluator, PickClient {
   resolve(record: EntityRecord, scope: ResolveScope): Promise<Resolved>;
   /** The bodies of a part just before a feature in the kept evaluation, and where `records` land there; absent where the client cannot list them. */
   bodiesBefore?(scope: BeforeScope, records?: EntityRecord[], options?: { picks?: boolean }): Promise<BodiesBefore>;
+  /** The bodies of the build a derive copies from, to choose among; absent where the client cannot list them. */
+  deriveSourceBodies?(scope: BeforeScope): Promise<SourceBody[] | null>;
   /** Where stored records lie in a part just before a feature, drawn; absent where the client cannot draw them. */
   outlinesBefore?(scope: BeforeScope, records: EntityRecord[]): Promise<(PickOutline | null)[]>;
   /** The curves an external sketch row would take from a model entity, in a sketch's frame (8.1). */

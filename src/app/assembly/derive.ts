@@ -3,7 +3,8 @@
  * part or assembly of this document, or of a library component, brought
  * into the active part, placed by an offset, optionally reflected in a
  * default plane (an opposite-hand part), as a new body, joined to the
- * part's bodies or cut from them.
+ * part's bodies, cut from them or intersected with them; all the source's
+ * bodies, or those of the names chosen (`deriveItems`).
  */
 import { isPlainObject } from '@tweakcad/format';
 import type { Doc, Json } from '@tweakcad/editor';
@@ -14,12 +15,17 @@ import {
   exprText,
   fieldReader,
   fieldText,
+  namesOf,
+  readTargets,
+  targetsInput,
   type Built,
   type FeatureTarget,
+  type PickedRef,
   type ValueSlots,
 } from '../modeling/feature';
 import { vectorText } from '../modeling/hole';
 import { assembliesOf, libraryOf } from './assembly';
+import type { DeriveOperation } from './library';
 import { readPlacementText } from './placement';
 
 export type DeriveSource = { part: string } | { assembly: string } | { component: string };
@@ -29,15 +35,23 @@ export interface DeriveForm {
   x: string;
   y: string;
   z: string;
-  operation: 'new' | 'join' | 'cut';
+  operation: DeriveOperation;
   mirror: 'none' | 'xy' | 'xz' | 'yz';
   /** The frame's rotation expression, kept as written (Edit Component sets it); absent, none. */
   rotation?: string;
   /** The derive's own instance id (11.1), made once. */
   instance: string;
-  /** Inputs the panel does not show (items, overrides), kept as found. */
-  kept?: { items?: Json; overrides?: Json };
+  /** The bodies derived: `{all: {}}`, or references to some of the source's. */
+  items: Json;
+  /** The name-table entries chosen references need. */
+  names?: Json;
+  /** The bodies of this part a join, cut or intersect acts on; none: all of them. */
+  targets: PickedRef[];
+  /** Inputs the panel does not show (overrides), kept as found. */
+  kept?: { overrides?: Json };
 }
+
+const OPERATIONS: readonly string[] = ['new', 'join', 'cut', 'intersect'];
 
 export const sourceKey = (s: DeriveSource | null): string =>
   !s ? '' : 'part' in s ? `part:${s.part}` : 'assembly' in s ? `assembly:${s.assembly}` : `component:${s.component}`;
@@ -80,6 +94,8 @@ export function newDeriveForm(doc: Doc, part: string, instance: string): DeriveF
     operation: 'new',
     mirror: 'none',
     instance,
+    items: { all: {} },
+    targets: [],
   };
 }
 
@@ -118,18 +134,19 @@ export function buildDerive(doc: Doc, target: FeatureTarget, form: DeriveForm, v
     ...(target.base ?? {}),
     from,
     instance: form.instance,
-    items: form.kept?.items ?? { all: {} },
+    items: form.items,
     overrides: form.kept?.overrides ?? [],
     frame: { fixed: { placement: offset.value } },
     operation: {
       op: values.choice(['operation', 'op'], form.operation),
-      targets: { all: {} },
+      targets: targetsInput(form.operation === 'new' ? [] : form.targets),
       keepTools: values.flag(['operation', 'keepTools'], false),
     },
   };
   delete inputs.mirror;
   if (form.mirror !== 'none') inputs.mirror = { plane: { standard: { name: form.mirror } } };
-  return { ok: true, inputs, names: {} };
+  const targetNames = form.operation === 'new' ? {} : namesOf(form.targets);
+  return { ok: true, inputs, names: { ...(form.names ?? {}), ...targetNames } };
 }
 
 export function readDerive(doc: Doc, _part: string, inputs: Json): DeriveForm | null {
@@ -157,10 +174,12 @@ export function readDerive(doc: Doc, _part: string, inputs: Json): DeriveForm | 
     x: fieldText(parts[0] ?? '0'),
     y: fieldText(parts[1] ?? '0'),
     z: fieldText(parts[2] ?? '0'),
-    operation: op === 'join' || op === 'cut' ? op : 'new',
+    operation: OPERATIONS.includes(op as string) ? (op as DeriveOperation) : 'new',
     mirror: mirror === 'xy' || mirror === 'xz' || mirror === 'yz' ? mirror : 'none',
     rotation: placed.rotation,
     instance: String(inputs.instance),
-    kept: { items: inputs.items as Json, overrides: inputs.overrides as Json },
+    items: isPlainObject(inputs.items) ? inputs.items : { all: {} },
+    targets: readTargets(inputs.operation),
+    kept: { overrides: inputs.overrides as Json },
   };
 }

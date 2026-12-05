@@ -48,6 +48,16 @@ export function nextFeatureName(doc: Doc, part: string, base: string): string {
   return `${base} ${highest + 1}`;
 }
 
+/** `base` as a feature name in `part`, or "base (2)", "base (3)"… when a feature has it already. */
+export function unusedFeatureName(doc: Doc, part: string, base: string): string {
+  const taken = new Set<unknown>();
+  eachFeature(partOf(doc, part)?.timeline, (f) => taken.add(f.name));
+  if (!taken.has(base)) return base;
+  let n = 2;
+  while (taken.has(`${base} (${n})`)) n++;
+  return `${base} (${n})`;
+}
+
 /**
  * Where a new feature goes in a part: before the feature the part is rolled
  * back to (so it lands at the marker), or at the end.

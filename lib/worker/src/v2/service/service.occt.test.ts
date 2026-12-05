@@ -714,6 +714,42 @@ describe('exports', { timeout: 60_000 }, () => {
   });
 });
 
+describe('derive sources', { timeout: 60_000 }, () => {
+  it("lists the bodies a derive copies from a component, and a derive of one of them cuts the host's body", () => {
+    // The component: a 10 mm cube at the origin and a 4 mm one at x 20.
+    const lib = new Docs(3);
+    const part = lib.part('Motor');
+    part.box('10 mm', '10 mm', '10 mm');
+    part.box('4 mm', '4 mm', '4 mm', [20, 0, 0]);
+    const component = lib.document({ part: { id: part.id } });
+    const hostWith = (items?: Json[]) => {
+      const d = new Docs();
+      const entry = d.embed(component);
+      const host = d.part('Bracket');
+      host.box('40 mm', '10 mm', '2 mm', [10, 0, 0]);
+      const derive = host.derive({ component: { value: d.val('c', { c: entry }) } }, { op: 'cut', items });
+      return { doc: d.document({ part: { id: host.id } }), host: host.id, derive };
+    };
+    const all = hostWith();
+    expect(service.evaluate(all.doc).pauses).toEqual([]);
+    const listed = service.deriveSourceBodies({ part: all.host, feature: all.derive })!;
+    expect(listed.map((b) => [b.name, b.visible])).toEqual([
+      ['Body 1', true],
+      ['Body 2', true],
+    ]);
+    expect(service.deriveSourceBodies({ part: all.host, feature: 'feat_none' })).toBeNull();
+
+    // The small cube alone, by the reference listed: it cuts 4 × 4 × 2 from the 40 × 10 × 2 plate.
+    const small = listed[1]!.picked;
+    const one = hostWith([small.reference]);
+    one.doc.names = { ...(one.doc.names as Json), ...small.names };
+    readsClean(one.doc);
+    expect(service.evaluate(one.doc).pauses).toEqual([]);
+    const brep = k.fromBREPBinary(service.exportFile('brep', { part: one.host }));
+    expect(k.getVolume(brep)).toBeCloseTo(40 * 10 * 2 - 4 * 4 * 2, 6);
+  });
+});
+
 describe('assemblies', { timeout: 60_000 }, () => {
   it('draws instances of one part from one mesh at their placements, and picks a face through an instance', () => {
     const dd = new Docs();

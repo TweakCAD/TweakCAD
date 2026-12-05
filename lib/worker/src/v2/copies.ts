@@ -18,10 +18,12 @@ import { FLAG, FeaturePause, TEXT, add, kv, norm, rotate, sub, type BuildContext
 import {
   FaceTracker,
   copyInPlace,
+  cutTargets,
   keptToolStep,
   liveBodies,
   meets,
   namedBoolean,
+  namedFuseAll,
   targetsOf,
   type Live,
 } from './operation';
@@ -139,17 +141,26 @@ export function copyByMotion(
  * Applies a copying feature's `operation`. `new` leaves every copy a body of
  * its own; `join` fuses the copies into the targets they meet, each resulting solid
  * carrying the bodies it holds, so a copy that touches no target stays a
- * body under its own name. With `keepTools` every copy stays a body, and a
- * copy of each one that meets a target, made in place (`copyInPlace`), joins
- * in its stead. Finishes the namer.
+ * body under its own name. `cut` and `intersect` fuse the copies into one
+ * tool and cut or intersect every target by it (`cutTargets`), the copies
+ * used up. With `keepTools` every copy stays a body, and a copy of each one,
+ * made in place (`copyInPlace`), is used in its stead: for a join only those
+ * that meet a target. Finishes the namer.
  */
 export function applyToCopies(ctx: BuildContext, namer: FeatureNamer, made: readonly Live[], operation: Json): void {
   const { part, ev } = ctx;
   const { adapter, values } = ev;
   const op = values.literal(operation.op, TEXT);
-  if (op === 'cut' || op === 'intersect')
-    throw new FeaturePause(`a copying feature with operation ${op} is not built yet`);
   const keep = values.literal(operation.keepTools, FLAG) === true;
+  if (op === 'cut' || op === 'intersect') {
+    if (made.length === 0) throw new FeaturePause('the feature made no solid');
+    const targets = targetsOf(ctx, namer, operation.targets as Json);
+    if (keep) for (const copy of made) part.shapes.set(copy.shape, copy.handle);
+    const used = keep ? made.map((c) => copyInPlace(ctx, namer, c, keptToolStep(ctx.id))) : made;
+    const tool = used.length > 1 ? namedFuseAll(ctx, namer, used).live : (used[0] as Live);
+    part.state = namer.finish(cutTargets(ctx, namer, op, targets, tool));
+    return;
+  }
   const meetsTarget = (c: Live, t: Live) => meets(ctx, c.handle, t.handle);
   let copies = made;
   // The copies join the targets they meet; a target no copy meets stays as it was.

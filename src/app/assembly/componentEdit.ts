@@ -2,7 +2,8 @@
  * Editing a component after it is inserted: the values of its public parameters (insertion overrides, 6.4),
  * the configuration row it uses (by overriding its configuration's input
  * parameter, 7.4), where it is placed, and for a component derived into a
- * part, whether it is a new body, joined or cut. An instance in an
+ * part, whether it is a new body, joined or cut, and which of its bodies
+ * it brings in (`deriveItems`). An instance in an
  * assembly keeps its overrides and placement on its row; a derive in its
  * inputs (`frame`). The embedded document is never touched.
  *
@@ -14,7 +15,16 @@ import type { Doc, EditorCommand, Json } from '@tweakcad/editor';
 import type { Placement } from '@tweakcad/worker/src/v2/service/types';
 import { findFeature, partOfFeature } from '../features';
 import { kindTarget, storedText } from '../parameters';
-import { exprText, fieldReader, fieldText, namesBound } from '../modeling/feature';
+import {
+  exprText,
+  fieldReader,
+  fieldText,
+  namesBound,
+  namesOf,
+  readTargets,
+  targetsInput,
+  type PickedRef,
+} from '../modeling/feature';
 import { vectorText } from '../modeling/hole';
 import { assemblyOf, instanceLabel, libraryEntryOf, rowsOf, storedPlacement } from './assembly';
 import {
@@ -36,6 +46,7 @@ import {
   rotationText,
   tidy,
 } from './placement';
+import { componentDesignation } from './designation';
 
 export type { ComponentConfiguration, DeriveOperation } from './library';
 
@@ -77,6 +88,11 @@ export interface ComponentEdit {
   operationBound?: string;
   /** Absent for a derive placed other than by a fixed placement. */
   placement?: PlacementEdit;
+  /** A derive's `items`, and the name-table entries newly chosen references need; absent for an instance. */
+  items?: Json;
+  names?: Json;
+  /** A derive's target bodies in its part (none: all); absent for an instance. */
+  targets?: PickedRef[];
 }
 
 interface SiteRow {
@@ -86,6 +102,8 @@ interface SiteRow {
   operation?: DeriveOperation;
   operationBound?: string;
   placement?: PlacementEdit;
+  items?: Json;
+  targets?: PickedRef[];
 }
 
 /** The text a derive's fixed frame shows, when it is a `placement(...)` with a rotation of numbers. */
@@ -127,9 +145,11 @@ function siteOf(doc: Doc, site: ComponentSite): SiteRow | null {
     overrides: Array.isArray(inputs.overrides) ? (inputs.overrides as Json[]) : [],
     component: from.component.value,
     label: String(feature.name ?? 'Component'),
-    operation: op === 'join' || op === 'cut' ? op : 'new',
+    operation: op === 'join' || op === 'cut' || op === 'intersect' ? op : 'new',
     ...(bound ? { operationBound: bound.text } : {}),
     ...(placement ? { placement } : {}),
+    items: isPlainObject(inputs.items) ? inputs.items : { all: {} },
+    targets: readTargets(inputs.operation),
   };
 }
 
@@ -187,6 +207,8 @@ export function readComponentEdit(doc: Doc, site: ComponentSite): ComponentEdit 
     ...(at.operation ? { operation: at.operation } : {}),
     ...(at.operationBound !== undefined ? { operationBound: at.operationBound } : {}),
     ...(at.placement ? { placement: at.placement } : {}),
+    ...(at.items ? { items: at.items } : {}),
+    ...(at.targets ? { targets: at.targets } : {}),
   };
 }
 
@@ -230,6 +252,7 @@ export function componentEditCommands(doc: Doc, site: ComponentSite, edit: Compo
   const feature = findFeature(doc, site.feature);
   const inputs = structuredClone((feature?.inputs ?? {}) as Json);
   inputs.overrides = overrides;
+  if (edit.items) inputs.items = structuredClone(edit.items);
   const operation = inputs.operation as Json | undefined;
   // An operation left as it reads keeps its stored value, an expression included.
   if (
@@ -240,6 +263,9 @@ export function componentEditCommands(doc: Doc, site: ComponentSite, edit: Compo
   ) {
     operation.op = { ...operation.op, def: { expr: { text: `"${edit.operation}"`, grammar: GRAMMAR, refs: {} } } };
   }
+  // Targets read back from the stored set carry no names; written again unchanged, the set stays as stored.
+  const targetNames = edit.targets && edit.operation !== 'new' ? namesOf(edit.targets) : {};
+  if (edit.targets && isPlainObject(operation)) operation.targets = targetsInput(edit.operation === 'new' ? [] : edit.targets);
   const frame = inputs.frame as Json | undefined;
   const rotation = edit.placement ? parseTriple(edit.placement.rotation) : null;
   if (
@@ -256,7 +282,26 @@ export function componentEditCommands(doc: Doc, site: ComponentSite, edit: Compo
         def: namesBound(doc, { ...scope, self: String(frame.fixed.placement.id) }, text),
       };
   }
-  return [{ type: 'replaceInput', feature: site.feature, pointer: '', with: inputs }];
+  // A derive named by its designation is renamed with it, as the edit changes the size.
+  const rename: EditorCommand[] = [];
+  const found = stored ? definitionOf(doc, stored) : null;
+  const name = typeof feature?.name === 'string' ? feature.name : '';
+  if (found) {
+    const before = componentDesignation(doc, found.definition, previous);
+    const after = componentDesignation(doc, found.definition, overrides);
+    if (before && after && before !== after && name.startsWith(before))
+      rename.push({ type: 'renameFeature', feature: site.feature, name: after + name.slice(before.length) });
+  }
+  return [
+    ...rename,
+    {
+      type: 'replaceInput',
+      feature: site.feature,
+      pointer: '',
+      with: inputs,
+      ...(Object.keys({ ...edit.names, ...targetNames }).length > 0 ? { names: { ...edit.names, ...targetNames } } : {}),
+    },
+  ];
 }
 
 /** The site a browser row names: a component instance, or a derive of a component; null for anything else. */

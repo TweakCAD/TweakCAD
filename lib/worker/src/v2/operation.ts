@@ -249,7 +249,7 @@ function namedStep(
  * merge into keeps the identity of the earliest created and the others
  * become its aliases (9.4).
  */
-function namedFuseAll(
+export function namedFuseAll(
   ctx: BuildContext,
   namer: FeatureNamer,
   tools: readonly Live[],
@@ -433,30 +433,46 @@ export function runOperation(
     });
     part.shapes.set(acc.shape, acc.handle);
   } else {
-    const kind = op === 'cut' ? 'cut' : 'intersect';
     const used = targets.length > 0 ? usedUp() : tool;
-    // Whether the tool overlaps a target, told by volume: a cut takes some away, an intersect keeps some.
-    let overlaps = false;
-    for (const target of targets) {
-      const evolution = cutEvolution(ctx, kind, target, used);
-      const before = Math.abs(ev.kernel.getVolume(target.handle));
-      const after = Math.abs(ev.kernel.getVolume(evolution.result));
-      const overlap = kind === 'cut' ? after < before * (1 - SAME_VOLUME) : after > before * SAME_VOLUME;
-      overlaps ||= overlap;
-      // A tool that only touches a target takes nothing away: the target stays as it was, not split where touched.
-      if (kind === 'cut' && !overlap && meets(ctx, target.handle, used.handle)) {
-        ev.kernel.release(evolution.result);
-        continue;
-      }
-      const { live: result, history } = namedStep(ctx, namer, kind, target, used, 'tool', evolution);
-      tracker.follow(history);
-      part.shapes.delete(target.shape);
-      const solids = solidsOf(result.shape);
-      for (const solid of solids) outcomes.push({ solid: solid.solid, from: { carry: [target.shape] } });
-      if (solids.length > 0) part.shapes.set(result.shape, result.handle);
-    }
-    if (!overlaps) throw new FeaturePause('no target body found to cut or intersect');
+    outcomes.push(...cutTargets(ctx, namer, op === 'cut' ? 'cut' : 'intersect', targets, used));
   }
   part.state = namer.finish(outcomes);
   part.tools.set(ctx.id, recorded);
+}
+
+/**
+ * Cuts or intersects each of `targets` by `tool`, each one named step, and
+ * returns the solids each target became. A tool that only touches a target
+ * leaves it as it was rather than split where touched; a tool that overlaps
+ * no target pauses.
+ */
+export function cutTargets(
+  ctx: BuildContext,
+  namer: FeatureNamer,
+  kind: 'cut' | 'intersect',
+  targets: readonly Live[],
+  tool: Live,
+): BodyOutcome[] {
+  const { ev, part } = ctx;
+  const outcomes: BodyOutcome[] = [];
+  // Whether the tool overlaps a target, told by volume: a cut takes some away, an intersect keeps some.
+  let overlaps = false;
+  for (const target of targets) {
+    const evolution = cutEvolution(ctx, kind, target, tool);
+    const before = Math.abs(ev.kernel.getVolume(target.handle));
+    const after = Math.abs(ev.kernel.getVolume(evolution.result));
+    const overlap = kind === 'cut' ? after < before * (1 - SAME_VOLUME) : after > before * SAME_VOLUME;
+    overlaps ||= overlap;
+    if (kind === 'cut' && !overlap && meets(ctx, target.handle, tool.handle)) {
+      ev.kernel.release(evolution.result);
+      continue;
+    }
+    const { live: result } = namedStep(ctx, namer, kind, target, tool, 'tool', evolution);
+    part.shapes.delete(target.shape);
+    const solids = ev.adapter.topology(result.shape).solids;
+    for (const solid of solids) outcomes.push({ solid: solid.solid, from: { carry: [target.shape] } });
+    if (solids.length > 0) part.shapes.set(result.shape, result.handle);
+  }
+  if (!overlaps) throw new FeaturePause('no target body found to cut or intersect');
+  return outcomes;
 }
