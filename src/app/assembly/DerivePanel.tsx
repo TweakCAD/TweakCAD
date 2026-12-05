@@ -4,16 +4,18 @@
  * default plane for an opposite-hand part, as a new body, joined, cut or
  * intersected; every body of the source, or those of the names chosen.
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Copy } from 'lucide-react';
 import type { PanelProps } from '../AppShell';
 import { Actions, Check, ErrorLine, ExprField, PanelCard, PickList, Select, ToggleRow } from '../modeling/panelKit';
+import { ComponentParameters } from './ComponentParameters';
+import { resolvedFields } from './parameterFields';
 import { useClicks, useFeaturePanel, usePicking, useShownPicks, useTreeClicks, type PanelSpec } from '../modeling/usePanel';
 import { TARGET_PICKING, TargetBodies, toggleTarget } from '../modeling/TargetBodies';
 import type { SelectionItem } from '../selection';
 import { usePlacementGizmo, type GizmoMode } from '../modeling/usePlacementGizmo';
 import { anglesOf, parseTriple, placementOf, quaternionFromAngles, tidy } from './placement';
-import { offsetOf, worldOf } from './facePlacement';
+import { clickedOffset, offsetOf, worldOf } from './facePlacement';
 import { usePlaneFrame } from '../modeling/PrimitivePanel';
 import { kindOf, pickFor, planeFrameOf } from '../modeling/picks';
 import type { ViewportPointer } from '../viewport/Viewport';
@@ -22,8 +24,9 @@ import type { ViewportPointer } from '../viewport/Viewport';
 const dragged = (n: number): string => tidy(Math.round(n * 100) / 100);
 import {
   buildDerive,
-  deriveConfigurations,
+  componentOfSource,
   deriveSources,
+  formParameters,
   sourceJointOrigins,
   newDeriveForm,
   readDerive,
@@ -77,15 +80,10 @@ export function DerivePanel(props: PanelProps) {
         }
         const place = await pickFor(services, panel.target, item);
         if (!place) return;
-        const hit = e && viewport ? viewport.planePoint(e.clientX, e.clientY, frame) : null;
+        const [x, y, z] = clickedOffset(e && viewport ? viewport.planePoint(e.clientX, e.clientY, frame) : null);
         setHint(null);
         setArmed(null);
-        panel.update({
-          place,
-          x: hit ? dragged(hit.uv[0]) : '0',
-          y: hit ? dragged(hit.uv[1]) : '0',
-          z: '0',
-        });
+        panel.update({ place, x, y, z });
       })();
       return;
     }
@@ -138,15 +136,27 @@ export function DerivePanel(props: PanelProps) {
   });
   useClicks(services, viewport, onClick, dragging);
   useTreeClicks(services, onClick);
+  const doc = services.editor.document;
+  const source = panel?.form.source ?? null;
+  const values = panel?.form.values;
+  const rows = panel?.form.rows;
+  // The component's public parameters as the form sets them, and what each comes to.
+  const fields = useMemo(
+    () => formParameters(doc, { source, values: values ?? {}, rows: rows ?? {} }),
+    [doc, source, values, rows],
+  );
+  const resolved = useMemo(() => {
+    const component = componentOfSource(doc, source);
+    return component ? resolvedFields(doc, component, fields) : {};
+  }, [doc, source, fields]);
   if (!panel) return null;
   const { form } = panel;
-  const configurations = deriveConfigurations(services.editor.document, form.source);
   const sources = deriveSources(services.editor.document, panel.target.part).map((s) => ({
     id: s.key,
     label: s.label,
   }));
   return (
-    <PanelCard title="Derive" icon={<Copy size={14} color={H.indigo} />} onClose={close}>
+    <PanelCard title="Derive" icon={<Copy size={14} color={H.indigo} />} onClose={close} wide={fields.params.length > 0}>
       {sources.length === 0 ? (
         <div style={{ fontSize: 12, color: T.textTertiary }}>There is no other part to derive from yet.</div>
       ) : (
@@ -154,7 +164,9 @@ export function DerivePanel(props: PanelProps) {
           label="From"
           value={sourceKey(form.source)}
           options={sources}
-          onChange={(key) => panel.update({ source: sourceOfKey(key), items: { all: {} }, names: {}, rows: {}, mate: null })}
+          onChange={(key) =>
+            panel.update({ source: sourceOfKey(key), items: { all: {} }, names: {}, rows: {}, values: {}, mate: null })
+          }
         />
       )}
       <PickList
@@ -197,18 +209,12 @@ export function DerivePanel(props: PanelProps) {
             onEnter={panel.confirm}
           />
         ))}
-      {configurations.map((c) => (
-        <Select
-          key={c.input.id}
-          label={c.input.name === 'size' ? 'Size' : c.input.name}
-          value={form.rows[c.input.id] ?? ''}
-          options={[
-            { id: '', label: `Component's own${c.own ? ` (${c.own})` : ''}` },
-            ...c.options.map((o) => ({ id: o, label: o })),
-          ]}
-          onChange={(row) => panel.update((f) => ({ rows: { ...f.rows, [c.input.id]: row === '' ? null : row } }))}
-        />
-      ))}
+      <ComponentParameters
+        fields={fields}
+        resolved={resolved}
+        onChange={({ values, rows }) => panel.update({ values, rows })}
+        onEnter={panel.confirm}
+      />
       <ToggleRow
         label="Handle"
         value={handle}

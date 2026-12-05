@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readDocument } from '@tweakcad/format';
 import { Editor, seededIds, type EditorCommand, type Json } from '@tweakcad/editor';
 import { newDocument } from '../document';
-import { newTarget, ValueSlots } from '../modeling/feature';
+import { newTarget, ValueSlots, writeFeature } from '../modeling/feature';
+import { duplicateDerive } from '../browserActions';
 import {
   addConfiguration,
   addConfigurationRow,
@@ -21,7 +22,7 @@ import {
   resolvedValues,
   type ComponentSite,
 } from './componentEdit';
-import { buildDerive, readDerive } from './derive';
+import { buildDerive, formParameters, newDeriveForm, readDerive } from './derive';
 import { embedDocument, insertComponentCommands } from './library';
 
 const ok = (r: { ok: boolean; error?: { message: string } }) => {
@@ -217,6 +218,75 @@ describe('Edit Component', () => {
     const again = readDerive(editor.document, part, stored.inputs as Json)!;
     expect(again.rows).toEqual({ [input]: 'Wide' });
     expect(again.angles).toEqual(['0', '90', '0']);
+  });
+
+  it('names derives by the designation on every path: the panel, a second insertion, Duplicate, a size edit', () => {
+    const { editor, part, embedded, input } = host('{width} wide block');
+    run(editor, insertComponentCommands(editor, embedded, { part }, []));
+    run(editor, insertComponentCommands(editor, embedded, { part }, []));
+    const derives = () =>
+      ((((editor.document.parts as Json[])[0] as Json).timeline as Json[]) ?? []).filter((f) => f.type === 'core.derive');
+    expect(derives().map((f) => f.name)).toEqual(['20 wide block', '20 wide block']);
+
+    // The Derive panel's new derive of the same component.
+    const source = readDerive(editor.document, part, derives()[0]!.inputs as Json)!.source;
+    const target = newTarget(editor, part, 'Derive');
+    const form = { ...newDeriveForm(editor.document, part, editor.newId('inst')), source };
+    const made = buildDerive(editor.document, target, form, new ValueSlots(() => editor.newId('val')));
+    if (!made.ok) throw new Error(made.message);
+    expect(writeFeature(editor, target, 'core.derive', made, 'Derive').ok).toBe(true);
+    expect(derives().at(-1)!.name).toBe('20 wide block');
+
+    // Duplicate keeps it.
+    expect(duplicateDerive(editor, target.feature).ok).toBe(true);
+    expect(derives().at(-1)!.name).toBe('20 wide block');
+
+    // The panel's edit to the Wide row renames it, keeping what follows the designation.
+    ok(editor.dispatch({ type: 'renameFeature', feature: target.feature, name: '20 wide block, left' }));
+    const row = derives().find((f) => f.id === target.feature)!;
+    const edit = { part, feature: target.feature, base: row.inputs as Json };
+    const wide = buildDerive(
+      editor.document,
+      edit,
+      { ...readDerive(editor.document, part, row.inputs as Json)!, rows: { [input]: 'Wide' } },
+      new ValueSlots(() => editor.newId('val')),
+    );
+    if (!wide.ok) throw new Error(wide.message);
+    expect(writeFeature(editor, edit, 'core.derive', wide, 'Derive').ok).toBe(true);
+    expect(derives().find((f) => f.id === target.feature)!.name).toBe('40 wide block, left');
+    expect(readDocument(editor.document).refused).toBe(false);
+  });
+
+  it('sets public values in the Derive panel as Edit Component does, keeping a stored override as it was', () => {
+    const { editor, part, embedded, width, height } = host('{width} wide block');
+    run(editor, insertComponentCommands(editor, embedded, { part }, []));
+    const row = () => (((editor.document.parts as Json[])[0] as Json).timeline as Json[]).at(-1) as Json;
+    const form = readDerive(editor.document, part, row().inputs as Json)!;
+    const fields = formParameters(editor.document, form);
+    expect(fields.params.map((p) => p.id)).toEqual([width, height]);
+    expect(fields.values).toEqual({ [width]: '', [height]: '' });
+
+    const target = { part, feature: String(row().id), base: row().inputs as Json };
+    const built = buildDerive(editor.document, target, { ...form, values: { [width]: '25' } }, new ValueSlots(() => editor.newId('val')));
+    if (!built.ok) throw new Error(built.message);
+    expect(writeFeature(editor, target, 'core.derive', built, 'Derive').ok).toBe(true);
+    expect(row().name).toBe('25 wide block');
+    const again = readDerive(editor.document, part, row().inputs as Json)!;
+    expect(again.values).toEqual({ [width]: '25 mm', [height]: '' });
+    // Edit Component reads the same value.
+    expect(readComponentEdit(editor.document, { feature: String(row().id) })!.values[width]).toBe('25 mm');
+
+    // Written again unchanged, the override is the one stored, value id and all.
+    const stored = (row().inputs as Json).overrides as Json[];
+    const unchanged = buildDerive(
+      editor.document,
+      { part, feature: String(row().id), base: row().inputs as Json },
+      again,
+      new ValueSlots(() => editor.newId('val')),
+    );
+    if (!unchanged.ok) throw new Error(unchanged.message);
+    expect(unchanged.inputs.overrides).toEqual(stored);
+    expect(readDocument(editor.document).refused).toBe(false);
   });
 
   it('stands a derive on a picked plane, flipped and turned, and reads it back so', () => {

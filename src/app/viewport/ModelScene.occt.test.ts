@@ -160,17 +160,17 @@ describe('ModelScene', { timeout: 60_000 }, () => {
     scene.setOriginShown(new Set(['xy', 'xz', 'yz']));
   });
 
-  it('picks the nearer of a standard plane and a face, and a face lying on the plane over the plane', () => {
+  it('picks a face under the ray over a standard plane, in front of it or on it', () => {
     scene.setPickFilter(new Set(['face', 'standard']));
     // From below, the plate's bottom face lies on the XY plane.
     const bottom = scene.pick(ray([10, 10, -100], [0, 0, 1]), 0.01);
-    // Rising towards the front face (y = 0), the ray crosses the XY plane outside the plate first.
+    // Rising towards the front face (y = 0), the ray crosses the XY plane outside the plate first: the face wins.
     const crossing = scene.pick(ray([30, -50, -20], [0, 70, 30]), 0.01);
     // The XZ plane lies on the front face too.
     const front = scene.pick(ray([30, -50, 5], [0, 1, 0]), 0.01);
     scene.setPickFilter(new Set(['face', 'edge', 'sketchCurve', 'sketchPoint', 'region', 'construction', 'standard']));
     expect(bottom && 'key' in bottom && kindOf(bottom.key)).toBe('face');
-    expect(crossing).toEqual({ standard: 'xy' });
+    expect(crossing && 'key' in crossing && kindOf(crossing.key)).toBe('face');
     expect(front && 'key' in front && kindOf(front.key)).toBe('face');
   });
 

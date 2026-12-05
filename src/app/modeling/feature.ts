@@ -61,6 +61,8 @@ export type Built =
       names: Json;
       regions?: NewRegion[];
       /** The sketches a new feature takes its profiles from, hidden when it is added. */ sketches?: string[];
+      /** The feature's name, where the build sets one: a new feature's in place of the numbered one, an edited feature's new one. */
+      name?: string;
     }
   | {
       ok: false;
@@ -463,6 +465,8 @@ export function writeFeature(
         );
       }
       if (target.base) {
+        if (built.name && built.name !== findFeature(editor.document, target.feature)?.name)
+          check(editor.dispatch({ type: 'renameFeature', feature: target.feature, name: built.name }));
         const r = editor.dispatch({
           type: 'replaceInput',
           feature: target.feature,
@@ -473,7 +477,7 @@ export function writeFeature(
         check(r);
         return r;
       }
-      const row = featureRow(editor, target.feature, type, target.name ?? baseName, built.inputs);
+      const row = featureRow(editor, target.feature, type, built.name ?? target.name ?? baseName, built.inputs);
       const r = editor.dispatch({
         type: 'addFeature',
         container: target.part,

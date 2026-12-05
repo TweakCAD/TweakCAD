@@ -8,7 +8,7 @@
  */
 import { isPlainObject } from '@tweakcad/format';
 import type { Doc, Json } from '@tweakcad/editor';
-import { partsOf } from '../features';
+import { findFeature, partsOf } from '../features';
 import {
   at,
   bindValue,
@@ -25,14 +25,10 @@ import {
 } from '../modeling/feature';
 import { vectorText } from '../modeling/hole';
 import { assembliesOf, libraryOf } from './assembly';
-import {
-  boundOverrides,
-  componentConfigurations,
-  rowOverrides,
-  type ComponentConfiguration,
-  type DeriveOperation,
-} from './library';
+import { boundOverrides, type DeriveOperation } from './library';
+import { editOverrides, parameterFields, type ParameterFields } from './parameterFields';
 import { anglesOfRotationText, parseTriple, readPlacementText, rotationText, tidy } from './placement';
+import { componentDesignation } from './designation';
 
 export type DeriveSource = { part: string } | { assembly: string } | { component: string };
 
@@ -49,6 +45,11 @@ export interface DeriveForm {
   rotation?: string;
   /** For a component: the row chosen by configuration input id; null or absent keeps the component's own. */
   rows: Record<string, string | null>;
+  /**
+   * For a component: the text of each other public parameter by id, as Edit Component shows it; empty keeps the
+   * component's own value.
+   */
+  values: Record<string, string>;
   /**
    * The plane or flat face the derive's frame is attached to (`facePlacement`): x, y and the angles are then in
    * its frame (z along its normal). Null: the part's own frame.
@@ -117,6 +118,7 @@ export function newDeriveForm(doc: Doc, part: string, instance: string): DeriveF
     targets: [],
     angles: ['0', '0', '0'],
     rows: {},
+    values: {},
     place: null,
     flip: false,
     mate: null,
@@ -190,7 +192,35 @@ export function buildDerive(doc: Doc, target: FeatureTarget, form: DeriveForm, v
   if (form.mirror !== 'none') inputs.mirror = { plane: { standard: { name: form.mirror } } };
   const targetNames = form.operation === 'new' ? {} : namesOf(form.targets);
   const mateNames = form.mate && 'frame' in form.mate ? namesOf([form.mate.frame]) : {};
-  return { ok: true, inputs, names: { ...(form.names ?? {}), ...targetNames, ...namesOf([form.place]), ...mateNames } };
+  const name = deriveName(doc, target, inputs);
+  return {
+    ok: true,
+    inputs,
+    names: { ...(form.names ?? {}), ...targetNames, ...namesOf([form.place]), ...mateNames },
+    ...(name ? { name } : {}),
+  };
+}
+
+/** The designation (16.4) a derive's inputs give its component; null for a part, an assembly, or none. */
+export function deriveDesignation(doc: Doc, inputs: Json): string | null {
+  const component = componentOfSource(doc, sourceOfFrom(inputs.from));
+  const overrides = Array.isArray(inputs.overrides) ? (inputs.overrides as Json[]) : [];
+  return component ? componentDesignation(doc, component, overrides) : null;
+}
+
+/**
+ * A derive's name as the panel writes it: a new derive of a component with a designation is named by it
+ * ("M5 × 16 hex bolt — ISO 4017"); an edited one still named by its old designation follows the new one, keeping
+ * what was added after it. Null leaves the name as it is.
+ */
+function deriveName(doc: Doc, target: FeatureTarget, inputs: Json): string | null {
+  const after = deriveDesignation(doc, inputs);
+  if (!after) return null;
+  if (!target.base) return after;
+  const before = deriveDesignation(doc, target.base);
+  const name = findFeature(doc, target.feature)?.name;
+  if (!before || typeof name !== 'string' || !name.startsWith(before)) return null;
+  return after + name.slice(before.length);
 }
 
 /** What a derive's stored `from` names; null for one the panel does not read. */
@@ -237,7 +267,7 @@ export function readDerive(doc: Doc, _part: string, inputs: Json): DeriveForm | 
     instance: String(inputs.instance),
     items: isPlainObject(inputs.items) ? inputs.items : { all: {} },
     targets: readTargets(inputs.operation),
-    rows: rowsOf(doc, source, Array.isArray(inputs.overrides) ? (inputs.overrides as Json[]) : []),
+    ...fieldsOf(doc, source, Array.isArray(inputs.overrides) ? (inputs.overrides as Json[]) : []),
     kept: { overrides: inputs.overrides as Json },
   };
 }
@@ -303,31 +333,40 @@ export function componentOfSource(doc: Doc, source: DeriveSource | null): Doc | 
   return isPlainObject(definition) ? (definition as Doc) : null;
 }
 
-/** The configurations a derive of `source` can choose rows of: a component's public ones. */
-export function deriveConfigurations(doc: Doc, source: DeriveSource | null): ComponentConfiguration[] {
+/** The public parameters a derive of `source` sets, with nothing set: a component's; none for a part or an assembly. */
+export function deriveParameters(doc: Doc, source: DeriveSource | null): ParameterFields {
   const component = componentOfSource(doc, source);
-  return component ? componentConfigurations(component) : [];
+  return component ? parameterFields(component, []) : { params: [], configurations: [], values: {}, rows: {} };
+}
+
+/** A form's public parameters: the component's, with the values and rows the form sets. */
+export function formParameters(doc: Doc, form: Pick<DeriveForm, 'source' | 'values' | 'rows'>): ParameterFields {
+  const fields = deriveParameters(doc, form.source);
+  return {
+    ...fields,
+    values: Object.fromEntries(fields.params.map((p) => [p.id, form.values[p.id] ?? ''])),
+    rows: Object.fromEntries(fields.configurations.map((c) => [c.input.id, form.rows[c.input.id] ?? null])),
+  };
 }
 
 const targetOf = (o: Json): unknown => (((o.value as Json | undefined)?.target as Json | undefined)?.parameter as Json | undefined)?.id;
 
-/** The rows a derive's overrides choose, by configuration input id. */
-function rowsOf(doc: Doc, source: DeriveSource, overrides: readonly Json[]): Record<string, string | null> {
-  const rows: Record<string, string | null> = {};
-  for (const c of deriveConfigurations(doc, source)) {
-    const o = overrides.find((x) => targetOf(x) === c.input.id);
-    const text = (((o?.value as Json | undefined)?.def as Json | undefined)?.expr as Json | undefined)?.text;
-    rows[c.input.id] = typeof text === 'string' ? (/^\s*"(.*)"\s*$/.exec(text)?.[1] ?? text) : null;
-  }
-  return rows;
+/** The values and rows a derive's overrides set, by parameter id. */
+function fieldsOf(doc: Doc, source: DeriveSource, overrides: readonly Json[]): Pick<DeriveForm, 'values' | 'rows'> {
+  const component = componentOfSource(doc, source);
+  if (!component) return { values: {}, rows: {} };
+  const { values, rows } = parameterFields(component, overrides);
+  return { values, rows };
 }
 
-/** The derive's overrides: those kept as found, with the configuration rows the form chooses in place of theirs. */
+/**
+ * The derive's overrides: the form's public values and configuration rows, bound in the part up to the derive, and
+ * any override of a parameter the component no longer has public, kept as found.
+ */
 function deriveOverrides(doc: Doc, target: FeatureTarget, form: DeriveForm): Json[] {
   const kept = Array.isArray(form.kept?.overrides) ? (form.kept.overrides as Json[]) : [];
-  const configurations = deriveConfigurations(doc, form.source);
-  if (configurations.length === 0) return kept;
-  const inputs = new Set(configurations.map((c) => c.input.id));
-  const others = kept.filter((o) => !inputs.has(targetOf(o) as string));
-  return boundOverrides(doc, { part: target.part, feature: target.feature }, [...others, ...rowOverrides(configurations, form.rows)], kept);
+  const fields = formParameters(doc, form);
+  const shown = new Set([...fields.params.map((p) => p.id), ...fields.configurations.map((c) => c.input.id)]);
+  const others = kept.filter((o) => !shown.has(targetOf(o) as string));
+  return boundOverrides(doc, { part: target.part, feature: target.feature }, [...others, ...editOverrides(fields)], kept);
 }

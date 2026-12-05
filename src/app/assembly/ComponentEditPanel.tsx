@@ -8,15 +8,14 @@
  * `request.from`, or a derive feature id.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Puzzle, RotateCcw } from 'lucide-react';
+import { Puzzle } from 'lucide-react';
+import { ComponentParameters } from './ComponentParameters';
 import type { PanelProps } from '../AppShell';
 import { useDocument } from '../hooks';
-import { Actions, Check, ErrorLine, PanelCard, PickList, Row, Section, Select, ToggleRow } from '../modeling/panelKit';
+import { Actions, Check, ErrorLine, PanelCard, PickList, Row, Section, ToggleRow } from '../modeling/panelKit';
 import { candidateOf, commitSolved } from './commit';
 import {
   componentEditCommands,
-  defaults,
-  isOverridden,
   ORIGIN,
   readComponentEdit,
   resolvedValues,
@@ -25,7 +24,6 @@ import {
   type DeriveOperation,
   type PlacementEdit,
 } from './componentEdit';
-import type { PublicParameter } from './library';
 import { DeriveBodies } from './DeriveBodies';
 import type { Json } from '@tweakcad/editor';
 import { findFeature, partOfFeature } from '../features';
@@ -36,7 +34,7 @@ import { useClicks, usePicking, useShownPicks, useTreeClicks } from '../modeling
 import type { SelectionItem } from '../selection';
 import { usePlacementGizmo, type GizmoMode } from '../modeling/usePlacementGizmo';
 import { anglesOf, parseTriple, placementOf, quaternionFromAngles, tidy } from './placement';
-import { offsetOf, worldOf } from './facePlacement';
+import { clickedOffset, offsetOf, worldOf } from './facePlacement';
 import { usePlaneFrame } from '../modeling/PrimitivePanel';
 import { kindOf, pickFor, planeFrameOf } from '../modeling/picks';
 import type { ViewportPointer } from '../viewport/Viewport';
@@ -49,15 +47,11 @@ import { H } from '../theme/hues';
 /** Milliseconds a change waits before the preview follows it. */
 const PREVIEW_DELAY = 150;
 
-const OWN_ROW = '';
-
 const OPERATIONS: { id: DeriveOperation; label: string }[] = [
   { id: 'new', label: 'New' },
   { id: 'join', label: 'Join' },
   { id: 'cut', label: 'Cut' },
 ];
-
-const unquoted = (text: string): string => /^\s*"(.*)"\s*$/.exec(text)?.[1] ?? text;
 
 export function ComponentEditPanel({ services, request, close, viewport }: PanelProps) {
   const { editor, scheduler } = services;
@@ -118,7 +112,7 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
         }
         const place = await pickFor(services, { part: derivePart, feature }, item);
         if (!place) return;
-        const hit = e && viewport ? viewport.planePoint(e.clientX, e.clientY, frame) : null;
+        const position = clickedOffset(e && viewport ? viewport.planePoint(e.clientX, e.clientY, frame) : null);
         setHint(null);
         setArmed(null);
         setEdit((now) =>
@@ -126,10 +120,7 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
             ? {
                 ...now,
                 place,
-                placement: {
-                  position: [hit ? dragged(hit.uv[0]) : '0', hit ? dragged(hit.uv[1]) : '0', '0'],
-                  rotation: now.placement.rotation,
-                },
+                placement: { position, rotation: now.placement.rotation },
               }
             : now,
         );
@@ -312,149 +303,13 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
           onEnter={confirm}
         />
       )}
-      {edit.configurations.map((c) => (
-        <Select
-          key={c.input.id}
-          label={edit.configurations.length > 1 ? c.input.name : 'Configuration'}
-          value={edit.rows[c.input.id] ?? OWN_ROW}
-          options={[
-            { id: OWN_ROW, label: c.own ? `Component's own (${c.own})` : "Component's own" },
-            ...c.options.map((o) => ({ id: o, label: o })),
-          ]}
-          onChange={(row) => update({ rows: { ...edit.rows, [c.input.id]: row === OWN_ROW ? null : row } })}
-        />
-      ))}
       {edit.params.length === 0 && edit.configurations.length === 0 && (
         <div style={styles.empty}>This component has no public parameters.</div>
       )}
-      {edit.params.length > 0 && (
-        <Section label="Parameters">
-          <table style={styles.table}>
-            <thead>
-              <tr>
-                <th style={styles.th}>Name</th>
-                <th style={styles.th}>Value / Expression</th>
-                <th style={styles.th}>= Resolved</th>
-                <th style={styles.th}>Description</th>
-              </tr>
-            </thead>
-            <tbody>
-              {edit.params.map((p, i) => {
-                const r = resolved[p.id];
-                return (
-                  <tr key={p.id}>
-                    <td style={styles.td}>
-                      <span style={styles.paramName}>
-                        {p.name}
-                        {isOverridden(edit, p) && <span style={styles.overrideDot} title="Set for this insertion" />}
-                      </span>
-                    </td>
-                    <td style={styles.td}>
-                      <ValueField
-                        p={p}
-                        value={edit.values[p.id] ?? ''}
-                        shown={r?.ok ? r.text : p.text}
-                        autoFocus={i === 0}
-                        onChange={(text) => update({ values: { ...edit.values, [p.id]: text } })}
-                        onEnter={confirm}
-                      />
-                    </td>
-                    <td style={{ ...styles.td, ...styles.resolved }}>
-                      {!r ? (
-                        '—'
-                      ) : r.ok ? (
-                        r.text
-                      ) : (
-                        <span style={styles.resolvedError} title={r.message}>
-                          {r.message}
-                        </span>
-                      )}
-                    </td>
-                    <td style={{ ...styles.td, ...styles.description }} title={p.description}>
-                      {p.description}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </Section>
-      )}
-      {(edit.params.length > 0 || edit.configurations.length > 0) && (
-        <div style={styles.resetRow}>
-          <button
-            type="button"
-            style={styles.reset}
-            onClick={() => update(defaults(edit))}
-            title="Use the component's own values"
-          >
-            <RotateCcw size={11} /> Defaults
-          </button>
-        </div>
-      )}
+      <ComponentParameters fields={edit} resolved={resolved} autoFocus onChange={update} onEnter={confirm} />
       <ErrorLine message={hint ?? error} />
       <Actions onCancel={close} onOk={confirm} />
     </PanelCard>
-  );
-}
-
-/**
- * A public parameter's field: a choice's options, otherwise an expression
- * with the unit beside it. Empty where the insertion sets nothing, showing
- * greyed what the component gives (`shown`) under the chosen rows.
- */
-function ValueField({
-  p,
-  value,
-  shown,
-  autoFocus,
-  onChange,
-  onEnter,
-}: {
-  p: PublicParameter;
-  value: string;
-  shown: string;
-  autoFocus: boolean;
-  onChange: (text: string) => void;
-  onEnter: () => void;
-}) {
-  if (p.kind === 'choice' && p.options.length > 0) {
-    return (
-      <select
-        aria-label={p.name}
-        value={value === '' ? '' : unquoted(value)}
-        onChange={(e) => onChange(e.target.value === '' ? '' : JSON.stringify(e.target.value))}
-        style={styles.select}
-      >
-        <option value="">{`Component's own (${unquoted(shown)})`}</option>
-        {p.options.map((o) => (
-          <option key={o} value={o}>
-            {o}
-          </option>
-        ))}
-      </select>
-    );
-  }
-  return (
-    <span style={styles.valueCell}>
-      <input
-        type="text"
-        aria-label={p.name}
-        value={value}
-        placeholder={shown}
-        autoFocus={autoFocus}
-        spellCheck={false}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            onEnter();
-          }
-        }}
-        style={styles.input}
-      />
-      {p.unit && <span style={styles.unit}>{p.unit}</span>}
-    </span>
   );
 }
 
@@ -531,59 +386,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   origin: { fontSize: 11, color: T.textMuted, fontFamily: 'ui-monospace, monospace' },
   empty: { fontSize: 11, color: T.textFaint, fontStyle: 'italic', padding: '4px 12px 8px' },
-  table: { width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' },
-  th: {
-    textAlign: 'left',
-    fontSize: 10,
-    fontWeight: 600,
-    color: T.textFaint,
-    textTransform: 'uppercase',
-    letterSpacing: 0.3,
-    padding: '2px 4px',
-  },
-  td: {
-    padding: '3px 4px',
-    fontSize: 12,
-    verticalAlign: 'middle',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-  paramName: { display: 'inline-flex', alignItems: 'center', gap: 4, color: T.text },
-  overrideDot: {
-    width: 6,
-    height: 6,
-    borderRadius: '50%',
-    background: T.accent,
-    display: 'inline-block',
-    flexShrink: 0,
-  },
-  valueCell: { display: 'flex', alignItems: 'center', gap: 4 },
-  input: {
-    flex: 1,
-    minWidth: 0,
-    height: 24,
-    padding: '0 6px',
-    border: `1px solid ${T.borderStrong}`,
-    borderRadius: 4,
-    fontSize: 12,
-    fontFamily: 'monospace',
-    color: T.text,
-    outline: 'none',
-  },
-  select: {
-    width: '100%',
-    height: 24,
-    border: `1px solid ${T.borderStrong}`,
-    borderRadius: 4,
-    fontSize: 12,
-    background: T.surface,
-  },
   unit: { fontSize: 11, color: T.textFaint },
-  resolved: { fontFamily: 'monospace', fontSize: 11, color: T.textTertiary },
-  resolvedError: { color: T.danger },
-  description: { fontSize: 11, color: T.textMuted },
-  resetRow: { display: 'flex', justifyContent: 'flex-end', padding: '0 12px 6px' },
   reset: {
     display: 'inline-flex',
     alignItems: 'center',

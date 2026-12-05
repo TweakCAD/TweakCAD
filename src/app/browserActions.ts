@@ -11,6 +11,7 @@ import { newPart, open } from './assembly/commands';
 import { nextPartName } from './assembly/assembly';
 import { shownAssembly } from './assembly/focus';
 import { newTarget, writeFeature } from './modeling/feature';
+import { deriveDesignation } from './assembly/derive';
 import type { AppServices } from './services';
 
 /**
@@ -70,13 +71,21 @@ export function duplicateDerive(editor: Editor, feature: string): CommandResult 
   if (!row || row.type !== 'core.derive' || !part || !isPlainObject(row.inputs)) {
     return { ok: false, error: { code: 'not-found', message: 'Only a derived component can be duplicated' } };
   }
-  const base = String(row.name ?? 'Derive').replace(/\s+\d+$/, '') || 'Derive';
+  // A derive named by its component's designation keeps the name; any other is numbered on ("Derive 2" → "Derive 3").
+  const name = String(row.name ?? 'Derive');
+  const designation = deriveDesignation(editor.document, row.inputs);
+  const base = /^(.*\S)\s+\d+$/.exec(name)?.[1] ?? name;
   const target = newTarget(editor, part, base);
   return writeFeature(
     editor,
     target,
     'core.derive',
-    { ok: true, inputs: freshInputs(row.inputs, (kind) => editor.newId(kind)), names: {} },
+    {
+      ok: true,
+      inputs: freshInputs(row.inputs, (kind) => editor.newId(kind)),
+      names: {},
+      ...(designation && name.startsWith(designation) ? { name } : {}),
+    },
     base,
   );
 }

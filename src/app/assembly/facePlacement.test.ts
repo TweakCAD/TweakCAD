@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import type { FrameDisplay } from '@tweakcad/worker/src/v2/service/types';
-import { offsetOf, worldOf } from './facePlacement';
+import { clickedOffset, offsetOf, worldOf } from './facePlacement';
 import { quaternionFromAngles } from './placement';
 
 /** Where a placement takes a direction of the derive's frame. */
@@ -37,5 +37,13 @@ describe("a derive's frame on a face", () => {
       expect(round(back.position)).toEqual([3, -4, 2]);
       expect(turned(back.rotation, [1, 0, 0])).toEqual(turned(offset.rotation, [1, 0, 0]));
     }
+  });
+});
+
+describe('a click on a plane', () => {
+  it('puts the frame at the hit point to the whole millimetre, or at the origin without one', () => {
+    expect(clickedOffset({ uv: [31.47, 45.46] })).toEqual(['31', '45', '0']);
+    expect(clickedOffset({ uv: [-0.4, -12.5] })).toEqual(['0', '-12', '0']);
+    expect(clickedOffset(null)).toEqual(['0', '0', '0']);
   });
 });

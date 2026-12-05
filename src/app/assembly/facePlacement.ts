@@ -26,6 +26,15 @@ function frameMatrix(frame: FrameDisplay): THREE.Matrix4 {
 const FLIP = new THREE.Matrix4().makeScale(1, -1, -1);
 
 /** Where the derive's frame lies in the part, for an offset on a plane frame. */
+/**
+ * Where a click on a plane puts a frame on it: the hit point's coordinates in the plane's frame, to the whole
+ * millimetre, or the plane's origin without a hit.
+ */
+export function clickedOffset(hit: { uv: readonly [number, number] } | null): [string, string, string] {
+  const mm = (n: number): string => String(Math.round(n) || 0);
+  return hit ? [mm(hit.uv[0]), mm(hit.uv[1]), '0'] : ['0', '0', '0'];
+}
+
 export function worldOf(frame: FrameDisplay, offset: Placement, flip: boolean): Placement {
   const m = frameMatrix(frame)
     .multiply(new THREE.Matrix4().compose(new THREE.Vector3(...offset.position), q(offset.rotation), new THREE.Vector3(1, 1, 1)));

@@ -390,6 +390,7 @@ function oppositePart(editor: Editor, seedPart: string, name: string): { part: s
       y: '0',
       z: '0',
       operation: 'new',
+      values: {},
       items: { all: {} },
       targets: [],
       angles: ['0', '0', '0'],

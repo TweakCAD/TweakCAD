@@ -10,11 +10,10 @@
  * A configuration can be chosen only when its input parameter is public,
  * since an insertion sets public values only (6.2).
  */
-import { GRAMMAR, ValueEvaluator, ValuePause, isPlainObject, toStored, type ExprValue } from '@tweakcad/format';
+import { GRAMMAR, isPlainObject } from '@tweakcad/format';
 import type { Doc, EditorCommand, Json } from '@tweakcad/editor';
 import type { Placement } from '@tweakcad/worker/src/v2/service/types';
 import { findFeature, partOfFeature } from '../features';
-import { kindTarget, storedText } from '../parameters';
 import {
   exprText,
   fieldReader,
@@ -27,16 +26,7 @@ import {
 } from '../modeling/feature';
 import { vectorText } from '../modeling/hole';
 import { assemblyOf, instanceLabel, libraryEntryOf, rowsOf, storedPlacement } from './assembly';
-import {
-  boundOverrides,
-  componentConfigurations,
-  overridesFrom,
-  publicParameters,
-  rowOverrides,
-  type ComponentConfiguration,
-  type DeriveOperation,
-  type PublicParameter,
-} from './library';
+import { boundOverrides, type DeriveOperation } from './library';
 import {
   anglesOfRotationText,
   parseTriple,
@@ -48,6 +38,9 @@ import {
 } from './placement';
 import { componentDesignation } from './designation';
 import { readMate, type DeriveMate } from './derive';
+import { editOverrides, parameterFields, resolvedFields, type ParameterFields, type Resolved } from './parameterFields';
+
+export { defaults, editOverrides, isOverridden, type ParameterFields, type Resolved } from './parameterFields';
 
 export type { ComponentConfiguration, DeriveOperation } from './library';
 
@@ -66,23 +59,12 @@ export interface PlacementEdit {
   rotation: Triple;
 }
 
-export interface ComponentEdit {
+export interface ComponentEdit extends ParameterFields {
   /** The component's name and its label in the host ("Bracket:2", "Bracket 1"). */
   name: string;
   label: string;
   /** Where the component came from: its catalogue id, or "local". */
   origin: string;
-  /** Public parameters other than configuration inputs. */
-  params: PublicParameter[];
-  configurations: ComponentConfiguration[];
-  /**
-   * Field text by parameter id: the override's, or empty where this
-   * insertion sets nothing and the component's own value (under the chosen
-   * configuration rows) applies.
-   */
-  values: Record<string, string>;
-  /** The row chosen by configuration input id; null keeps the component's own. */
-  rows: Record<string, string | null>;
   /** A derive's operation; absent for an instance. */
   operation?: DeriveOperation;
   /** The expression a derive's operation is stored as, when it is not a literal. */
@@ -189,19 +171,6 @@ function siteOf(doc: Doc, site: ComponentSite): SiteRow | null {
   };
 }
 
-/** The text a value override of parameter `id` writes, if the list has one. */
-function overrideText(overrides: readonly Json[], id: string): string | undefined {
-  for (const o of overrides) {
-    const v = o.value as Json | undefined;
-    if ((((v?.target as Json | undefined)?.parameter as Json | undefined)?.id as unknown) !== id) continue;
-    const text = ((v?.def as Json | undefined)?.expr as Json | undefined)?.text;
-    if (typeof text === 'string') return text;
-  }
-  return undefined;
-}
-
-const unquoted = (text: string): string => /^\s*"(.*)"\s*$/.exec(text)?.[1] ?? text;
-
 /** Where a library entry came from, as one line. */
 function originOf(entry: Json): string {
   const source = entry.source as Json | undefined;
@@ -221,25 +190,11 @@ export function readComponentEdit(doc: Doc, site: ComponentSite): ComponentEdit 
   const at = siteOf(doc, site);
   const found = at ? definitionOf(doc, at) : null;
   if (!at || !found) return null;
-  const pub = publicParameters(found.definition);
-  const configurations = componentConfigurations(found.definition, pub);
-  const inputs = new Set(configurations.map((c) => c.input.id));
-  const params = pub.filter((p) => !inputs.has(p.id));
-  const values: Record<string, string> = {};
-  for (const p of params) values[p.id] = overrideText(at.overrides, p.id) ?? '';
-  const rows: Record<string, string | null> = {};
-  for (const c of configurations) {
-    const text = overrideText(at.overrides, c.input.id);
-    rows[c.input.id] = text === undefined ? null : unquoted(text);
-  }
   return {
     name: String(found.entry.name),
     label: at.label,
     origin: originOf(found.entry),
-    params,
-    configurations,
-    values,
-    rows,
+    ...parameterFields(found.definition, at.overrides),
     ...(at.operation ? { operation: at.operation } : {}),
     ...(at.operationBound !== undefined ? { operationBound: at.operationBound } : {}),
     ...(at.placement ? { placement: at.placement } : {}),
@@ -248,16 +203,6 @@ export function readComponentEdit(doc: Doc, site: ComponentSite): ComponentEdit 
     ...(at.mate !== undefined ? { mate: at.mate } : {}),
     ...(at.targets ? { targets: at.targets } : {}),
   };
-}
-
-/** The insertion overrides an edit makes: changed public values, then each chosen configuration row. */
-export function editOverrides(edit: ComponentEdit): Json[] {
-  return [...overridesFrom(edit.params, edit.values), ...rowOverrides(edit.configurations, edit.rows)];
-}
-
-/** True when a parameter's field overrides the component's own value. */
-export function isOverridden(edit: ComponentEdit, p: PublicParameter): boolean {
-  return overridesFrom([p], edit.values).length > 0;
 }
 
 /** True when every placement field reads as a number (a derive's translation may be an expression). */
@@ -397,20 +342,8 @@ export function isComponentDerive(feature: Json): boolean {
   );
 }
 
-/** Fields as a reset leaves them: nothing set for the insertion, every value the component's own. */
-export function defaults(edit: ComponentEdit): Pick<ComponentEdit, 'values' | 'rows'> {
-  return {
-    values: Object.fromEntries(edit.params.map((p) => [p.id, ''])),
-    rows: Object.fromEntries(edit.configurations.map((c) => [c.input.id, null])),
-  };
-}
-
 /** The placement of the origin, unturned. */
 export const ORIGIN: PlacementEdit = { position: ['0', '0', '0'], rotation: ['0', '0', '0'] };
-
-export type Resolved = { ok: true; text: string } | { ok: false; message: string };
-
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
  * What each public parameter of the edited component comes to with the
@@ -420,39 +353,6 @@ const messageOf = (e: unknown): string => (e instanceof Error ? e.message : Stri
 export function resolvedValues(doc: Doc, site: ComponentSite, edit: ComponentEdit): Record<string, Resolved> {
   const at = siteOf(doc, site);
   const found = at ? definitionOf(doc, at) : null;
-  if (!found) return {};
-  const pub = [...edit.params, ...edit.configurations.map((c) => c.input)];
-  const out: Record<string, Resolved> = {};
-  const host = new ValueEvaluator(doc);
-  const insertion = new Map<string, ExprValue>();
-  for (const o of editOverrides(edit)) {
-    const value = o.value as Json;
-    const id = String(((value.target as Json).parameter as Json).id);
-    const p = pub.find((x) => x.id === id);
-    if (!p) continue;
-    try {
-      insertion.set(id, host.evaluateDefinition(value.def as Json, p.name, kindTarget(p.kind, p.options) as never));
-    } catch (e) {
-      out[id] = { ok: false, message: e instanceof ValuePause ? e.message : messageOf(e) };
-    }
-  }
-  let inner: ValueEvaluator;
-  try {
-    inner = new ValueEvaluator(found.definition, insertion);
-  } catch (e) {
-    for (const p of edit.params) out[p.id] ??= { ok: false, message: messageOf(e) };
-    return out;
-  }
-  for (const p of edit.params) {
-    if (out[p.id]) continue;
-    try {
-      out[p.id] = {
-        ok: true,
-        text: storedText(p.kind, toStored(inner.parameter(p.id), kindTarget(p.kind, p.options) as never)),
-      };
-    } catch (e) {
-      out[p.id] = { ok: false, message: messageOf(e) };
-    }
-  }
-  return out;
+  return found ? resolvedFields(doc, found.definition, edit) : {};
 }
+

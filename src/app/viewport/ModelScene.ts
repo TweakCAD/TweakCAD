@@ -867,12 +867,14 @@ export class ModelScene {
 
   /**
    * The item under `raycaster`'s ray. Points come before curves, curves and
-   * edges before surfaces, and anything translucent (a region, a plane) in
-   * front of the nearest face before that face: the face is opaque, so what
-   * lies behind it is not what the user meant. A standard plane is picked
-   * over a face only when it lies in front of it; a face on the plane is
-   * picked instead. A region behind an opaque face is not picked even where
-   * faces are not (see `setRegionsOccluded`).
+   * edges before surfaces, and anything translucent (a region, a construction
+   * plane) in front of the nearest face before that face: the face is
+   * opaque, so what lies behind it is not what the user meant. A standard
+   * plane is picked only where the ray meets no face: drawn large and
+   * see-through across the model, it would otherwise take clicks meant for
+   * the faces it spans; the browser picks it anywhere. A region behind an
+   * opaque face is not picked even where faces are not (see
+   * `setRegionsOccluded`).
    *
    * `threshold` is the line and point tolerance in scene units. With
    * `pixelAt` (the scene units per screen pixel at a point), a line or point
@@ -929,8 +931,8 @@ export class ModelScene {
       if (tag.kind === 'face' && !faceShown(h)) continue;
       if (tag.kind !== 'face' && h.distance > nearestFace + slack) continue;
       if (tag.kind === 'region' && h.distance > regionLimit + regionSlack) continue;
-      // Between a standard plane and a face the nearer wins; a face lying on the plane wins over it.
-      if (tag.kind === 'standard' && h.distance >= nearestFace - slack) continue;
+      // A face under the ray wins over a standard plane, in front of it or not.
+      if (tag.kind === 'standard' && Number.isFinite(nearestFace)) continue;
       const item = itemOf(tag, h);
       if (!item) continue;
       const order = PICK_ORDER[tag.kind];

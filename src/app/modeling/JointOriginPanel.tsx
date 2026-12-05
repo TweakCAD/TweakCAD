@@ -11,7 +11,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Crosshair } from 'lucide-react';
 import type { PanelProps } from '../AppShell';
 import { candidateOf } from '../assembly/commit';
-import { offsetOf, worldOf } from '../assembly/facePlacement';
+import { clickedOffset, offsetOf, worldOf } from '../assembly/facePlacement';
 import { anglesOf, parseTriple, placementOf, quaternionFromAngles, tidy } from '../assembly/placement';
 import type { SelectionItem } from '../selection';
 import type { ViewportPointer } from '../viewport/Viewport';
@@ -92,10 +92,9 @@ export function JointOriginPanel({ services, request, viewport, close }: PanelPr
       }
       const place = await pickFor(services, { part: setup.part, feature: setup.id }, item);
       if (!place) return;
-      const hit = e && viewport ? viewport.planePoint(e.clientX, e.clientY, frame) : null;
       setHint(null);
       setArmed(false);
-      update({ place, position: [hit ? dragged(hit.uv[0]) : '0', hit ? dragged(hit.uv[1]) : '0', '0'] });
+      update({ place, position: clickedOffset(e && viewport ? viewport.planePoint(e.clientX, e.clientY, frame) : null) });
     })();
   };
 
