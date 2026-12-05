@@ -90,8 +90,9 @@ export function definitionName(doc: Doc, of: unknown): string {
 /** What an insertion of `of` with `overrides` is called: a component's designation (16.4), or else the name of what it places. */
 export function insertionName(doc: Doc, of: unknown, overrides: readonly Json[]): string {
   if (isPlainObject(of) && isPlainObject(of.component)) {
-    const definition = ((libraryEntryOf(doc, of.component.value)?.content as Json | undefined)?.inline as Json | undefined)
-      ?.definition;
+    const definition = (
+      (libraryEntryOf(doc, of.component.value)?.content as Json | undefined)?.inline as Json | undefined
+    )?.definition;
     const designation = isPlainObject(definition) ? componentDesignation(doc, definition as Doc, overrides) : null;
     if (designation) return designation;
   }

@@ -501,8 +501,14 @@ export class ModelScene {
   private buildJointOrigin(parent: THREE.Group, o: JointOriginDisplay): void {
     const s = CONSTRUCTION_PLANE_SIZE / 6;
     const geom = new THREE.BufferGeometry();
-    geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, s, 0, 0, 0, 0, 0, 0, s, 0, 0, 0, 0, 0, 0, s]), 3));
-    geom.setAttribute('color', new THREE.BufferAttribute(new Float32Array([1, 0, 0, 1, 0, 0, 0, 0.7, 0, 0, 0.7, 0, 0, 0, 1, 0, 0, 1]), 3));
+    geom.setAttribute(
+      'position',
+      new THREE.BufferAttribute(new Float32Array([0, 0, 0, s, 0, 0, 0, 0, 0, 0, s, 0, 0, 0, 0, 0, 0, s]), 3),
+    );
+    geom.setAttribute(
+      'color',
+      new THREE.BufferAttribute(new Float32Array([1, 0, 0, 1, 0, 0, 0, 0.7, 0, 0, 0.7, 0, 0, 0, 1, 0, 0, 1]), 3),
+    );
     const triad = new THREE.LineSegments(geom, new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false }));
     triad.applyMatrix4(frameMatrix(o.frame));
     triad.renderOrder = ORDER.construction;

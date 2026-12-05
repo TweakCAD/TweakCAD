@@ -57,7 +57,8 @@ export function readJointOrigin(doc: Doc, part: string, id: string): JointOrigin
   const read = fieldReader(doc);
   const attach = isPlainObject(frame.attach) ? frame.attach : null;
   const support = attach && Array.isArray(attach.support) && attach.support.length === 1 ? attach.support[0] : null;
-  const onPlane = !!attach && isPlainObject(support) && read.choice(attach.mode) === 'plane' && attach.xAxis === undefined;
+  const onPlane =
+    !!attach && isPlainObject(support) && read.choice(attach.mode) === 'plane' && attach.xAxis === undefined;
   if (!isPlainObject(frame.fixed) && !onPlane) return null;
   const placed = readPlacementText(exprText(onPlane ? attach?.offset : (frame.fixed as Json).placement));
   const angles = placed ? anglesOfRotationText(placed.rotation) : null;
@@ -106,7 +107,10 @@ export function jointOriginCommand(
   const heldPlacement = oldAttach?.offset ?? oldFixed?.placement;
   const placementId = keepId(heldPlacement);
   const placement = { id: placementId, def: namesBound(doc, { part, feature: '', self: placementId }, text) };
-  const literal = (t: string, kept: unknown) => ({ id: keepId(kept), def: { expr: { text: t, grammar: GRAMMAR, refs: {} } } });
+  const literal = (t: string, kept: unknown) => ({
+    id: keepId(kept),
+    def: { expr: { text: t, grammar: GRAMMAR, refs: {} } },
+  });
   const frame = form.place
     ? {
         attach: {

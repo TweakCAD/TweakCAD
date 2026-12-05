@@ -289,7 +289,10 @@ export function mateInput(mate: NonNullable<DeriveMate>, values: ValueSlots): Js
       attach: {
         support: [mate.frame.reference],
         mode: values.choice(['mate', 'frame', 'attach', 'mode'], 'plane'),
-        offset: values.literal(['mate', 'frame', 'attach', 'offset'], `placement(vector(0 mm, 0 mm, 0 mm), ${IDENTITY_ROTATION})`),
+        offset: values.literal(
+          ['mate', 'frame', 'attach', 'offset'],
+          `placement(vector(0 mm, 0 mm, 0 mm), ${IDENTITY_ROTATION})`,
+        ),
         flip: values.flag(['mate', 'frame', 'attach', 'flip'], false),
       },
     },
@@ -311,7 +314,11 @@ export function sourceJointOrigins(doc: Doc, source: DeriveSource | null): { id:
   if (!source || 'assembly' in source) return [];
   const component = componentOfSource(doc, source);
   const holder = component ?? doc;
-  const id = component ? (isPlainObject((component.root as Json | undefined)?.part) ? String(((component.root as Json).part as Json).id) : '') : (source as { part: string }).part;
+  const id = component
+    ? isPlainObject((component.root as Json | undefined)?.part)
+      ? String(((component.root as Json).part as Json).id)
+      : ''
+    : (source as { part: string }).part;
   const part = ((holder.parts as Json[] | undefined) ?? []).find((p) => p.id === id);
   return ((part?.jointOrigins as Json[] | undefined) ?? []).map((o, i) => ({
     id: String(o.id),
@@ -349,7 +356,8 @@ export function formParameters(doc: Doc, form: Pick<DeriveForm, 'source' | 'valu
   };
 }
 
-const targetOf = (o: Json): unknown => (((o.value as Json | undefined)?.target as Json | undefined)?.parameter as Json | undefined)?.id;
+const targetOf = (o: Json): unknown =>
+  (((o.value as Json | undefined)?.target as Json | undefined)?.parameter as Json | undefined)?.id;
 
 /** The values and rows a derive's overrides set, by parameter id. */
 function fieldsOf(doc: Doc, source: DeriveSource, overrides: readonly Json[]): Pick<DeriveForm, 'values' | 'rows'> {
@@ -368,5 +376,10 @@ function deriveOverrides(doc: Doc, target: FeatureTarget, form: DeriveForm): Jso
   const fields = formParameters(doc, form);
   const shown = new Set([...fields.params.map((p) => p.id), ...fields.configurations.map((c) => c.input.id)]);
   const others = kept.filter((o) => !shown.has(targetOf(o) as string));
-  return boundOverrides(doc, { part: target.part, feature: target.feature }, [...others, ...editOverrides(fields)], kept);
+  return boundOverrides(
+    doc,
+    { part: target.part, feature: target.feature },
+    [...others, ...editOverrides(fields)],
+    kept,
+  );
 }

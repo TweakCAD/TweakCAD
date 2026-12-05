@@ -71,7 +71,12 @@ function mateFrame(ctx: BuildContext, variant: Variant, mate: Json): Frame {
 
 /** The rigid that takes the source's mate frame onto `host`, the two meeting: z opposed, x along x. */
 function mated(host: Frame, mate: Frame): Rigid {
-  const met: Frame = { origin: host.origin, x: host.x, y: host.y.map((c) => -c) as Frame['y'], normal: host.normal.map((c) => -c) as Frame['normal'] };
+  const met: Frame = {
+    origin: host.origin,
+    x: host.x,
+    y: host.y.map((c) => -c) as Frame['y'],
+    normal: host.normal.map((c) => -c) as Frame['normal'],
+  };
   return compose(fromFrame(met), inverse(fromFrame(mate)));
 }
 

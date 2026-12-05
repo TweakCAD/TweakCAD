@@ -1357,7 +1357,13 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
     s.scheduler.setPreview(null);
     await settled(s);
     const r = s.editor.dispatch(
-      jointOriginCommand(s.editor.document, part, id, { ...form, place: placed.place, position: ['5', '6', '0'] }, newId),
+      jointOriginCommand(
+        s.editor.document,
+        part,
+        id,
+        { ...form, place: placed.place, position: ['5', '6', '0'] },
+        newId,
+      ),
     );
     expect(r.ok).toBe(true);
     display = await settled(s);

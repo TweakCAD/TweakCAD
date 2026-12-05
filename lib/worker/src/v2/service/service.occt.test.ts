@@ -766,7 +766,10 @@ describe('mating a derive', { timeout: 60_000 }, () => {
       const entry = d.embed(component);
       const host = d.part('Plate');
       const plate = host.box('60 mm', '60 mm', '4 mm');
-      const feature = host.derive({ component: { value: d.val('c', { c: entry }) } }, { frame: d.planeFrame(d.ref('face', plate, '+z')) });
+      const feature = host.derive(
+        { component: { value: d.val('c', { c: entry }) } },
+        { frame: d.planeFrame(d.ref('face', plate, '+z')) },
+      );
       const row = (host.json.timeline as Json[]).find((f) => f.id === feature) as Json;
       if (mate) (row.inputs as Json).mate = mate;
       const doc = d.document({ part: { id: host.id } });
@@ -789,9 +792,17 @@ describe('mating a derive', { timeout: 60_000 }, () => {
     })!;
     const picked = service.sourceReference({ part: byOrigin.host, feature: byOrigin.feature }, top)!;
     expect(picked).not.toBeNull();
-    expect(service.sourceReference({ part: byOrigin.host, feature: byOrigin.feature }, byOrigin.own.bodies[0]!.mesh.faces[0]!)).toBeNull();
+    expect(
+      service.sourceReference(
+        { part: byOrigin.host, feature: byOrigin.feature },
+        byOrigin.own.bodies[0]!.mesh.faces[0]!,
+      ),
+    ).toBeNull();
     // The block turned over and standing on the plate (its top, z = 2 … 8), the same by origin and by the picked face.
-    expect(byOrigin.bbox.map((v) => v.map((n) => Math.round(n * 1e6) / 1e6 + 0))).toEqual([[-5, -5, 2], [5, 5, 8]]);
+    expect(byOrigin.bbox.map((v) => v.map((n) => Math.round(n * 1e6) / 1e6 + 0))).toEqual([
+      [-5, -5, 2],
+      [5, 5, 8],
+    ]);
     const byFace = build({ frame: byOrigin.d.planeFrame(picked.reference) }, picked.names);
     expect(byFace.bbox).toEqual(byOrigin.bbox);
     expect(byFace.volume).toBeCloseTo(600, 6);
@@ -806,8 +817,12 @@ describe('derived components', { timeout: 60_000 }, () => {
     part.parameter('size', '38 mm');
     const motor = part.box('10 mm', '10 mm', '10 mm');
     part.box('4 mm', '4 mm', '4 mm', [20, 0, 0]);
-    const attr = (target: Json, properties: Json) => (part.json.attributes as Json[]).push({ id: lib.id('attr'), target, properties });
-    attr(lib.ref('body', motor, 'body', [], [indexItem(0) as Json]), { color: lib.val('"#2f3237"'), name: lib.val('"Motor"') });
+    const attr = (target: Json, properties: Json) =>
+      (part.json.attributes as Json[]).push({ id: lib.id('attr'), target, properties });
+    attr(lib.ref('body', motor, 'body', [], [indexItem(0) as Json]), {
+      color: lib.val('"#2f3237"'),
+      name: lib.val('"Motor"'),
+    });
     attr({ object: { part: { id: part.id } } }, { bom: lib.val('"purchased"') });
     part.json.properties = { designation: { type: 'text', value: lib.val(JSON.stringify('Motor {size}')) } };
     const component = lib.document({ part: { id: part.id } });

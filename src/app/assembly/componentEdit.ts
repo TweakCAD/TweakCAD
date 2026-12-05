@@ -255,7 +255,8 @@ export function componentEditCommands(
   }
   // Targets read back from the stored set carry no names; written again unchanged, the set stays as stored.
   const targetNames = edit.targets && edit.operation !== 'new' ? namesOf(edit.targets) : {};
-  if (edit.targets && isPlainObject(operation)) operation.targets = targetsInput(edit.operation === 'new' ? [] : edit.targets);
+  if (edit.targets && isPlainObject(operation))
+    operation.targets = targetsInput(edit.operation === 'new' ? [] : edit.targets);
   const frame = inputs.frame as Json | undefined;
   const rotation = edit.placement ? parseTriple(edit.placement.rotation) : null;
   const plane = planeOf(doc, frame);
@@ -268,7 +269,10 @@ export function componentEditCommands(
     const literal = (text: string, kept: unknown) =>
       isPlainObject(kept) && exprText(kept) === text
         ? kept
-        : { id: isPlainObject(kept) && typeof kept.id === 'string' ? kept.id : newId('val'), def: { expr: { text, grammar: GRAMMAR, refs: {} } } };
+        : {
+            id: isPlainObject(kept) && typeof kept.id === 'string' ? kept.id : newId('val'),
+            def: { expr: { text, grammar: GRAMMAR, refs: {} } },
+          };
     inputs.frame = edit.place
       ? {
           attach: {
@@ -355,4 +359,3 @@ export function resolvedValues(doc: Doc, site: ComponentSite, edit: ComponentEdi
   const found = at ? definitionOf(doc, at) : null;
   return found ? resolvedFields(doc, found.definition, edit) : {};
 }
-

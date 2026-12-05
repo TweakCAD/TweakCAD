@@ -10,7 +10,14 @@ import type { PanelProps } from '../AppShell';
 import { Actions, Check, ErrorLine, ExprField, PanelCard, PickList, Select, ToggleRow } from '../modeling/panelKit';
 import { ComponentParameters } from './ComponentParameters';
 import { resolvedFields } from './parameterFields';
-import { useClicks, useFeaturePanel, usePicking, useShownPicks, useTreeClicks, type PanelSpec } from '../modeling/usePanel';
+import {
+  useClicks,
+  useFeaturePanel,
+  usePicking,
+  useShownPicks,
+  useTreeClicks,
+  type PanelSpec,
+} from '../modeling/usePanel';
 import { TARGET_PICKING, TargetBodies, toggleTarget } from '../modeling/TargetBodies';
 import type { SelectionItem } from '../selection';
 import { usePlacementGizmo, type GizmoMode } from '../modeling/usePlacementGizmo';
@@ -60,8 +67,8 @@ export function DerivePanel(props: PanelProps) {
       : armed === 'mate'
         ? { kinds: ['face'], standardPlanes: false }
         : targeting
-        ? TARGET_PICKING
-        : { kinds: [], standardPlanes: false },
+          ? TARGET_PICKING
+          : { kinds: [], standardPlanes: false },
   );
   useShownPicks(services, panel?.target.part ?? null, [
     ...(panel?.form.place ? [panel.form.place.reference] : []),
@@ -97,7 +104,9 @@ export function DerivePanel(props: PanelProps) {
           }
           setHint(null);
           setArmed(null);
-          panel.update({ mate: { frame: { reference: picked.reference, names: picked.names, label: 'Face of the component' } } });
+          panel.update({
+            mate: { frame: { reference: picked.reference, names: picked.names, label: 'Face of the component' } },
+          });
         });
       return;
     }
@@ -153,7 +162,12 @@ export function DerivePanel(props: PanelProps) {
     label: s.label,
   }));
   return (
-    <PanelCard title="Derive" icon={<Copy size={14} color={H.indigo} />} onClose={close} wide={fields.params.length > 0}>
+    <PanelCard
+      title="Derive"
+      icon={<Copy size={14} color={H.indigo} />}
+      onClose={close}
+      wide={fields.params.length > 0}
+    >
       {sources.length === 0 ? (
         <div style={{ fontSize: 12, color: T.textTertiary }}>There is no other part to derive from yet.</div>
       ) : (
@@ -173,7 +187,7 @@ export function DerivePanel(props: PanelProps) {
         armed={armed === 'place'}
         onArm={() => setArmed('place')}
         onRemove={() => panel.update({ place: null, flip: false })}
-        empty={armed === 'place' ? 'Click a plane or a flat face' : 'The part\'s origin'}
+        empty={armed === 'place' ? 'Click a plane or a flat face' : "The part's origin"}
       />
       {form.place && <Check label="Flip" checked={form.flip} onChange={(flip) => panel.update({ flip })} />}
       <MateSelect
@@ -186,9 +200,27 @@ export function DerivePanel(props: PanelProps) {
         }}
         onPick={() => setArmed('mate')}
       />
-      <ExprField label={form.place ? 'X on the face' : 'X'} value={form.x} unit="mm" onChange={(x) => panel.update({ x })} onEnter={panel.confirm} />
-      <ExprField label={form.place ? 'Y on the face' : 'Y'} value={form.y} unit="mm" onChange={(y) => panel.update({ y })} onEnter={panel.confirm} />
-      <ExprField label={form.place ? 'Offset' : 'Z'} value={form.z} unit="mm" onChange={(z) => panel.update({ z })} onEnter={panel.confirm} />
+      <ExprField
+        label={form.place ? 'X on the face' : 'X'}
+        value={form.x}
+        unit="mm"
+        onChange={(x) => panel.update({ x })}
+        onEnter={panel.confirm}
+      />
+      <ExprField
+        label={form.place ? 'Y on the face' : 'Y'}
+        value={form.y}
+        unit="mm"
+        onChange={(y) => panel.update({ y })}
+        onEnter={panel.confirm}
+      />
+      <ExprField
+        label={form.place ? 'Offset' : 'Z'}
+        value={form.z}
+        unit="mm"
+        onChange={(z) => panel.update({ z })}
+        onEnter={panel.confirm}
+      />
       {!form.rotation &&
         (['X', 'Y', 'Z'] as const).map((axis, i) => (
           <ExprField

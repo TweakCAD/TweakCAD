@@ -290,7 +290,15 @@ describe('core.derive', () => {
 
   it('mates a joint origin of the source against a face of the host, and follows both', () => {
     // A 10 × 10 × h block (centred on its origin) with a "Mount" on its top face; a 60 × 60 × 4 plate.
-    type Opts = { h?: string; plate?: string; flip?: boolean; at?: [number, number, number]; turnZ?: number; width?: string; frame?: boolean };
+    type Opts = {
+      h?: string;
+      plate?: string;
+      flip?: boolean;
+      at?: [number, number, number];
+      turnZ?: number;
+      width?: string;
+      frame?: boolean;
+    };
     const build = (o: Opts = {}) => {
       const d = new Docs();
       const source = d.part('Block');
@@ -302,11 +310,11 @@ describe('core.derive', () => {
       const host = d.part('Plate');
       const t = host.parameter('t', o.plate ?? '4 mm');
       const plate = host.box('60 mm', '60 mm', t);
-      const overrides = [
-        ...(o.h ? [d.override(h, o.h)] : []),
-        ...(o.width ? [d.override(width, o.width)] : []),
-      ];
-      const feature = host.derive({ part: { id: source.id } }, { overrides, frame: d.planeFrame(d.ref('face', plate, '+z'), { flip: o.flip, at: o.at, turnZ: o.turnZ }) });
+      const overrides = [...(o.h ? [d.override(h, o.h)] : []), ...(o.width ? [d.override(width, o.width)] : [])];
+      const feature = host.derive(
+        { part: { id: source.id } },
+        { overrides, frame: d.planeFrame(d.ref('face', plate, '+z'), { flip: o.flip, at: o.at, turnZ: o.turnZ }) },
+      );
       const row = (host.json.timeline as Json[]).find((f) => f.id === feature) as Json;
       (row.inputs as Json).mate = o.frame
         ? { frame: d.planeFrame(d.ref('face', block, '+z')) }

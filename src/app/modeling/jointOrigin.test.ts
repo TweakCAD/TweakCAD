@@ -24,7 +24,12 @@ describe('joint origins of a part', () => {
     const { editor, part, newId } = setup();
     const id = editor.newId('jor');
     const place = { reference: { standard: { name: 'xz' } }, names: {}, label: 'XZ plane' };
-    const form = { ...newJointOriginForm('Mount'), place, flip: true, position: ['1', '2', '3'] as [string, string, string] };
+    const form = {
+      ...newJointOriginForm('Mount'),
+      place,
+      flip: true,
+      position: ['1', '2', '3'] as [string, string, string],
+    };
     expect(jointOriginProblem(form)).toBeNull();
     expect(editor.dispatch(jointOriginCommand(editor.document, part, id, form, newId)).ok).toBe(true);
     expect(jointOriginsOf(editor.document, part)).toEqual([{ id, name: 'Mount' }]);
@@ -40,7 +45,10 @@ describe('joint origins of a part', () => {
 
     const before = ((editor.document.parts as Json[])[0] as Json).jointOrigins as Json[];
     const offsetId = (((before[0] as Json).frame as Json).attach as Json).offset as Json;
-    const edited = { ...readJointOrigin(editor.document, part, id)!, rotation: ['0', '0', '90'] as [string, string, string] };
+    const edited = {
+      ...readJointOrigin(editor.document, part, id)!,
+      rotation: ['0', '0', '90'] as [string, string, string],
+    };
     expect(editor.dispatch(jointOriginCommand(editor.document, part, id, edited, newId)).ok).toBe(true);
     const after = (((editor.document.parts as Json[])[0] as Json).jointOrigins as Json[])[0] as Json;
     // The offset keeps its value id through the edit.

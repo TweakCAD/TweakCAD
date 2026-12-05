@@ -40,7 +40,10 @@ function compute(host: Doc, component: Doc, overrides: readonly Json[]): string 
         ...(p.quantity !== undefined ? { quantity: p.quantity } : {}),
         ...(Array.isArray(p.options) ? { options: p.options } : {}),
       };
-      insertion.set(String(p.id), hostValues(host).evaluateDefinition(value.def as Json, String(p.name), type as never));
+      insertion.set(
+        String(p.id),
+        hostValues(host).evaluateDefinition(value.def as Json, String(p.name), type as never),
+      );
     }
     return designationOf(part, new ValueEvaluator(component, insertion));
   } catch {

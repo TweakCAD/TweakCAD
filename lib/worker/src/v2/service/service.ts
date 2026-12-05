@@ -928,10 +928,13 @@ export class EvaluationService {
     if (!def || !level) return null;
     const chain = Array.isArray(level.chain) ? (level.chain as Json[]) : [];
     const at = chain.findIndex(
-      (step) => isPlainObject((step.key as Json | undefined)?.derive) && (step.op as Json | undefined)?.id === scope.feature,
+      (step) =>
+        isPlainObject((step.key as Json | undefined)?.derive) && (step.op as Json | undefined)?.id === scope.feature,
     );
     if (at < 0) return null;
-    const found = this.entitiesByFinest(def).get(this.ev.names.intern({ ...level, chain: chain.slice(0, at) } as never));
+    const found = this.entitiesByFinest(def).get(
+      this.ev.names.intern({ ...level, chain: chain.slice(0, at) } as never),
+    );
     if (!found) return null;
     const record = writeRecord(found, def.result.state, def.ev.adapter);
     return { reference: { entity: record }, names: this.namesFor(record) };
@@ -1955,7 +1958,9 @@ export class EvaluationService {
     const result = this.stateOf(def, before);
     const state = result.state;
     const styles =
-      result === def.shown ? def.styles : new PartStyles(def.ev, def.row, state, this.inheritedFrom(def.result, def.ev));
+      result === def.shown
+        ? def.styles
+        : new PartStyles(def.ev, def.row, state, this.inheritedFrom(def.result, def.ev));
     const definition: Scope = { definition: def.index };
     const bodies = shownBodies(ev, state, result.shapes, def.steps).map((b): ListedBody => {
       const props = styles.body(b.entity);

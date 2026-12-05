@@ -911,7 +911,8 @@ describe('assembly rows', () => {
     run(editor, { type: 'removePartRow', row: origin.id });
     expect(at(editor, ids.part).jointOrigins).toEqual([]);
     expect(
-      refused(editor, { type: 'addPartRow', part: ids.part, table: 'jointOrigins', row: { id: t.id('jnt') } }).error.code,
+      refused(editor, { type: 'addPartRow', part: ids.part, table: 'jointOrigins', row: { id: t.id('jnt') } }).error
+        .code,
     ).toBe('bad-argument');
   });
 });

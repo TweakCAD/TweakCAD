@@ -48,7 +48,11 @@ export function JointOriginPanel({ services, request, viewport, close }: PanelPr
     }
     const part = activePart(services);
     if (!part) return null;
-    return { part, id: editor.newId('jor'), form: newJointOriginForm(`Origin ${jointOriginsOf(doc, part).length + 1}`) };
+    return {
+      part,
+      id: editor.newId('jor'),
+      form: newJointOriginForm(`Origin ${jointOriginsOf(doc, part).length + 1}`),
+    };
     // The panel is keyed by its request: what it edits is settled when it opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -79,7 +83,12 @@ export function JointOriginPanel({ services, request, viewport, close }: PanelPr
   }, [form, setup, editor, scheduler]);
   useEffect(() => () => scheduler.setPreview(null), [scheduler]);
 
-  usePicking(services, armed ? { kinds: ['standard', 'construction', 'face'], standardPlanes: true } : { kinds: [], standardPlanes: false });
+  usePicking(
+    services,
+    armed
+      ? { kinds: ['standard', 'construction', 'face'], standardPlanes: true }
+      : { kinds: [], standardPlanes: false },
+  );
   useShownPicks(services, setup?.part ?? null, form?.place ? [form.place.reference] : []);
   const onClick = (item: SelectionItem | null, e?: ViewportPointer) => {
     if (!armed || !item || !setup) return;

@@ -91,8 +91,8 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
       : armed === 'mate'
         ? { kinds: ['face'], standardPlanes: false }
         : targeting
-        ? TARGET_PICKING
-        : { kinds: [], standardPlanes: false },
+          ? TARGET_PICKING
+          : { kinds: [], standardPlanes: false },
   );
   useShownPicks(services, derivePart, [
     ...(edit?.place ? [edit.place.reference] : []),
@@ -129,17 +129,24 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
       // A face of the component's previewed bodies: the frame of the source that meets the placement.
       const sourceReference = services.client.sourceReference;
       if (!('key' in item) || !sourceReference) return;
-      void sourceReference.call(services.client, { part: derivePart, feature: site.feature }, item.key).then((picked) => {
-        if (!picked) {
-          setHint("Click a face of the component's bodies");
-          return;
-        }
-        setHint(null);
-        setArmed(null);
-        setEdit((now) =>
-          now ? { ...now, mate: { frame: { reference: picked.reference, names: picked.names, label: 'Face of the component' } } } : now,
-        );
-      });
+      void sourceReference
+        .call(services.client, { part: derivePart, feature: site.feature }, item.key)
+        .then((picked) => {
+          if (!picked) {
+            setHint("Click a face of the component's bodies");
+            return;
+          }
+          setHint(null);
+          setArmed(null);
+          setEdit((now) =>
+            now
+              ? {
+                  ...now,
+                  mate: { frame: { reference: picked.reference, names: picked.names, label: 'Face of the component' } },
+                }
+              : now,
+          );
+        });
       return;
     }
     if (!targeting) return;
@@ -187,7 +194,10 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
     if (!site || !edit) return;
     const timer = setTimeout(() => {
       if (committing.current) return;
-      const candidate = candidateOf(editor.document, componentEditCommands(editor.document, site, edit, (kind) => editor.newId(kind)));
+      const candidate = candidateOf(
+        editor.document,
+        componentEditCommands(editor.document, site, edit, (kind) => editor.newId(kind)),
+      );
       setError(candidate.ok ? null : candidate.message);
       scheduler.setPreview(candidate.ok ? candidate.doc : null);
     }, PREVIEW_DELAY);
@@ -251,7 +261,9 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
           services={services}
           part={derivePart ?? ''}
           feature={site.feature}
-          source={sourceKey(sourceOfFrom((findFeature(editor.document, site.feature)?.inputs as Json | undefined)?.from))}
+          source={sourceKey(
+            sourceOfFrom((findFeature(editor.document, site.feature)?.inputs as Json | undefined)?.from),
+          )}
           items={edit.items}
           onChange={({ items, names }) => update({ items, names })}
         />
@@ -269,7 +281,10 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
       )}
       {'feature' in site && edit.mate !== undefined && (
         <MateSelect
-          origins={sourceJointOrigins(editor.document, sourceOfFrom((findFeature(editor.document, site.feature)?.inputs as Json | undefined)?.from))}
+          origins={sourceJointOrigins(
+            editor.document,
+            sourceOfFrom((findFeature(editor.document, site.feature)?.inputs as Json | undefined)?.from),
+          )}
           mate={edit.mate}
           picking={armed === 'mate'}
           onChange={(mate) => {
@@ -279,9 +294,7 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
           onPick={() => setArmed('mate')}
         />
       )}
-      {edit.place && (
-        <Check label="Flip" checked={edit.flip ?? false} onChange={(f) => update({ flip: f })} />
-      )}
+      {edit.place && <Check label="Flip" checked={edit.flip ?? false} onChange={(f) => update({ flip: f })} />}
       {edit.placement && (
         <ToggleRow
           label="Handle"

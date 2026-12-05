@@ -67,7 +67,10 @@ function host(designation?: string) {
   if (designation !== undefined) {
     const own = structuredClone(c.doc);
     const root = (own.parts as Json[])[0] as Json;
-    const value = { id: editor.newId('val'), def: { expr: { text: JSON.stringify(designation), grammar: 1, refs: {} } } };
+    const value = {
+      id: editor.newId('val'),
+      def: { expr: { text: JSON.stringify(designation), grammar: 1, refs: {} } },
+    };
     root.properties = { ...(root.properties as Json), designation: { type: 'text', value } };
     c.doc = own;
   }
@@ -163,7 +166,11 @@ describe('Edit Component', () => {
     const operation = (command!.with as Json).operation as Json;
     expect(operation.targets).toEqual({ bodies: { set: [plate.reference] } });
     expect(command!.names).toEqual(plate.names);
-    const [asNew] = componentEditCommands(editor.document, site, { ...edit, operation: 'new', targets: [plate] }) as Json[];
+    const [asNew] = componentEditCommands(editor.document, site, {
+      ...edit,
+      operation: 'new',
+      targets: [plate],
+    }) as Json[];
     expect(((asNew!.with as Json).operation as Json).targets).toEqual({ all: {} });
     expect(asNew!.names).toBeUndefined();
   });
@@ -225,7 +232,9 @@ describe('Edit Component', () => {
     run(editor, insertComponentCommands(editor, embedded, { part }, []));
     run(editor, insertComponentCommands(editor, embedded, { part }, []));
     const derives = () =>
-      ((((editor.document.parts as Json[])[0] as Json).timeline as Json[]) ?? []).filter((f) => f.type === 'core.derive');
+      ((((editor.document.parts as Json[])[0] as Json).timeline as Json[]) ?? []).filter(
+        (f) => f.type === 'core.derive',
+      );
     expect(derives().map((f) => f.name)).toEqual(['20 wide block', '20 wide block']);
 
     // The Derive panel's new derive of the same component.
@@ -267,7 +276,12 @@ describe('Edit Component', () => {
     expect(fields.values).toEqual({ [width]: '', [height]: '' });
 
     const target = { part, feature: String(row().id), base: row().inputs as Json };
-    const built = buildDerive(editor.document, target, { ...form, values: { [width]: '25' } }, new ValueSlots(() => editor.newId('val')));
+    const built = buildDerive(
+      editor.document,
+      target,
+      { ...form, values: { [width]: '25' } },
+      new ValueSlots(() => editor.newId('val')),
+    );
     if (!built.ok) throw new Error(built.message);
     expect(writeFeature(editor, target, 'core.derive', built, 'Derive').ok).toBe(true);
     expect(row().name).toBe('25 wide block');
@@ -307,7 +321,13 @@ describe('Edit Component', () => {
     expect(attach.support).toEqual([place.reference]);
     run(editor, [{ type: 'replaceInput', feature: String(row().id), pointer: '', with: built.inputs }]);
     const again = readDerive(editor.document, part, row().inputs as Json)!;
-    expect(again).toMatchObject({ place: { reference: place.reference, label: 'XZ plane' }, flip: true, x: '5', y: '-2', z: '1' });
+    expect(again).toMatchObject({
+      place: { reference: place.reference, label: 'XZ plane' },
+      flip: true,
+      x: '5',
+      y: '-2',
+      z: '1',
+    });
     expect(again.angles).toEqual(['0', '30', '0']);
     expect(readDocument(editor.document).refused).toBe(false);
   });
@@ -337,7 +357,10 @@ describe('Edit Component', () => {
     expect(readDocument(editor.document).refused).toBe(false);
     run(editor, componentEditCommands(editor.document, site, { ...placed, place: null, flip: false }, newId));
     expect(((row().inputs as Json).frame as Json).fixed).toBeDefined();
-    expect(readComponentEdit(editor.document, site)!.placement).toEqual({ position: ['4', '5', '-1'], rotation: ['0', '45', '0'] });
+    expect(readComponentEdit(editor.document, site)!.placement).toEqual({
+      position: ['4', '5', '-1'],
+      rotation: ['0', '45', '0'],
+    });
   });
 
   it("reads a derive's operation set by a parameter, and keeps it until another is picked", () => {

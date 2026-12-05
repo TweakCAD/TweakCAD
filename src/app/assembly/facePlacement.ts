@@ -36,8 +36,9 @@ export function clickedOffset(hit: { uv: readonly [number, number] } | null): [s
 }
 
 export function worldOf(frame: FrameDisplay, offset: Placement, flip: boolean): Placement {
-  const m = frameMatrix(frame)
-    .multiply(new THREE.Matrix4().compose(new THREE.Vector3(...offset.position), q(offset.rotation), new THREE.Vector3(1, 1, 1)));
+  const m = frameMatrix(frame).multiply(
+    new THREE.Matrix4().compose(new THREE.Vector3(...offset.position), q(offset.rotation), new THREE.Vector3(1, 1, 1)),
+  );
   if (flip) m.multiply(FLIP);
   const p = new THREE.Vector3();
   const r = new THREE.Quaternion();
@@ -47,7 +48,11 @@ export function worldOf(frame: FrameDisplay, offset: Placement, flip: boolean): 
 
 /** The offset on a plane frame that puts the derive's frame where `world` says. */
 export function offsetOf(frame: FrameDisplay, world: Placement, flip: boolean): Placement {
-  const m = new THREE.Matrix4().compose(new THREE.Vector3(...world.position), q(world.rotation), new THREE.Vector3(1, 1, 1));
+  const m = new THREE.Matrix4().compose(
+    new THREE.Vector3(...world.position),
+    q(world.rotation),
+    new THREE.Vector3(1, 1, 1),
+  );
   if (flip) m.multiply(FLIP);
   const local = frameMatrix(frame).invert().multiply(m);
   const p = new THREE.Vector3();

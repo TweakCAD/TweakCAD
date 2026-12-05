@@ -30,7 +30,10 @@ export function MateSelect({
       options={[
         { id: '', label: "The component's origin" },
         ...origins.map((o) => ({ id: `origin:${o.id}`, label: o.name })),
-        { id: PICK, label: picking ? 'Click a face of the component' : picked ? 'Face of the component' : 'Pick on component…' },
+        {
+          id: PICK,
+          label: picking ? 'Click a face of the component' : picked ? 'Face of the component' : 'Pick on component…',
+        },
       ]}
       onChange={(id) => {
         if (id === PICK) onPick();

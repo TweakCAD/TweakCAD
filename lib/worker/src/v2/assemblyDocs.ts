@@ -220,7 +220,15 @@ export class PartDraft {
   /** A `core.derive` of every body of `from`, placed at `at`. */
   derive(
     from: Json,
-    o: { overrides?: Json[]; at?: V3; mirror?: string; op?: 'new' | 'join' | 'cut' | 'intersect'; keep?: boolean; items?: Json[]; frame?: Json } = {},
+    o: {
+      overrides?: Json[];
+      at?: V3;
+      mirror?: string;
+      op?: 'new' | 'join' | 'cut' | 'intersect';
+      keep?: boolean;
+      items?: Json[];
+      frame?: Json;
+    } = {},
   ): string {
     return this.add(
       this.d.feature('core.derive', {
@@ -229,7 +237,11 @@ export class PartDraft {
         items: o.items ? { items: makeSet(o.items) } : { all: {} },
         overrides: o.overrides ?? [],
         frame: o.frame ?? this.d.fixedFrame(o.at),
-        operation: { op: this.d.val(`"${o.op ?? 'new'}"`), targets: { all: {} }, keepTools: this.d.flag(o.keep ?? false) },
+        operation: {
+          op: this.d.val(`"${o.op ?? 'new'}"`),
+          targets: { all: {} },
+          keepTools: this.d.flag(o.keep ?? false),
+        },
         ...(o.mirror ? { mirror: { plane: { standard: { name: o.mirror } } } } : {}),
       }),
     );
