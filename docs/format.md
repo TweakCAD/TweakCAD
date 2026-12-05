@@ -323,7 +323,12 @@ joint, an attribute property) is a value object:
 ### 7.1 Part
 
 `{id: part_…, name, parameters, timeline, rollback, groups, sets,
-contexts, attributes, configurations, notes, properties}`:
+contexts, attributes, configurations, notes, properties, jointOrigins?}`:
+- `jointOrigins` (optional; absent, none): table of `{id: jor_…, name?,
+  frame: attached frame}`, as an assembly's (12.1), attached to the part's
+  own geometry and resolved at the end of its timeline: frames that a derive
+  of the part mates (11.1), so a component says how it is mounted (a motor's
+  flange, a board's underside, a bolt's head seat). They make no geometry.
 - `timeline`: ordered list of features.
 - `rollback`: `{"end": {}}` or `{"before": {"id": feat_… (must exist)}}`.
   The part is shown, and references made in that view are written, as it
@@ -1271,6 +1276,21 @@ opposite-hand part is made. A part that derives from itself, directly or
 through others, is an integrity error. Parts build on demand in dependency
 order, derive sources first.
 
+An optional `mate` places the source by a frame of its own rather than its
+origin: `{"origin": {"id": jor_…}}` names a joint origin of the derived part
+(7.1), or `{"frame": attached frame}` gives one whose supports are
+references written against the source's build (as `items` are). The mate
+frame, resolved in the source's build (its variant), **meets** the derive's
+`frame`: their origins coincide, their z axes are opposed and their x axes
+aligned, as two faces placed against each other; an attached `frame` with
+`flip` gives z axes aligned instead. The derived bodies are placed by the
+rigid that takes the mate frame there; then `mirror` applies as above.
+Without `mate`, the source's own frame is placed on `frame` as it is (z
+along z). A mate that does not resolve pauses the derive. `mate` was added
+to `core.derive` typeVersion 1 after documents with derives were written:
+an app that does not know it pauses a derive that has it, as with any input
+it does not read (18), and a derive without it builds as before.
+
 ## 12. Assemblies
 
 ### 12.1 Assembly
@@ -1288,8 +1308,9 @@ activePosition, explodedViews, attributes, notes, properties, solver}`:
   definition, whose entities carry the instance step in their `chain`. A
   definition's captured contexts and in-context features are shared by all
   its variants.
-- `jointOrigins`: table of `{id: jor_…, frame: attached frame}` with
-  references scoped through instance paths.
+- `jointOrigins`: table of `{id: jor_…, name?, frame: attached frame}` with
+  references scoped through instance paths; `name` is optional text an
+  editor shows (absent, it numbers the origin).
 - `joints`: table of `{id: jnt_…, kind, a, b, limits, rest, state,
   suppressed, name}`: `name` (optional text; absent, an editor labels the
   joint by its kind and its number among the assembly's joints of that

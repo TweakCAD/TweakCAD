@@ -29,6 +29,8 @@ export interface PanelRequest {
   regions?: readonly number[];
   /** A new move starts with Copy on: Duplicate. */
   copy?: boolean;
+  /** A row of a part the panel edits that is not a feature: a joint origin (7.1). */
+  row?: string;
 }
 
 /** A standard plane a section view can cut parallel to. */

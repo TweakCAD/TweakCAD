@@ -22,7 +22,7 @@ import {
   type RunContext,
 } from './common';
 import { dropFromFolders } from './folders';
-import type { AssemblyTable } from './types';
+import type { AssemblyTable, PartTable } from './types';
 
 const ASSEMBLY_TABLES: Record<AssemblyTable, string> = {
   instances: 'inst',
@@ -33,6 +33,10 @@ const ASSEMBLY_TABLES: Record<AssemblyTable, string> = {
   contactSets: 'set',
   positions: 'pos',
   explodedViews: 'exp',
+};
+
+const PART_TABLES: Record<PartTable, string> = {
+  jointOrigins: 'jor',
 };
 
 function part(doc: Doc, id: string): RowAt {
@@ -91,6 +95,12 @@ function memberSet(members: unknown): Json {
   }
 }
 
+function partRow(doc: Doc, id: string): RowAt {
+  const at = findRow(doc, id, 'part row', Object.keys(PART_TABLES));
+  if (at.path[0] !== 'parts') throw new CommandError('not-found', `no part row ${id}`);
+  return at;
+}
+
 function assemblyRow(doc: Doc, id: string): RowAt {
   const at = findRow(doc, id, 'assembly row', Object.keys(ASSEMBLY_TABLES));
   if (at.path[0] !== 'assemblies') throw new CommandError('not-found', `no assembly row ${id}`);
@@ -122,6 +132,9 @@ export const structureHandlers: Handlers<
   | 'addAssemblyRow'
   | 'editAssemblyRow'
   | 'removeAssemblyRow'
+  | 'addPartRow'
+  | 'editPartRow'
+  | 'removePartRow'
   | 'setActivePosition'
 > = {
   renameDocument: {
@@ -328,6 +341,36 @@ export const structureHandlers: Handlers<
     label: (c, doc) => `Remove ${rowName(doc, c.row, 'row')}`,
     run(c, ctx) {
       removeRow(ctx, assemblyRow(ctx.doc, c.row));
+    },
+  },
+
+  addPartRow: {
+    label: (c) => `Add ${nameOf(c.row, c.table === 'jointOrigins' ? 'joint origin' : 'row')}`,
+    run(c, ctx) {
+      const kind = PART_TABLES[c.table];
+      if (!kind) throw new CommandError('bad-argument', `${String(c.table)} is not a part table`);
+      const owner = part(ctx.doc, c.part).path;
+      mergeNames(ctx, c.names);
+      // A part's tables of rows are optional (7.1): the first row makes the table.
+      const row = objectAt(ctx.draft, owner);
+      if (!Array.isArray(row[c.table])) row[c.table] = [];
+      insertRow(ctx, [...owner, c.table], requireRow(c.row, kind, 'row'), c.before, 'row');
+    },
+  },
+
+  editPartRow: {
+    label: (c, doc) => `Edit ${rowName(doc, c.row, 'row')}`,
+    run(c, ctx) {
+      const at = partRow(ctx.doc, c.row);
+      mergeNames(ctx, c.names);
+      mergeFields(objectAt(ctx.draft, at.path), c.set, c.unset);
+    },
+  },
+
+  removePartRow: {
+    label: (c, doc) => `Remove ${rowName(doc, c.row, 'row')}`,
+    run(c, ctx) {
+      removeRow(ctx, partRow(ctx.doc, c.row));
     },
   },
 

@@ -898,6 +898,22 @@ describe('assembly rows', () => {
     ).toBe('bad-argument');
     expect(refused(editor, { type: 'removeAssemblyRow', row: ids.extrude }).error.code).toBe('not-found');
   });
+
+  it("adds, edits and removes a part's joint origins (7.1), the first making the table", () => {
+    const { editor, ids, t } = setup();
+    const origin = { id: t.id('jor'), name: 'Mount', frame: t.fixedFrame() };
+    run(editor, { type: 'addPartRow', part: ids.part, table: 'jointOrigins', row: origin });
+    expect(at(editor, ids.part).jointOrigins).toEqual([origin]);
+    run(editor, { type: 'editPartRow', row: origin.id, set: { name: 'Flange' } });
+    expect(((at(editor, ids.part).jointOrigins as Json[])[0] as Json).name).toBe('Flange');
+    expect(readDocument(editor.document).refused).toBe(false);
+    expect(refused(editor, { type: 'editPartRow', row: ids.extrude, set: { name: 'x' } }).error.code).toBe('not-found');
+    run(editor, { type: 'removePartRow', row: origin.id });
+    expect(at(editor, ids.part).jointOrigins).toEqual([]);
+    expect(
+      refused(editor, { type: 'addPartRow', part: ids.part, table: 'jointOrigins', row: { id: t.id('jnt') } }).error.code,
+    ).toBe('bad-argument');
+  });
 });
 
 describe('the bus', () => {

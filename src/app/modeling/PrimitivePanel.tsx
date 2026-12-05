@@ -80,7 +80,7 @@ export const SHAPE_ICONS: Record<PrimitiveShape, (size: number, color: string) =
  * found (the preview may cover the face it was picked on). `found` sets it
  * for a plane just picked.
  */
-function usePlaneFrame(
+export function usePlaneFrame(
   services: AppServices,
   part: string | null,
   reference: Json | null,

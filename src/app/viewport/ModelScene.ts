@@ -14,6 +14,7 @@ import type {
   BodyDisplay,
   BodyMesh,
   ConstructionDisplay,
+  JointOriginDisplay,
   DefinitionDisplay,
   Display,
   FrameDisplay,
@@ -322,6 +323,7 @@ export class ModelScene {
     for (const body of d.bodies) this.buildBody(group, body, instance, override, d.threads);
     for (const sketch of d.sketches) this.buildSketch(group, sketch, instance);
     for (const c of d.construction) this.buildConstruction(group, c, instance);
+    for (const o of d.jointOrigins ?? []) this.buildJointOrigin(group, o);
     return group;
   }
 
@@ -493,6 +495,18 @@ export class ModelScene {
     }
     parent.add(group);
     this.sketches.push({ sketch, group, line, points: pointsMaterial });
+  }
+
+  /** A part's joint origin (7.1): its axes as a small triad, x red, y green, z blue; nothing to pick. */
+  private buildJointOrigin(parent: THREE.Group, o: JointOriginDisplay): void {
+    const s = CONSTRUCTION_PLANE_SIZE / 6;
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, s, 0, 0, 0, 0, 0, 0, s, 0, 0, 0, 0, 0, 0, s]), 3));
+    geom.setAttribute('color', new THREE.BufferAttribute(new Float32Array([1, 0, 0, 1, 0, 0, 0, 0.7, 0, 0, 0.7, 0, 0, 0, 1, 0, 0, 1]), 3));
+    const triad = new THREE.LineSegments(geom, new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false }));
+    triad.applyMatrix4(frameMatrix(o.frame));
+    triad.renderOrder = ORDER.construction;
+    parent.add(triad);
   }
 
   private buildConstruction(parent: THREE.Group, c: ConstructionDisplay, instance: InstanceRef | undefined): void {

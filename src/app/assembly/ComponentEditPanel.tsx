@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Puzzle, RotateCcw } from 'lucide-react';
 import type { PanelProps } from '../AppShell';
 import { useDocument } from '../hooks';
-import { Actions, ErrorLine, PanelCard, Row, Section, Select, ToggleRow } from '../modeling/panelKit';
+import { Actions, Check, ErrorLine, PanelCard, PickList, Row, Section, Select, ToggleRow } from '../modeling/panelKit';
 import { candidateOf, commitSolved } from './commit';
 import {
   componentEditCommands,
@@ -29,12 +29,17 @@ import type { PublicParameter } from './library';
 import { DeriveBodies } from './DeriveBodies';
 import type { Json } from '@tweakcad/editor';
 import { findFeature, partOfFeature } from '../features';
-import { sourceKey, sourceOfFrom } from './derive';
+import { sourceJointOrigins, sourceKey, sourceOfFrom } from './derive';
+import { MateSelect } from './MateSelect';
 import { TARGET_PICKING, TargetBodies, toggleTarget } from '../modeling/TargetBodies';
 import { useClicks, usePicking, useShownPicks, useTreeClicks } from '../modeling/usePanel';
 import type { SelectionItem } from '../selection';
 import { usePlacementGizmo, type GizmoMode } from '../modeling/usePlacementGizmo';
-import { anglesOf, parseTriple, placementOf, tidy } from './placement';
+import { anglesOf, parseTriple, placementOf, quaternionFromAngles, tidy } from './placement';
+import { offsetOf, worldOf } from './facePlacement';
+import { usePlaneFrame } from '../modeling/PrimitivePanel';
+import { kindOf, pickFor, planeFrameOf } from '../modeling/picks';
+import type { ViewportPointer } from '../viewport/Viewport';
 
 /** A gizmo's drag written to a field: to 0.01 mm or 0.01°. */
 const dragged = (n: number): string => tidy(Math.round(n * 100) / 100);
@@ -81,14 +86,74 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
   const doc = useDocument(editor);
 
   // A derive's target bodies: a click on a body of its part adds it or drops it while the list is armed.
-  const [armed, setArmed] = useState(false);
+  const [armed, setArmed] = useState<'place' | 'mate' | 'targets' | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const derivePart = site && 'feature' in site ? partOfFeature(editor.document, site.feature) : null;
-  const targeting = armed && derivePart !== null && !!edit?.targets && edit.operation !== 'new';
-  usePicking(services, targeting ? TARGET_PICKING : { kinds: [], standardPlanes: false });
-  useShownPicks(services, derivePart, edit?.targets && edit.operation !== 'new' ? edit.targets.map((t) => t.reference) : []);
-  const onClick = (item: SelectionItem | null) => {
-    if (!targeting || !item || !site || !('feature' in site) || !derivePart) return;
+  const targeting = armed === 'targets' && derivePart !== null && !!edit?.targets && edit.operation !== 'new';
+  usePicking(
+    services,
+    armed === 'place'
+      ? { kinds: ['standard', 'construction', 'face'], standardPlanes: true }
+      : armed === 'mate'
+        ? { kinds: ['face'], standardPlanes: false }
+        : targeting
+        ? TARGET_PICKING
+        : { kinds: [], standardPlanes: false },
+  );
+  useShownPicks(services, derivePart, [
+    ...(edit?.place ? [edit.place.reference] : []),
+    ...(edit?.targets && edit.operation !== 'new' ? edit.targets.map((t) => t.reference) : []),
+  ]);
+  const onClick = (item: SelectionItem | null, e?: ViewportPointer) => {
+    if (!item || !site || !('feature' in site) || !derivePart) return;
+    if (armed === 'place') {
+      // A plane or a flat face: the component stands on it where it was clicked.
+      const feature = site.feature;
+      void (async () => {
+        const kind = kindOf(services.display.getState().display, item);
+        const frame = kind === 'standard' || kind === 'plane' || kind === 'face' ? await planeFrameOf(services, item) : null;
+        if (!frame) {
+          setHint(kind === 'face' ? 'This face is not flat' : 'Click a plane or a flat face');
+          return;
+        }
+        const place = await pickFor(services, { part: derivePart, feature }, item);
+        if (!place) return;
+        const hit = e && viewport ? viewport.planePoint(e.clientX, e.clientY, frame) : null;
+        setHint(null);
+        setArmed(null);
+        setEdit((now) =>
+          now?.placement
+            ? {
+                ...now,
+                place,
+                placement: {
+                  position: [hit ? dragged(hit.uv[0]) : '0', hit ? dragged(hit.uv[1]) : '0', '0'],
+                  rotation: now.placement.rotation,
+                },
+              }
+            : now,
+        );
+      })();
+      return;
+    }
+    if (armed === 'mate') {
+      // A face of the component's previewed bodies: the frame of the source that meets the placement.
+      const sourceReference = services.client.sourceReference;
+      if (!('key' in item) || !sourceReference) return;
+      void sourceReference.call(services.client, { part: derivePart, feature: site.feature }, item.key).then((picked) => {
+        if (!picked) {
+          setHint("Click a face of the component's bodies");
+          return;
+        }
+        setHint(null);
+        setArmed(null);
+        setEdit((now) =>
+          now ? { ...now, mate: { frame: { reference: picked.reference, names: picked.names, label: 'Face of the component' } } } : now,
+        );
+      });
+      return;
+    }
+    if (!targeting) return;
     void toggleTarget(services, { part: derivePart, feature: site.feature }, item).then((r) => {
       if ('hint' in r) setHint(r.hint);
       else {
@@ -101,18 +166,29 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
   const [handle, setHandle] = useState<GizmoMode>('translate');
   const at = edit?.placement ? parseTriple(edit.placement.position) : null;
   const turned = edit?.placement ? parseTriple(edit.placement.rotation) : null;
-  const dragging = usePlacementGizmo(viewport, at && turned ? placementOf(at, turned) : null, handle, (p) =>
-    setEdit((now) =>
-      now?.placement
-        ? {
-            ...now,
-            placement: {
-              position: p.position.map(dragged) as [string, string, string],
-              rotation: anglesOf(p.rotation).map(dragged) as [string, string, string],
-            },
-          }
-        : now,
-    ),
+  const [planeFrame] = usePlaneFrame(services, derivePart, edit?.place?.reference ?? null);
+  const flip = edit?.flip ?? false;
+  // On a plane the gizmo works in its frame: the fields are the offset on it and the turn before standing up.
+  const shown =
+    at && turned
+      ? edit?.place
+        ? planeFrame
+          ? worldOf(planeFrame, { position: at, rotation: quaternionFromAngles(...turned) }, flip)
+          : null
+        : placementOf(at, turned)
+      : null;
+  const dragging = usePlacementGizmo(viewport, shown, handle, (p) =>
+    setEdit((now) => {
+      if (!now?.placement) return now;
+      const local = now.place && planeFrame ? offsetOf(planeFrame, p, now.flip ?? false) : null;
+      return {
+        ...now,
+        placement: {
+          position: (local ? local.position : p.position).map(dragged) as [string, string, string],
+          rotation: anglesOf(local ? local.rotation : p.rotation).map(dragged) as [string, string, string],
+        },
+      };
+    }),
   );
   useClicks(services, viewport, onClick, dragging);
   useTreeClicks(services, onClick);
@@ -122,7 +198,7 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
     if (!site || !edit) return;
     const timer = setTimeout(() => {
       if (committing.current) return;
-      const candidate = candidateOf(editor.document, componentEditCommands(editor.document, site, edit));
+      const candidate = candidateOf(editor.document, componentEditCommands(editor.document, site, edit, (kind) => editor.newId(kind)));
       setError(candidate.ok ? null : candidate.message);
       scheduler.setPreview(candidate.ok ? candidate.doc : null);
     }, PREVIEW_DELAY);
@@ -144,7 +220,7 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
     void commitSolved(
       services,
       `Edit ${edit.label}`,
-      componentEditCommands(editor.document, site, edit),
+      componentEditCommands(editor.document, site, edit, (kind) => editor.newId(kind)),
       () => mounted.current,
     ).then((r) => {
       committing.current = false;
@@ -176,8 +252,8 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
       {derivePart && edit.targets && edit.operation !== 'new' && (
         <TargetBodies
           targets={edit.targets}
-          armed={armed}
-          onArm={() => setArmed(true)}
+          armed={armed === 'targets'}
+          onArm={() => setArmed('targets')}
           onChange={(targets) => update({ targets })}
         />
       )}
@@ -190,6 +266,32 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
           items={edit.items}
           onChange={({ items, names }) => update({ items, names })}
         />
+      )}
+      {'feature' in site && edit.place !== undefined && edit.placement && (
+        <PickList
+          label="Place on"
+          single
+          items={edit.place ? [edit.place] : []}
+          armed={armed === 'place'}
+          onArm={() => setArmed('place')}
+          onRemove={() => update({ place: null, flip: false })}
+          empty={armed === 'place' ? 'Click a plane or a flat face' : "The part's origin"}
+        />
+      )}
+      {'feature' in site && edit.mate !== undefined && (
+        <MateSelect
+          origins={sourceJointOrigins(editor.document, sourceOfFrom((findFeature(editor.document, site.feature)?.inputs as Json | undefined)?.from))}
+          mate={edit.mate}
+          picking={armed === 'mate'}
+          onChange={(mate) => {
+            setArmed(null);
+            update({ mate });
+          }}
+          onPick={() => setArmed('mate')}
+        />
+      )}
+      {edit.place && (
+        <Check label="Flip" checked={edit.flip ?? false} onChange={(f) => update({ flip: f })} />
       )}
       {edit.placement && (
         <ToggleRow

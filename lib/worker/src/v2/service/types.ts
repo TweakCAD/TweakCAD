@@ -189,11 +189,20 @@ export interface DefinitionDisplay {
   rollback: string | null;
   /** The part's designation (16.4) under the values of this build, when it has one. */
   designation?: string;
+  /** The part's joint origins (7.1) that resolve in this build, each with its frame in the part. */
+  jointOrigins?: JointOriginDisplay[];
   bodies: BodyDisplay[];
   sketches: SketchDisplay[];
   construction: ConstructionDisplay[];
   /** The cosmetic threads on its bodies' faces. */
   threads: ThreadDisplay[];
+}
+
+/** A part's joint origin (7.1): a frame a derive of the part mates. */
+export interface JointOriginDisplay {
+  id: string;
+  name?: string;
+  frame: FrameDisplay;
 }
 
 /** A placed part in an assembly, nested instances flattened: one per placed copy of a definition. */

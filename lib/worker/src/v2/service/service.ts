@@ -69,6 +69,7 @@ import {
 import type { AssemblyNode, AssemblyResult } from '../assembly';
 import { emptyPart, variantsOf, documentOf } from '../variants';
 import { deriveSourceOf } from '../deriveRecords';
+import { frameOf } from '../places';
 import { lift } from '../profiles';
 import { externalCandidates } from '../sketchExternal';
 import { QUANTITY, measureOperands, type Operand } from '../builders/measure';
@@ -108,6 +109,7 @@ import type {
   ExternalCandidates,
   FrameDisplay,
   InstanceDisplay,
+  JointOriginDisplay,
   ListedBody,
   SourceBodies,
   SourceBody,
@@ -885,27 +887,54 @@ export class EvaluationService {
       const source = typeof feature === 'string' ? deriveSourceOf(host, feature) : undefined;
       const def = source && this.definitions.find((d) => d.result === source);
       if (!def) return undefined;
-      const entity = this.bodiesByFinest(def).get(ev.names.intern({ ...level, chain: chain.slice(0, at) } as never));
+      const entity = this.entitiesByFinest(def).get(ev.names.intern({ ...level, chain: chain.slice(0, at) } as never));
       return entity ? inheritable(def.styles.body(entity)) : undefined;
     };
   }
 
-  private readonly finestBodies = new WeakMap<Definition, Map<string, NamedEntity>>();
+  private readonly finestEntities = new WeakMap<Definition, Map<string, NamedEntity>>();
 
-  /** A build's bodies by their finest name. */
-  private bodiesByFinest(def: Definition): Map<string, NamedEntity> {
-    let map = this.finestBodies.get(def);
+  /** A build's entities by their finest name. */
+  private entitiesByFinest(def: Definition): Map<string, NamedEntity> {
+    let map = this.finestEntities.get(def);
     if (!map) {
       map = new Map();
-      const state = def.result.state;
-      for (const key of state.bodies.keys()) {
-        const e = state.get(key);
-        const finest = e?.ladder.at(-1);
-        if (e && finest !== undefined) map.set(finest, e);
+      for (const e of def.result.state.entities.values()) {
+        const finest = e.ladder.at(-1);
+        if (finest !== undefined) map.set(finest, e);
       }
-      this.finestBodies.set(def, map);
+      this.finestEntities.set(def, map);
     }
     return map;
+  }
+
+  /**
+   * Where an entity a derive brought into `scope.part` comes from: the entity
+   * of the build the derive `scope.feature` copies whose finest name is the
+   * derived one's less that derive's step (and any after it), written against
+   * that build, as a derive's `mate` frame refers to it. Null for an entity
+   * that derive did not bring in.
+   */
+  sourceReference(scope: BeforeScope, key: Key): PickedEntity | null {
+    const entry = this.entries[key];
+    if (!entry || entry.type !== 'model') return null;
+    const host = this.definitionOfPart(scope.part);
+    if (scopeKey({ definition: host.index }) !== entry.scope) return null;
+    const entity = host.shown.state.get(entry.key);
+    const source = deriveSourceOf(host.result, scope.feature);
+    const def = source && this.definitions.find((d) => d.result === source);
+    const hash = entity?.ladder.at(-1);
+    const level = hash === undefined ? undefined : (this.ev.names.get(hash) as Json | undefined);
+    if (!def || !level) return null;
+    const chain = Array.isArray(level.chain) ? (level.chain as Json[]) : [];
+    const at = chain.findIndex(
+      (step) => isPlainObject((step.key as Json | undefined)?.derive) && (step.op as Json | undefined)?.id === scope.feature,
+    );
+    if (at < 0) return null;
+    const found = this.entitiesByFinest(def).get(this.ev.names.intern({ ...level, chain: chain.slice(0, at) } as never));
+    if (!found) return null;
+    const record = writeRecord(found, def.result.state, def.ev.adapter);
+    return { reference: { entity: record }, names: this.namesFor(record) };
   }
 
   // ---- display ----
@@ -1176,12 +1205,14 @@ export class EvaluationService {
       };
     });
     const designation = this.designationOf(def);
+    const jointOrigins = this.jointOriginsOf(def);
     return {
       index: def.index,
       part: def.part,
       variant: def.variant,
       rollback: def.rollback,
       ...(designation !== null ? { designation } : {}),
+      ...(jointOrigins.length > 0 ? { jointOrigins } : {}),
       bodies,
       sketches,
       construction,
@@ -2806,6 +2837,19 @@ export class EvaluationService {
    * part at the root, each part of the document once. Lines follow the order
    * parts are first met; a part's kind comes from its own attribute (16.1).
    */
+  /** A part's joint origins (7.1) as its shown build places them; one that does not resolve is left out. */
+  private jointOriginsOf(def: Definition): JointOriginDisplay[] {
+    return ((def.row.jointOrigins as Json[] | undefined) ?? []).flatMap((o) => {
+      try {
+        const frame = frameOf({ ev: def.ev, part: def.shown }, o.frame as Json);
+        return [{ id: String(o.id), ...(typeof o.name === 'string' ? { name: o.name } : {}), frame: frameOut(frame) }];
+      } catch (e) {
+        if (e instanceof FeaturePause || e instanceof ValuePause) return [];
+        throw e;
+      }
+    });
+  }
+
   /** A definition's designation (16.4) under the values of its build, or null. */
   private designationOf(def: Definition): string | null {
     return designationOf(def.row, def.ev.values);

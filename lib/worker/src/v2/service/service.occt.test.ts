@@ -752,6 +752,52 @@ describe('derive sources', { timeout: 60_000 }, () => {
   });
 });
 
+describe('mating a derive', { timeout: 60_000 }, () => {
+  it("writes a derived face as a reference into its source, which mates the derive as its source's joint origin does", () => {
+    // A component block 10 × 10 × 6 with a "Mount" on its top face, derived onto a plate's top face.
+    const lib = new Docs(6);
+    const part = lib.part('Block');
+    const block = part.box('10 mm', '10 mm', '6 mm');
+    const mount = lib.id('jor');
+    part.json.jointOrigins = [{ id: mount, name: 'Mount', frame: lib.planeFrame(lib.ref('face', block, '+z')) }];
+    const component = lib.document({ part: { id: part.id } });
+    const build = (mate: Json | null, names: Json = {}) => {
+      const d = new Docs();
+      const entry = d.embed(component);
+      const host = d.part('Plate');
+      const plate = host.box('60 mm', '60 mm', '4 mm');
+      const feature = host.derive({ component: { value: d.val('c', { c: entry }) } }, { frame: d.planeFrame(d.ref('face', plate, '+z')) });
+      const row = (host.json.timeline as Json[]).find((f) => f.id === feature) as Json;
+      if (mate) (row.inputs as Json).mate = mate;
+      const doc = d.document({ part: { id: host.id } });
+      doc.names = { ...(doc.names as Json), ...names };
+      readsClean(doc);
+      const display = service.evaluate(doc);
+      expect(display.pauses).toEqual([]);
+      const own = display.definitions.find((x) => x.part === host.id && x.variant === '')!;
+      const derived = own.bodies.find((b) => b.name !== 'Body 1')!;
+      const measures = service.bodyMeasures(derived.key)!;
+      return { host: host.id, feature, own, d, bbox: measures.bbox, volume: measures.volume };
+    };
+    const byOrigin = build({ origin: { id: mount } });
+    // The derived block's top face, picked: its reference written against the component's build.
+    const derived = byOrigin.own.bodies.find((b) => b.name !== 'Body 1')!;
+    const faces = [...new Set([...derived.mesh.faces])];
+    const top = faces.find((key) => {
+      const m = service.properties(key)?.measures;
+      return m?.normal !== undefined && Math.abs((m.normal as number[])[2] + 1) < 1e-9;
+    })!;
+    const picked = service.sourceReference({ part: byOrigin.host, feature: byOrigin.feature }, top)!;
+    expect(picked).not.toBeNull();
+    expect(service.sourceReference({ part: byOrigin.host, feature: byOrigin.feature }, byOrigin.own.bodies[0]!.mesh.faces[0]!)).toBeNull();
+    // The block turned over and standing on the plate (its top, z = 2 … 8), the same by origin and by the picked face.
+    expect(byOrigin.bbox.map((v) => v.map((n) => Math.round(n * 1e6) / 1e6 + 0))).toEqual([[-5, -5, 2], [5, 5, 8]]);
+    const byFace = build({ frame: byOrigin.d.planeFrame(picked.reference) }, picked.names);
+    expect(byFace.bbox).toEqual(byOrigin.bbox);
+    expect(byFace.volume).toBeCloseTo(600, 6);
+  });
+});
+
 describe('derived components', { timeout: 60_000 }, () => {
   it("draws derived bodies in their source's colour and name, and counts purchased new derives in the BOM", () => {
     // A purchased component: a 10 mm "Motor" in #2f3237 and a 4 mm cube, with a designation.

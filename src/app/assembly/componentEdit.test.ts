@@ -219,6 +219,57 @@ describe('Edit Component', () => {
     expect(again.angles).toEqual(['0', '90', '0']);
   });
 
+  it('stands a derive on a picked plane, flipped and turned, and reads it back so', () => {
+    const { editor, part, embedded } = host();
+    run(editor, insertComponentCommands(editor, embedded, { part }, []));
+    const row = () => (((editor.document.parts as Json[])[0] as Json).timeline as Json[]).at(-1) as Json;
+    const form = readDerive(editor.document, part, row().inputs as Json)!;
+    expect(form.place).toBeNull();
+    const place = { reference: { standard: { name: 'xz' } }, names: {}, label: 'XZ plane' };
+    const built = buildDerive(
+      editor.document,
+      { part, feature: String(row().id), base: row().inputs as Json },
+      { ...form, place, flip: true, x: '5', y: '-2', z: '1', angles: ['0', '30', '0'] },
+      new ValueSlots(() => editor.newId('val')),
+    );
+    if (!built.ok) throw new Error(built.message);
+    const attach = (built.inputs.frame as Json).attach as Json;
+    expect(attach.support).toEqual([place.reference]);
+    run(editor, [{ type: 'replaceInput', feature: String(row().id), pointer: '', with: built.inputs }]);
+    const again = readDerive(editor.document, part, row().inputs as Json)!;
+    expect(again).toMatchObject({ place: { reference: place.reference, label: 'XZ plane' }, flip: true, x: '5', y: '-2', z: '1' });
+    expect(again.angles).toEqual(['0', '30', '0']);
+    expect(readDocument(editor.document).refused).toBe(false);
+  });
+
+  it('stands a derive on a plane in Edit Component, and puts it back in the part frame', () => {
+    const { editor, part, embedded } = host();
+    run(editor, insertComponentCommands(editor, embedded, { part }, []));
+    const row = () => (((editor.document.parts as Json[])[0] as Json).timeline as Json[]).at(-1) as Json;
+    const site: ComponentSite = { feature: String(row().id) };
+    const edit = readComponentEdit(editor.document, site)!;
+    expect(edit.place).toBeNull();
+    const place = { reference: { standard: { name: 'yz' } }, names: {}, label: 'YZ plane' };
+    const newId = (kind: string) => editor.newId(kind);
+    run(
+      editor,
+      componentEditCommands(
+        editor.document,
+        site,
+        { ...edit, place, flip: true, placement: { position: ['4', '5', '-1'], rotation: ['0', '45', '0'] } },
+        newId,
+      ),
+    );
+    expect(((row().inputs as Json).frame as Json).attach).toBeDefined();
+    const placed = readComponentEdit(editor.document, site)!;
+    expect(placed).toMatchObject({ place: { reference: place.reference }, flip: true });
+    expect(placed.placement).toEqual({ position: ['4', '5', '-1'], rotation: ['0', '45', '0'] });
+    expect(readDocument(editor.document).refused).toBe(false);
+    run(editor, componentEditCommands(editor.document, site, { ...placed, place: null, flip: false }, newId));
+    expect(((row().inputs as Json).frame as Json).fixed).toBeDefined();
+    expect(readComponentEdit(editor.document, site)!.placement).toEqual({ position: ['4', '5', '-1'], rotation: ['0', '45', '0'] });
+  });
+
   it("reads a derive's operation set by a parameter, and keeps it until another is picked", () => {
     const { editor, part, embedded } = host();
     run(editor, insertComponentCommands(editor, embedded, { part }, []));

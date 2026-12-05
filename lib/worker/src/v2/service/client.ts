@@ -256,6 +256,11 @@ export class ServiceClient {
     return this.#api.deriveSourceBodies(scope);
   }
 
+  /** Where an entity a derive brought in comes from, as a reference into its source; see `EvaluationService.sourceReference`. */
+  sourceReference(scope: BeforeScope, key: Key): Promise<PickedEntity | null> {
+    return this.#api.sourceReference(scope, key);
+  }
+
   /** Where stored references lie in a part just before a feature, drawn; see `EvaluationService.outlinesBefore`. */
   outlinesBefore(scope: BeforeScope, records: EntityRecord[]): Promise<(PickOutline | null)[]> {
     return this.#api.outlinesBefore(scope, records);

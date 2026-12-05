@@ -47,6 +47,7 @@ import {
   tidy,
 } from './placement';
 import { componentDesignation } from './designation';
+import { readMate, type DeriveMate } from './derive';
 
 export type { ComponentConfiguration, DeriveOperation } from './library';
 
@@ -93,6 +94,15 @@ export interface ComponentEdit {
   names?: Json;
   /** A derive's target bodies in its part (none: all); absent for an instance. */
   targets?: PickedRef[];
+  /**
+   * The plane a derive stands on (`facePlacement`), or null for the part's own frame; absent for an instance.
+   * On a plane, `placement` is the offset on it and the turn before the component is stood up.
+   */
+  place?: PickedRef | null;
+  /** On a plane: the frame's y and z reversed. */
+  flip?: boolean;
+  /** A derive's mate (11.1); absent for an instance. */
+  mate?: DeriveMate;
 }
 
 interface SiteRow {
@@ -104,16 +114,41 @@ interface SiteRow {
   placement?: PlacementEdit;
   items?: Json;
   targets?: PickedRef[];
+  place?: PickedRef | null;
+  flip?: boolean;
+  mate?: DeriveMate;
 }
 
-/** The text a derive's fixed frame shows, when it is a `placement(...)` with a rotation of numbers. */
-function derivePlacement(inputs: Json): PlacementEdit | undefined {
+/** A derive's frame when it stands on one plane (`plane` mode, unturned x), else null. */
+function planeOf(doc: Doc, frame: Json | undefined): { support: Json; attach: Json } | null {
+  const attach = isPlainObject(frame?.attach) ? frame.attach : null;
+  const support = attach && Array.isArray(attach.support) && attach.support.length === 1 ? attach.support[0] : null;
+  if (!attach || !isPlainObject(support) || attach.xAxis !== undefined) return null;
+  return fieldReader(doc).choice(attach.mode) === 'plane' ? { support, attach } : null;
+}
+
+/** A label for a plane a derive stands on. */
+function planeLabel(ref: Json): string {
+  const name = (ref.standard as Json | undefined)?.name;
+  return typeof name === 'string' ? `${name.toUpperCase()} plane` : 'Face';
+}
+
+/**
+ * The text a derive's frame shows, when it is a `placement(...)` with a rotation of numbers: in the part's own
+ * frame, or as an offset in the frame of the plane it is attached to.
+ */
+function derivePlacement(doc: Doc, inputs: Json): Pick<SiteRow, 'placement' | 'place' | 'flip'> {
   const frame = inputs.frame as Json | undefined;
-  if (!isPlainObject(frame?.fixed)) return undefined;
-  const placed = readPlacementText(exprText(frame.fixed.placement));
+  const plane = planeOf(doc, frame);
+  if (!isPlainObject(frame?.fixed) && !plane) return {};
+  const placed = readPlacementText(exprText(plane ? plane.attach.offset : (frame?.fixed as Json).placement));
   const angles = placed ? anglesOfRotationText(placed.rotation) : null;
-  if (!placed || !angles) return undefined;
-  return { position: placed.position.map((t) => fieldText(t)) as Triple, rotation: angles.map(tidy) as Triple };
+  if (!placed || !angles) return {};
+  return {
+    placement: { position: placed.position.map((t) => fieldText(t)) as Triple, rotation: angles.map(tidy) as Triple },
+    place: plane ? { reference: plane.support, names: {}, label: planeLabel(plane.support) } : null,
+    flip: plane ? fieldReader(doc).flag(plane.attach.flip) : false,
+  };
 }
 
 /** The site's row (instance) or inputs (derive), and the library value naming the component. */
@@ -140,14 +175,15 @@ function siteOf(doc: Doc, site: ComponentSite): SiteRow | null {
   const read = fieldReader(doc);
   const op = read.choice((inputs.operation as Json | undefined)?.op);
   const bound = read.bound((inputs.operation as Json | undefined)?.op);
-  const placement = derivePlacement(inputs);
+  const placed = derivePlacement(doc, inputs);
   return {
     overrides: Array.isArray(inputs.overrides) ? (inputs.overrides as Json[]) : [],
     component: from.component.value,
     label: String(feature.name ?? 'Component'),
     operation: op === 'join' || op === 'cut' || op === 'intersect' ? op : 'new',
     ...(bound ? { operationBound: bound.text } : {}),
-    ...(placement ? { placement } : {}),
+    ...placed,
+    mate: readMate(inputs.mate),
     items: isPlainObject(inputs.items) ? inputs.items : { all: {} },
     targets: readTargets(inputs.operation),
   };
@@ -208,6 +244,8 @@ export function readComponentEdit(doc: Doc, site: ComponentSite): ComponentEdit 
     ...(at.operationBound !== undefined ? { operationBound: at.operationBound } : {}),
     ...(at.placement ? { placement: at.placement } : {}),
     ...(at.items ? { items: at.items } : {}),
+    ...(at.place !== undefined ? { place: at.place, flip: at.flip ?? false } : {}),
+    ...(at.mate !== undefined ? { mate: at.mate } : {}),
     ...(at.targets ? { targets: at.targets } : {}),
   };
 }
@@ -233,7 +271,14 @@ export function placementValid(edit: ComponentEdit, derive: boolean): boolean {
 }
 
 /** The commands that write an edit to its site. A placement field that does not read keeps the placement stored. */
-export function componentEditCommands(doc: Doc, site: ComponentSite, edit: ComponentEdit): EditorCommand[] {
+export function componentEditCommands(
+  doc: Doc,
+  site: ComponentSite,
+  edit: ComponentEdit,
+  newId: (kind: string) => string = () => {
+    throw new Error('a new value needs an id');
+  },
+): EditorCommand[] {
   // Names in the overrides are the host's: the assembly's, or the part's up to the derive. Unchanged ones stay as stored.
   const stored = siteOf(doc, site);
   const previous = stored?.overrides ?? [];
@@ -268,19 +313,50 @@ export function componentEditCommands(doc: Doc, site: ComponentSite, edit: Compo
   if (edit.targets && isPlainObject(operation)) operation.targets = targetsInput(edit.operation === 'new' ? [] : edit.targets);
   const frame = inputs.frame as Json | undefined;
   const rotation = edit.placement ? parseTriple(edit.placement.rotation) : null;
-  if (
-    edit.placement &&
-    rotation &&
-    placementValid(edit, true) &&
-    isPlainObject(frame?.fixed) &&
-    isPlainObject(frame.fixed.placement)
-  ) {
+  const plane = planeOf(doc, frame);
+  if (edit.placement && rotation && placementValid(edit, true) && (isPlainObject(frame?.fixed) || plane)) {
     const text = `placement(${vectorText(edit.placement.position)}, ${rotationText(rotation)})`;
-    if (text !== exprText(frame.fixed.placement))
-      frame.fixed.placement = {
-        ...frame.fixed.placement,
-        def: namesBound(doc, { ...scope, self: String(frame.fixed.placement.id) }, text),
+    // The value object the placement lives in: the one stored, carried over when the frame changes kind.
+    const held = (plane ? plane.attach.offset : (frame?.fixed as Json).placement) as Json;
+    const id = isPlainObject(held) && typeof held.id === 'string' ? held.id : newId('val');
+    const value = text === exprText(held) ? held : { ...held, id, def: namesBound(doc, { ...scope, self: id }, text) };
+    const literal = (text: string, kept: unknown) =>
+      isPlainObject(kept) && exprText(kept) === text
+        ? kept
+        : { id: isPlainObject(kept) && typeof kept.id === 'string' ? kept.id : newId('val'), def: { expr: { text, grammar: GRAMMAR, refs: {} } } };
+    inputs.frame = edit.place
+      ? {
+          attach: {
+            ...(plane ? plane.attach : {}),
+            support: [edit.place.reference],
+            mode: literal('"plane"', plane?.attach.mode),
+            offset: value,
+            flip: literal(String(edit.flip === true), plane?.attach.flip),
+          },
+        }
+      : { fixed: { placement: value } };
+  }
+  const placeNames = {
+    ...(edit.place ? namesOf([edit.place]) : {}),
+    ...(edit.mate && 'frame' in edit.mate ? namesOf([edit.mate.frame]) : {}),
+  };
+  // The mate: kept as stored while the edit leaves it, else written anew.
+  if (edit.mate !== undefined && JSON.stringify(readMate(inputs.mate)) !== JSON.stringify(edit.mate)) {
+    if (edit.mate === null) delete inputs.mate;
+    else if ('origin' in edit.mate) inputs.mate = { origin: { id: edit.mate.origin } };
+    else {
+      const literal = (text: string) => ({ id: newId('val'), def: { expr: { text, grammar: GRAMMAR, refs: {} } } });
+      inputs.mate = {
+        frame: {
+          attach: {
+            support: [edit.mate.frame.reference],
+            mode: literal('"plane"'),
+            offset: literal('placement(vector(0 mm, 0 mm, 0 mm), rotate(vector(0, 0, 1), 0 deg))'),
+            flip: literal('false'),
+          },
+        },
       };
+    }
   }
   // A derive named by its designation is renamed with it, as the edit changes the size.
   const rename: EditorCommand[] = [];
@@ -299,7 +375,9 @@ export function componentEditCommands(doc: Doc, site: ComponentSite, edit: Compo
       feature: site.feature,
       pointer: '',
       with: inputs,
-      ...(Object.keys({ ...edit.names, ...targetNames }).length > 0 ? { names: { ...edit.names, ...targetNames } } : {}),
+      ...(Object.keys({ ...edit.names, ...targetNames, ...placeNames }).length > 0
+        ? { names: { ...edit.names, ...targetNames, ...placeNames } }
+        : {}),
     },
   ];
 }

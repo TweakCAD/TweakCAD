@@ -739,6 +739,10 @@ export function AppShell(props: AppShellProps) {
             onSelectFeature={(feature, additive) => treeClick({ feature }, additive)}
             onSelectBody={(key, additive) => treeClick({ key }, additive)}
             onFeatureAction={runFeatureAction}
+            onJointOrigin={(_part, origin, action) => {
+              if (action === 'edit') app.setState({ panel: { kind: 'jointOrigin', row: origin }, mode: { kind: 'model' } });
+              else report(editor.dispatch({ type: 'removePartRow', row: origin }), 'Delete joint origin');
+            }}
             markerLocked={!historyOpen}
             onRenameFeature={(feature, name) =>
               report(editor.dispatch({ type: 'renameFeature', feature, name }), 'Rename')

@@ -7,12 +7,16 @@
 import { useState } from 'react';
 import { Copy } from 'lucide-react';
 import type { PanelProps } from '../AppShell';
-import { Actions, ErrorLine, ExprField, PanelCard, Select, ToggleRow } from '../modeling/panelKit';
+import { Actions, Check, ErrorLine, ExprField, PanelCard, PickList, Select, ToggleRow } from '../modeling/panelKit';
 import { useClicks, useFeaturePanel, usePicking, useShownPicks, useTreeClicks, type PanelSpec } from '../modeling/usePanel';
 import { TARGET_PICKING, TargetBodies, toggleTarget } from '../modeling/TargetBodies';
 import type { SelectionItem } from '../selection';
 import { usePlacementGizmo, type GizmoMode } from '../modeling/usePlacementGizmo';
-import { anglesOf, parseTriple, placementOf, tidy } from './placement';
+import { anglesOf, parseTriple, placementOf, quaternionFromAngles, tidy } from './placement';
+import { offsetOf, worldOf } from './facePlacement';
+import { usePlaneFrame } from '../modeling/PrimitivePanel';
+import { kindOf, pickFor, planeFrameOf } from '../modeling/picks';
+import type { ViewportPointer } from '../viewport/Viewport';
 
 /** A gizmo's drag written to a field: to 0.01 mm or 0.01°. */
 const dragged = (n: number): string => tidy(Math.round(n * 100) / 100);
@@ -20,6 +24,7 @@ import {
   buildDerive,
   deriveConfigurations,
   deriveSources,
+  sourceJointOrigins,
   newDeriveForm,
   readDerive,
   sourceKey,
@@ -27,6 +32,7 @@ import {
   type DeriveForm,
 } from './derive';
 import { DeriveBodies } from './DeriveBodies';
+import { MateSelect } from './MateSelect';
 import { T } from '../theme/tokens';
 import { H } from '../theme/hues';
 
@@ -41,17 +47,66 @@ const SPEC: PanelSpec<DeriveForm> = {
 export function DerivePanel(props: PanelProps) {
   const { services, viewport, close } = props;
   const panel = useFeaturePanel(props, SPEC);
-  const [armed, setArmed] = useState(false);
+  const [armed, setArmed] = useState<'place' | 'mate' | 'targets' | null>(null);
   const [hint, setHint] = useState<string | null>(null);
-  const targeting = armed && panel !== null && panel.form.operation !== 'new';
-  usePicking(services, targeting ? TARGET_PICKING : { kinds: [], standardPlanes: false });
-  useShownPicks(
+  const targeting = armed === 'targets' && panel !== null && panel.form.operation !== 'new';
+  usePicking(
     services,
-    panel?.target.part ?? null,
-    panel && panel.form.operation !== 'new' ? panel.form.targets.map((t) => t.reference) : [],
+    armed === 'place'
+      ? { kinds: ['standard', 'construction', 'face'], standardPlanes: true }
+      : armed === 'mate'
+        ? { kinds: ['face'], standardPlanes: false }
+        : targeting
+        ? TARGET_PICKING
+        : { kinds: [], standardPlanes: false },
   );
-  const onClick = (item: SelectionItem | null) => {
-    if (!panel || !targeting || !item) return;
+  useShownPicks(services, panel?.target.part ?? null, [
+    ...(panel?.form.place ? [panel.form.place.reference] : []),
+    ...(panel && panel.form.operation !== 'new' ? panel.form.targets.map((t) => t.reference) : []),
+  ]);
+  const onClick = (item: SelectionItem | null, e?: ViewportPointer) => {
+    if (!panel || !item) return;
+    if (armed === 'place') {
+      // A plane or a flat face: the component stands on it where it was clicked.
+      void (async () => {
+        const kind = kindOf(services.display.getState().display, item);
+        const frame = kind === 'standard' || kind === 'plane' || kind === 'face' ? await planeFrameOf(services, item) : null;
+        if (!frame) {
+          setHint(kind === 'face' ? 'This face is not flat' : 'Click a plane or a flat face');
+          return;
+        }
+        const place = await pickFor(services, panel.target, item);
+        if (!place) return;
+        const hit = e && viewport ? viewport.planePoint(e.clientX, e.clientY, frame) : null;
+        setHint(null);
+        setArmed(null);
+        panel.update({
+          place,
+          x: hit ? dragged(hit.uv[0]) : '0',
+          y: hit ? dragged(hit.uv[1]) : '0',
+          z: '0',
+        });
+      })();
+      return;
+    }
+    if (armed === 'mate') {
+      // A face of the component's previewed bodies: the frame of the source that meets the placement.
+      const sourceReference = services.client.sourceReference;
+      if (!('key' in item) || !sourceReference) return;
+      void sourceReference
+        .call(services.client, { part: panel.target.part, feature: panel.target.feature }, item.key)
+        .then((picked) => {
+          if (!picked) {
+            setHint("Click a face of the component's bodies");
+            return;
+          }
+          setHint(null);
+          setArmed(null);
+          panel.update({ mate: { frame: { reference: picked.reference, names: picked.names, label: 'Face of the component' } } });
+        });
+      return;
+    }
+    if (!targeting) return;
     void toggleTarget(services, panel.target, item).then((r) => {
       if ('hint' in r) setHint(r.hint);
       else {
@@ -64,9 +119,22 @@ export function DerivePanel(props: PanelProps) {
   const [handle, setHandle] = useState<GizmoMode>('translate');
   const position = panel ? parseTriple([panel.form.x, panel.form.y, panel.form.z]) : null;
   const angles = panel && !panel.form.rotation ? parseTriple(panel.form.angles) : null;
-  const dragging = usePlacementGizmo(viewport, position && angles ? placementOf(position, angles) : null, handle, (p) => {
-    const turned = anglesOf(p.rotation).map(dragged) as [string, string, string];
-    panel?.update({ x: dragged(p.position[0]), y: dragged(p.position[1]), z: dragged(p.position[2]), angles: turned });
+  const [planeFrame] = usePlaneFrame(services, panel?.target.part ?? null, panel?.form.place?.reference ?? null);
+  const flip = panel?.form.flip ?? false;
+  // On a plane the gizmo works in its frame: the fields are the offset on it and the turn before standing up.
+  const shown =
+    position && angles
+      ? panel?.form.place
+        ? planeFrame
+          ? worldOf(planeFrame, { position, rotation: quaternionFromAngles(...angles) }, flip)
+          : null
+        : placementOf(position, angles)
+      : null;
+  const dragging = usePlacementGizmo(viewport, shown, handle, (p) => {
+    const local = panel?.form.place && planeFrame ? offsetOf(planeFrame, p, flip) : null;
+    const at = local ? local.position : p.position;
+    const turned = anglesOf(local ? local.rotation : p.rotation).map(dragged) as [string, string, string];
+    panel?.update({ x: dragged(at[0]), y: dragged(at[1]), z: dragged(at[2]), angles: turned });
   });
   useClicks(services, viewport, onClick, dragging);
   useTreeClicks(services, onClick);
@@ -86,12 +154,32 @@ export function DerivePanel(props: PanelProps) {
           label="From"
           value={sourceKey(form.source)}
           options={sources}
-          onChange={(key) => panel.update({ source: sourceOfKey(key), items: { all: {} }, names: {}, rows: {} })}
+          onChange={(key) => panel.update({ source: sourceOfKey(key), items: { all: {} }, names: {}, rows: {}, mate: null })}
         />
       )}
-      <ExprField label="X" value={form.x} unit="mm" onChange={(x) => panel.update({ x })} onEnter={panel.confirm} />
-      <ExprField label="Y" value={form.y} unit="mm" onChange={(y) => panel.update({ y })} onEnter={panel.confirm} />
-      <ExprField label="Z" value={form.z} unit="mm" onChange={(z) => panel.update({ z })} onEnter={panel.confirm} />
+      <PickList
+        label="Place on"
+        single
+        items={form.place ? [form.place] : []}
+        armed={armed === 'place'}
+        onArm={() => setArmed('place')}
+        onRemove={() => panel.update({ place: null, flip: false })}
+        empty={armed === 'place' ? 'Click a plane or a flat face' : 'The part\'s origin'}
+      />
+      {form.place && <Check label="Flip" checked={form.flip} onChange={(flip) => panel.update({ flip })} />}
+      <MateSelect
+        origins={sourceJointOrigins(services.editor.document, form.source)}
+        mate={form.mate}
+        picking={armed === 'mate'}
+        onChange={(mate) => {
+          setArmed(null);
+          panel.update({ mate });
+        }}
+        onPick={() => setArmed('mate')}
+      />
+      <ExprField label={form.place ? 'X on the face' : 'X'} value={form.x} unit="mm" onChange={(x) => panel.update({ x })} onEnter={panel.confirm} />
+      <ExprField label={form.place ? 'Y on the face' : 'Y'} value={form.y} unit="mm" onChange={(y) => panel.update({ y })} onEnter={panel.confirm} />
+      <ExprField label={form.place ? 'Offset' : 'Z'} value={form.z} unit="mm" onChange={(z) => panel.update({ z })} onEnter={panel.confirm} />
       {!form.rotation &&
         (['X', 'Y', 'Z'] as const).map((axis, i) => (
           <ExprField
@@ -156,8 +244,8 @@ export function DerivePanel(props: PanelProps) {
       {form.operation !== 'new' && (
         <TargetBodies
           targets={form.targets}
-          armed={armed}
-          onArm={() => setArmed(true)}
+          armed={armed === 'targets'}
+          onArm={() => setArmed('targets')}
           onChange={(targets) => panel.update({ targets })}
         />
       )}

@@ -49,6 +49,15 @@ export interface DeriveForm {
   rotation?: string;
   /** For a component: the row chosen by configuration input id; null or absent keeps the component's own. */
   rows: Record<string, string | null>;
+  /**
+   * The plane or flat face the derive's frame is attached to (`facePlacement`): x, y and the angles are then in
+   * its frame (z along its normal). Null: the part's own frame.
+   */
+  place: PickedRef | null;
+  /** On a plane: the frame's y and z reversed. */
+  flip: boolean;
+  /** The frame of the source that meets the derive's frame (11.1): a joint origin's id, a face of it, or none. */
+  mate: DeriveMate;
   /** The derive's own instance id (11.1), made once. */
   instance: string;
   /** The bodies derived: `{all: {}}`, or references to some of the source's. */
@@ -108,6 +117,9 @@ export function newDeriveForm(doc: Doc, part: string, instance: string): DeriveF
     targets: [],
     angles: ['0', '0', '0'],
     rows: {},
+    place: null,
+    flip: false,
+    mate: null,
   };
 }
 
@@ -138,33 +150,47 @@ export function buildDerive(doc: Doc, target: FeatureTarget, form: DeriveForm, v
     if (angles.some((a) => a !== 0)) rotation = rotationText(angles);
   }
   // Names in the fields are the part's parameters and named values.
+  const path = form.place ? ['frame', 'attach', 'offset'] : ['frame', 'fixed', 'placement'];
   const offset = bindValue(
     doc,
     target,
     values,
-    ['frame', 'fixed', 'placement'],
+    path,
     `placement(${vectorText([form.x, form.y, form.z])}, ${rotation})`,
     PLACEMENT,
     'x',
   );
   if (!offset.ok) return offset;
+  const frame: Json = form.place
+    ? {
+        attach: {
+          support: [form.place.reference],
+          mode: values.choice(['frame', 'attach', 'mode'], 'plane'),
+          offset: offset.value,
+          flip: values.flag(['frame', 'attach', 'flip'], form.flip),
+        },
+      }
+    : { fixed: { placement: offset.value } };
   const inputs: Json = {
     ...(target.base ?? {}),
     from,
     instance: form.instance,
     items: form.items,
     overrides: deriveOverrides(doc, target, form),
-    frame: { fixed: { placement: offset.value } },
+    frame,
     operation: {
       op: values.choice(['operation', 'op'], form.operation),
       targets: targetsInput(form.operation === 'new' ? [] : form.targets),
       keepTools: values.flag(['operation', 'keepTools'], false),
     },
   };
+  delete inputs.mate;
+  if (form.mate) inputs.mate = mateInput(form.mate, values);
   delete inputs.mirror;
   if (form.mirror !== 'none') inputs.mirror = { plane: { standard: { name: form.mirror } } };
   const targetNames = form.operation === 'new' ? {} : namesOf(form.targets);
-  return { ok: true, inputs, names: { ...(form.names ?? {}), ...targetNames } };
+  const mateNames = form.mate && 'frame' in form.mate ? namesOf([form.mate.frame]) : {};
+  return { ok: true, inputs, names: { ...(form.names ?? {}), ...targetNames, ...namesOf([form.place]), ...mateNames } };
 }
 
 /** What a derive's stored `from` names; null for one the panel does not read. */
@@ -184,12 +210,19 @@ export function readDerive(doc: Doc, _part: string, inputs: Json): DeriveForm | 
   const source = sourceOfFrom(inputs.from);
   if (!source) return null;
   const frame = inputs.frame as Json | undefined;
-  if (!isPlainObject(frame?.fixed)) return null;
-  const placed = readPlacementText(exprText(frame.fixed.placement));
+  const read = fieldReader(doc);
+  const attach = isPlainObject(frame?.attach) ? frame.attach : null;
+  const support =
+    attach && Array.isArray(attach.support) && attach.support.length === 1 ? (attach.support[0] as Json) : null;
+  const onPlane = !!attach && !!support && read.choice(attach.mode) === 'plane' && attach.xAxis === undefined;
+  if (!isPlainObject(frame?.fixed) && !onPlane) return null;
+  const placed = readPlacementText(exprText(isPlainObject(frame?.fixed) ? frame.fixed.placement : attach?.offset));
   if (!placed) return null;
+  const place: PickedRef | null =
+    onPlane && support ? { reference: support, names: {}, label: planeLabel(support) } : null;
   const parts = placed.position;
   const mirror = at(inputs, 'mirror', 'plane', 'standard', 'name');
-  const op = fieldReader(doc).choice(at(inputs, 'operation', 'op'));
+  const op = read.choice(at(inputs, 'operation', 'op'));
   return {
     source,
     x: fieldText(parts[0] ?? '0'),
@@ -198,6 +231,9 @@ export function readDerive(doc: Doc, _part: string, inputs: Json): DeriveForm | 
     operation: OPERATIONS.includes(op as string) ? (op as DeriveOperation) : 'new',
     mirror: mirror === 'xy' || mirror === 'xz' || mirror === 'yz' ? mirror : 'none',
     ...anglesOrRotation(placed.rotation),
+    mate: readMate(inputs.mate),
+    place,
+    flip: onPlane && attach ? read.flag(attach.flip) : false,
     instance: String(inputs.instance),
     items: isPlainObject(inputs.items) ? inputs.items : { all: {} },
     targets: readTargets(inputs.operation),
@@ -209,9 +245,54 @@ export function readDerive(doc: Doc, _part: string, inputs: Json): DeriveForm | 
 /** A stored rotation as angle fields when it reads as angles, else kept as written. */
 function anglesOrRotation(text: string): Pick<DeriveForm, 'angles' | 'rotation'> {
   const angles = anglesOfRotationText(text);
-  return angles
-    ? { angles: angles.map(tidy) as DeriveForm['angles'] }
-    : { angles: ['0', '0', '0'], rotation: text };
+  return angles ? { angles: angles.map(tidy) as DeriveForm['angles'] } : { angles: ['0', '0', '0'], rotation: text };
+}
+
+/** A derive's mate (11.1): the source's joint origin by id, a face of the source, or none. */
+export type DeriveMate = { origin: string } | { frame: PickedRef } | null;
+
+/** The `mate` input of a form's mate: a picked face of the source stands its frame on it, unturned. */
+export function mateInput(mate: NonNullable<DeriveMate>, values: ValueSlots): Json {
+  if ('origin' in mate) return { origin: { id: mate.origin } };
+  return {
+    frame: {
+      attach: {
+        support: [mate.frame.reference],
+        mode: values.choice(['mate', 'frame', 'attach', 'mode'], 'plane'),
+        offset: values.literal(['mate', 'frame', 'attach', 'offset'], `placement(vector(0 mm, 0 mm, 0 mm), ${IDENTITY_ROTATION})`),
+        flip: values.flag(['mate', 'frame', 'attach', 'flip'], false),
+      },
+    },
+  };
+}
+
+/** A stored mate as a form's: a joint origin, or the face of the source its frame stands on. */
+export function readMate(mate: unknown): DeriveMate {
+  if (!isPlainObject(mate)) return null;
+  if (isPlainObject(mate.origin) && typeof mate.origin.id === 'string') return { origin: mate.origin.id };
+  const support = at(mate, 'frame', 'attach', 'support');
+  return Array.isArray(support) && support.length === 1
+    ? { frame: { reference: support[0] as Json, names: {}, label: 'Face of the component' } }
+    : null;
+}
+
+/** The joint origins (7.1) of the part a derive copies, by id and name, for its Mate choice. */
+export function sourceJointOrigins(doc: Doc, source: DeriveSource | null): { id: string; name: string }[] {
+  if (!source || 'assembly' in source) return [];
+  const component = componentOfSource(doc, source);
+  const holder = component ?? doc;
+  const id = component ? (isPlainObject((component.root as Json | undefined)?.part) ? String(((component.root as Json).part as Json).id) : '') : (source as { part: string }).part;
+  const part = ((holder.parts as Json[] | undefined) ?? []).find((p) => p.id === id);
+  return ((part?.jointOrigins as Json[] | undefined) ?? []).map((o, i) => ({
+    id: String(o.id),
+    name: typeof o.name === 'string' && o.name.trim() !== '' ? o.name : `Origin ${i + 1}`,
+  }));
+}
+
+/** A label for a plane a derive stands on. */
+function planeLabel(ref: Json): string {
+  const name = at(ref, 'standard', 'name');
+  return typeof name === 'string' ? `${name.toUpperCase()} plane` : 'Face';
 }
 
 /** The component document a derive's source names, when it is a library component. */

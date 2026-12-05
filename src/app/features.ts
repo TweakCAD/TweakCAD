@@ -53,6 +53,8 @@ export interface PartView {
   /** Where the part is rolled back to: the index in `features` of the feature it shows the part before, or `features.length`. */
   rollbackIndex: number;
   groups: FeatureGroup[];
+  /** The part's joint origins (7.1), by id and name (absent, "Origin n"); absent, none. */
+  jointOrigins?: { id: string; name: string }[];
 }
 
 const ICON_KEYS: Record<string, string> = {
@@ -378,7 +380,18 @@ export function partView(doc: Doc, partId: string, display: Display | null): Par
     name: String(g.name),
     members: Array.isArray(g.members) ? (g.members as string[]) : [],
   }));
-  return { id: partId, name: typeof part.name === 'string' ? part.name : partId, features, rollbackIndex, groups };
+  const jointOrigins = (Array.isArray(part.jointOrigins) ? (part.jointOrigins as Json[]) : []).map((o, i) => ({
+    id: String(o.id),
+    name: typeof o.name === 'string' && o.name.trim() !== '' ? o.name : `Origin ${i + 1}`,
+  }));
+  return {
+    id: partId,
+    name: typeof part.name === 'string' ? part.name : partId,
+    features,
+    rollbackIndex,
+    groups,
+    jointOrigins,
+  };
 }
 
 export interface BodyRow {
