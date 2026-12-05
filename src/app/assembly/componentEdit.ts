@@ -46,6 +46,7 @@ import {
   rotationText,
   tidy,
 } from './placement';
+import { componentDesignation } from './designation';
 
 export type { ComponentConfiguration, DeriveOperation } from './library';
 
@@ -281,7 +282,18 @@ export function componentEditCommands(doc: Doc, site: ComponentSite, edit: Compo
         def: namesBound(doc, { ...scope, self: String(frame.fixed.placement.id) }, text),
       };
   }
+  // A derive named by its designation is renamed with it, as the edit changes the size.
+  const rename: EditorCommand[] = [];
+  const found = stored ? definitionOf(doc, stored) : null;
+  const name = typeof feature?.name === 'string' ? feature.name : '';
+  if (found) {
+    const before = componentDesignation(doc, found.definition, previous);
+    const after = componentDesignation(doc, found.definition, overrides);
+    if (before && after && before !== after && name.startsWith(before))
+      rename.push({ type: 'renameFeature', feature: site.feature, name: after + name.slice(before.length) });
+  }
   return [
+    ...rename,
     {
       type: 'replaceInput',
       feature: site.feature,

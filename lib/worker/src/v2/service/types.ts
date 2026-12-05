@@ -187,6 +187,8 @@ export interface DefinitionDisplay {
   variant: string;
   /** The feature the part is shown just before (its rollback, 7.1), or null for the end of the timeline. */
   rollback: string | null;
+  /** The part's designation (16.4) under the values of this build, when it has one. */
+  designation?: string;
   bodies: BodyDisplay[];
   sketches: SketchDisplay[];
   construction: ConstructionDisplay[];
@@ -414,6 +416,7 @@ export interface ExportOptions {
 export interface BomLine {
   /** The part's id, in the document or in the library document it comes from. */
   part: string;
+  /** Its designation under the values of its build (16.4), or else its name. */
   name: string;
   kind: 'normal' | 'purchased' | 'reference';
   quantity: number;

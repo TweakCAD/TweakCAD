@@ -11,7 +11,7 @@ import {
   parametersOf,
   setConfigurationOverride,
 } from '../parameters';
-import { assemblyOf, newAssemblyCommands, rowsOf } from './assembly';
+import { assemblyOf, instanceLabel, newAssemblyCommands, rowsOf } from './assembly';
 import {
   componentEditCommands,
   defaults,
@@ -58,11 +58,18 @@ function run(editor: Editor, commands: readonly EditorCommand[]) {
   });
 }
 
-function host() {
+function host(designation?: string) {
   const ids = seededIds(53);
   const editor = new Editor(newDocument({ ids, name: 'Host' }), { ids });
   const part = ((editor.document.parts as Json[])[0] as Json).id as string;
   const c = component();
+  if (designation !== undefined) {
+    const own = structuredClone(c.doc);
+    const root = (own.parts as Json[])[0] as Json;
+    const value = { id: editor.newId('val'), def: { expr: { text: JSON.stringify(designation), grammar: 1, refs: {} } } };
+    root.properties = { ...(root.properties as Json), designation: { type: 'text', value } };
+    c.doc = own;
+  }
   const embedded = embedDocument(c.doc, 'Block', editor.newId('lib'), {
     catalogue: { id: 'block', version: '1', policy: 'pinned' },
   });
@@ -157,6 +164,29 @@ describe('Edit Component', () => {
     const [asNew] = componentEditCommands(editor.document, site, { ...edit, operation: 'new', targets: [plate] }) as Json[];
     expect(((asNew!.with as Json).operation as Json).targets).toEqual({ all: {} });
     expect(asNew!.names).toBeUndefined();
+  });
+
+  it('names a derive and an instance by the designation, and renames the derive with the size', () => {
+    const { editor, part, embedded, width } = host('{width} wide block');
+    run(editor, insertComponentCommands(editor, embedded, { part }, []));
+    const row = () => (((editor.document.parts as Json[])[0] as Json).timeline as Json[]).at(-1) as Json;
+    expect(row().name).toBe('20 wide block');
+    const site: ComponentSite = { feature: String(row().id) };
+    const edit = readComponentEdit(editor.document, site)!;
+    run(editor, componentEditCommands(editor.document, site, { ...edit, values: { ...edit.values, [width]: '30' } }));
+    expect(row().name).toBe('30 wide block');
+    // A name of the user's own stays.
+    run(editor, [{ type: 'renameFeature', feature: String(row().id), name: 'Spacer' }]);
+    const again = readComponentEdit(editor.document, site)!;
+    run(editor, componentEditCommands(editor.document, site, { ...again, values: { ...again.values, [width]: '35' } }));
+    expect(row().name).toBe('Spacer');
+
+    const asm = newAssemblyCommands(editor, 'Rig', []);
+    run(editor, asm.commands);
+    run(editor, insertComponentCommands(editor, embedded, { assembly: asm.assembly }, []));
+    const a = assemblyOf(editor.document, asm.assembly)!;
+    const instance = String(rowsOf(a, 'instances').at(-1)!.id);
+    expect(instanceLabel(editor.document, a, instance)).toBe('20 wide block:1');
   });
 
   it("reads a derive's operation set by a parameter, and keeps it until another is picked", () => {

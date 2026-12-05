@@ -1649,6 +1649,17 @@ A map from name to `{type: "text" | "number" | "boolean" | "date",
 quantity (for numbers), value: value object}`, on the document, parts, assemblies, instances (through attributes)
 and bodies (through attributes).
 
+A part's text property `designation` names an insertion of it: its value is
+a template whose `{name}` placeholders each name a public parameter of the
+part, filled with that parameter's value in the build an insertion makes
+(insertion overrides included): a number in its base unit (mm, deg) without
+the unit, at most three decimals, trailing zeros dropped; a text or choice as
+it is. A placeholder that names no public parameter, or whose value does not
+evaluate, leaves the part with no designation. For example
+`"{size} × {length} hex bolt — ISO 4017"` gives "M3 × 12 hex bolt — ISO 4017".
+Bills of materials list a build by its designation, and an editor names
+insertions by it; it never changes geometry.
+
 ## 17. (reserved)
 
 ## 18. Extensions and unknown content

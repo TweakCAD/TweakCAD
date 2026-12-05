@@ -28,6 +28,7 @@ import {
   containsInOrder,
   cyclePolyline,
   describeEntity,
+  designationOf,
   finest,
   idItem,
   isNameHash,
@@ -1127,11 +1128,13 @@ export class EvaluationService {
         visible: def.styles.featureShown(feature ?? id),
       };
     });
+    const designation = this.designationOf(def);
     return {
       index: def.index,
       part: def.part,
       variant: def.variant,
       rollback: def.rollback,
+      ...(designation !== null ? { designation } : {}),
       bodies,
       sketches,
       construction,
@@ -2743,12 +2746,17 @@ export class EvaluationService {
    * part at the root, each part of the document once. Lines follow the order
    * parts are first met; a part's kind comes from its own attribute (16.1).
    */
+  /** A definition's designation (16.4) under the values of its build, or null. */
+  private designationOf(def: Definition): string | null {
+    return designationOf(def.row, def.ev.values);
+  }
+
   billOfMaterials(assembly?: string): BomLine[] {
     const doc = this.doc;
     if (!doc) throw new Error('nothing has been evaluated');
     const line = (def: Definition, quantity: number): BomLine => ({
       part: def.part,
-      name: typeof def.row.name === 'string' ? def.row.name : 'Part',
+      name: this.designationOf(def) ?? (typeof def.row.name === 'string' ? def.row.name : 'Part'),
       kind: def.styles.bom,
       quantity,
       library: def.ev !== this.ev,

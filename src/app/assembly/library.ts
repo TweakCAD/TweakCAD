@@ -14,10 +14,11 @@ import {
   type ExpressionScope,
   type Json,
 } from '@tweakcad/editor';
-import { featureBefore, featureRow, insertionPoint, literal, nextFeatureName } from '../modeling/common';
+import { featureBefore, featureRow, insertionPoint, literal, nextFeatureName, unusedFeatureName } from '../modeling/common';
 import { namesBound } from '../modeling/feature';
 import { configurationsOf, kindOf, type ParameterKind } from '../parameters';
 import { instanceRow, libraryOf, libraryValue, IDENTITY_PLACEMENT } from './assembly';
+import { componentDesignation } from './designation';
 
 /** One public parameter of a component: what an insertion may set. */
 export interface PublicParameter {
@@ -273,7 +274,12 @@ export function insertComponentCommands(
       keepTools: literal(editor, 'false'),
     },
   };
-  const name = nextFeatureName(doc, target.part, String(embedded.entry.name));
+  // A component with a designation (16.4) is named by it: "M3 × 12 hex bolt — ISO 4017".
+  const definition = ((embedded.entry.content as Json).inline as Json).definition as Doc;
+  const designation = componentDesignation(doc, definition, inputs.overrides as Json[]);
+  const name = designation
+    ? unusedFeatureName(doc, target.part, designation)
+    : nextFeatureName(doc, target.part, String(embedded.entry.name));
   commands.push({
     type: 'addFeature',
     container: target.part,
