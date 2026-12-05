@@ -348,6 +348,14 @@ export interface ListedBody extends Style {
   picked?: PickedEntity;
 }
 
+/** One body of the build a derive copies from, named and styled as that build shows it. */
+export interface SourceBody extends Style {
+  /** Its `name` attribute, or "Body n" by its place in creation order. */
+  name: string;
+  /** Its reference written against that build, as a derive's `items` hold it. */
+  picked: PickedEntity;
+}
+
 /** Where a stored reference lands in a part's state before a feature. */
 export interface PlacedReference {
   /** False when it resolves to nothing there. */

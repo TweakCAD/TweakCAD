@@ -1,7 +1,7 @@
 /**
  * Edit Component: the panel that edits an inserted component's public
  * parameter values, its configuration row, where it is placed and, for one
- * derived into a part, its operation; the viewport previews the edit, OK writes it as one undo step, Cancel and
+ * derived into a part, its operation and the bodies it brings in; the viewport previews the edit, OK writes it as one undo step, Cancel and
  * Escape write nothing.
  *
  * Opened on `request.feature`: an instance id with its assembly in
@@ -26,6 +26,8 @@ import {
   type PlacementEdit,
 } from './componentEdit';
 import type { PublicParameter } from './library';
+import { DeriveBodies } from './DeriveBodies';
+import { partOfFeature } from '../features';
 import { T } from '../theme/tokens';
 import { H } from '../theme/hues';
 
@@ -122,6 +124,15 @@ export function ComponentEditPanel({ services, request, close }: PanelProps) {
           options={OPERATIONS}
           bound={edit.operation === initial?.operation ? (edit.operationBound ?? null) : null}
           onChange={(operation) => update({ operation })}
+        />
+      )}
+      {'feature' in site && edit.items && (
+        <DeriveBodies
+          services={services}
+          part={partOfFeature(editor.document, site.feature) ?? ''}
+          feature={site.feature}
+          items={edit.items}
+          onChange={({ items, names }) => update({ items, names })}
         />
       )}
       {edit.placement && (

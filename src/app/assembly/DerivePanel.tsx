@@ -1,7 +1,8 @@
 /**
  * Derive: another part's, an assembly's or a library component's bodies
  * brought into the active part (11.1), offset, optionally reflected in a
- * default plane for an opposite-hand part, as a new body, joined or cut.
+ * default plane for an opposite-hand part, as a new body, joined, cut or
+ * intersected; every body of the source, or those of the names chosen.
  */
 import { Copy } from 'lucide-react';
 import type { PanelProps } from '../AppShell';
@@ -16,6 +17,7 @@ import {
   sourceOfKey,
   type DeriveForm,
 } from './derive';
+import { DeriveBodies } from './DeriveBodies';
 import { T } from '../theme/tokens';
 import { H } from '../theme/hues';
 
@@ -45,7 +47,7 @@ export function DerivePanel(props: PanelProps) {
           label="From"
           value={sourceKey(form.source)}
           options={sources}
-          onChange={(key) => panel.update({ source: sourceOfKey(key) })}
+          onChange={(key) => panel.update({ source: sourceOfKey(key), items: { all: {} }, names: {} })}
         />
       )}
       <ExprField label="X" value={form.x} unit="mm" onChange={(x) => panel.update({ x })} onEnter={panel.confirm} />
@@ -69,9 +71,17 @@ export function DerivePanel(props: PanelProps) {
           { id: 'new', label: 'New' },
           { id: 'join', label: 'Join' },
           { id: 'cut', label: 'Cut' },
+          { id: 'intersect', label: 'Intersect' },
         ]}
         bound={panel.values.boundText(['operation', 'op'], form.operation)}
         onChange={(operation) => panel.update({ operation })}
+      />
+      <DeriveBodies
+        services={services}
+        part={panel.target.part}
+        feature={panel.target.feature}
+        items={form.items}
+        onChange={({ items, names }) => panel.update({ items, names })}
       />
       <ErrorLine message={panel.error} />
       <Actions onCancel={close} onOk={panel.confirm} />

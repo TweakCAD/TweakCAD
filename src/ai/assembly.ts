@@ -552,7 +552,8 @@ export async function featureDerive(ctx: AiContext, args: Args): Promise<Json> {
   const mirror = optStr(args, 'mirror') ?? 'none';
   if (!['none', 'xy', 'xz', 'yz'].includes(mirror)) throw invalid('`mirror` is none, xy, xz or yz');
   const operation = optStr(args, 'operation') ?? 'new';
-  if (operation !== 'new' && operation !== 'join') throw invalid('`operation` is new or join');
+  if (operation !== 'new' && operation !== 'join' && operation !== 'cut' && operation !== 'intersect')
+    throw invalid('`operation` is new, join, cut or intersect');
   const source: DeriveForm['source'] = isPlainObject(from.part)
     ? { part: String(from.part.id) }
     : isPlainObject(from.assembly)

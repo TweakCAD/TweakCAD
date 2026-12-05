@@ -222,7 +222,7 @@ export function sameEntry(host: Doc, entry: Json): Json | undefined {
 export type InsertTarget = { assembly: string } | { part: string };
 
 /** How a component derived into a part meets the part's bodies. */
-export type DeriveOperation = 'new' | 'join' | 'cut';
+export type DeriveOperation = 'new' | 'join' | 'cut' | 'intersect';
 
 /**
  * The commands that insert a component: its library entry (unless the

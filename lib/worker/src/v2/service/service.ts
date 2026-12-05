@@ -66,6 +66,7 @@ import {
 } from '../context';
 import type { AssemblyNode, AssemblyResult } from '../assembly';
 import { emptyPart, variantsOf, documentOf } from '../variants';
+import { deriveSourceOf } from '../deriveRecords';
 import { lift } from '../profiles';
 import { externalCandidates } from '../sketchExternal';
 import { QUANTITY, measureOperands, type Operand } from '../builders/measure';
@@ -106,6 +107,7 @@ import type {
   FrameDisplay,
   InstanceDisplay,
   ListedBody,
+  SourceBody,
   Key,
   MeasureKind,
   Measured,
@@ -1909,6 +1911,33 @@ export class EvaluationService {
       return { found: true, kind: entry.info.kind, body: body ? bodyIdentity(body) : null };
     });
     return { generation: this.generation, bodies, references };
+  }
+
+  /**
+   * The bodies of the part build that `scope.feature`, a derive of
+   * `scope.part`, copies from, in creation order, named and styled as that
+   * build shows them, each with its reference written against it. Null when
+   * the derive copies no part's build (an assembly), or did not get as far
+   * as choosing one.
+   */
+  deriveSourceBodies(scope: BeforeScope): SourceBody[] | null {
+    const host = this.definitionOfPart(scope.part);
+    const source = deriveSourceOf(host.result, scope.feature);
+    const def = source && this.definitions.find((d) => d.result === source);
+    if (!def) return null;
+    const state = def.result.state;
+    const styles = def.result === def.shown ? def.styles : new PartStyles(def.ev, def.row, state);
+    return shownBodies(def.ev, state, def.result.shapes, def.steps).map((b): SourceBody => {
+      const props = styles.body(b.entity);
+      const record = writeRecord(b.entity, state, def.ev.adapter);
+      return {
+        name: props.name ?? `Body ${b.number}`,
+        ...(props.color !== undefined ? { color: props.color } : {}),
+        opacity: props.opacity ?? 1,
+        visible: props.visible !== false,
+        picked: { reference: { entity: record }, names: this.namesFor(record) },
+      };
+    });
   }
 
   /**

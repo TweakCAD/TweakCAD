@@ -231,30 +231,38 @@ describe('core.derive', () => {
     expect(ev2.pauses).toEqual([{ feature: missing, message: 'a derived body is gone in its source' }]);
   });
 
-  it('joins the derived bodies into the host body, and pauses cut and intersect, which copies do not build yet', () => {
+  it('joins, cuts and intersects the host body with the derived bodies', () => {
     // The host's 20 mm cube centred on the origin; the source's 10 mm cube derived 10 mm up, half inside it.
-    const hostWith = (op: 'join' | 'cut' | 'intersect') => {
+    const hostWith = (op: 'join' | 'cut' | 'intersect', keep = false) => {
       const d = new Docs();
       const source = d.part('Source');
-      source.box('10 mm', '10 mm', '10 mm');
+      const cube = source.box('10 mm', '10 mm', '10 mm');
       const host = d.part('Host');
       const own = host.box('20 mm', '20 mm', '20 mm');
-      const derive = host.derive({ part: { id: source.id } }, { at: [0, 0, 10], op });
-      return { d, host, own, derive, ev: evaluate(d.document({ part: { id: host.id } })) };
+      const derive = host.derive({ part: { id: source.id } }, { at: [0, 0, 10], op, keep });
+      const ev = evaluate(d.document({ part: { id: host.id } }));
+      expect(ev.pauses).toEqual([]);
+      const state = ev.parts.get(host.id)?.state as NamedState;
+      // The host body keeps its name through the operation.
+      const body = one(ev, state, d.ref('body', own, 'body', [], [indexItem(0) as Json]));
+      const step = { op: { id: derive }, key: { derive: {} } };
+      const kept = () => one(ev, state, d.ref('body', cube, 'body', [step], [indexItem(0) as Json]));
+      return { ev, state, volume: measured(ev, body).volume, kept };
     };
     const joined = hostWith('join');
-    expect(joined.ev.pauses).toEqual([]);
-    const state = joined.ev.parts.get(joined.host.id)?.state as NamedState;
-    expect(state.bodies.size).toBe(1);
-    // The host body keeps its name through the join.
-    const body = one(joined.ev, state, joined.d.ref('body', joined.own, 'body', [], [indexItem(0) as Json]));
-    expect(measured(joined.ev, body).volume).toBeCloseTo(8000 + 500, 6);
-    for (const op of ['cut', 'intersect'] as const) {
-      const t = hostWith(op);
-      expect(t.ev.pauses).toEqual([
-        { feature: t.derive, message: `a copying feature with operation ${op} is not built yet` },
-      ]);
-    }
+    expect(joined.state.bodies.size).toBe(1);
+    expect(joined.volume).toBeCloseTo(8000 + 500, 6);
+    const cut = hostWith('cut');
+    expect(cut.state.bodies.size).toBe(1);
+    expect(cut.volume).toBeCloseTo(8000 - 500, 6);
+    const common = hostWith('intersect');
+    expect(common.state.bodies.size).toBe(1);
+    expect(common.volume).toBeCloseTo(500, 6);
+    // Kept tools: the derived body stays a body under its derived name, and a copy of it cuts.
+    const keptCut = hostWith('cut', true);
+    expect(keptCut.state.bodies.size).toBe(2);
+    expect(keptCut.volume).toBeCloseTo(8000 - 500, 6);
+    expect(measured(keptCut.ev, keptCut.kept()).volume).toBeCloseTo(1000, 6);
   });
 
   it('refuses a part that derives from itself, and pauses a missing component', () => {

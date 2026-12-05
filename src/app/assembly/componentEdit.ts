@@ -2,7 +2,8 @@
  * Editing a component after it is inserted: the values of its public parameters (insertion overrides, 6.4),
  * the configuration row it uses (by overriding its configuration's input
  * parameter, 7.4), where it is placed, and for a component derived into a
- * part, whether it is a new body, joined or cut. An instance in an
+ * part, whether it is a new body, joined or cut, and which of its bodies
+ * it brings in (`deriveItems`). An instance in an
  * assembly keeps its overrides and placement on its row; a derive in its
  * inputs (`frame`). The embedded document is never touched.
  *
@@ -77,6 +78,9 @@ export interface ComponentEdit {
   operationBound?: string;
   /** Absent for a derive placed other than by a fixed placement. */
   placement?: PlacementEdit;
+  /** A derive's `items`, and the name-table entries newly chosen references need; absent for an instance. */
+  items?: Json;
+  names?: Json;
 }
 
 interface SiteRow {
@@ -86,6 +90,7 @@ interface SiteRow {
   operation?: DeriveOperation;
   operationBound?: string;
   placement?: PlacementEdit;
+  items?: Json;
 }
 
 /** The text a derive's fixed frame shows, when it is a `placement(...)` with a rotation of numbers. */
@@ -127,9 +132,10 @@ function siteOf(doc: Doc, site: ComponentSite): SiteRow | null {
     overrides: Array.isArray(inputs.overrides) ? (inputs.overrides as Json[]) : [],
     component: from.component.value,
     label: String(feature.name ?? 'Component'),
-    operation: op === 'join' || op === 'cut' ? op : 'new',
+    operation: op === 'join' || op === 'cut' || op === 'intersect' ? op : 'new',
     ...(bound ? { operationBound: bound.text } : {}),
     ...(placement ? { placement } : {}),
+    items: isPlainObject(inputs.items) ? inputs.items : { all: {} },
   };
 }
 
@@ -187,6 +193,7 @@ export function readComponentEdit(doc: Doc, site: ComponentSite): ComponentEdit 
     ...(at.operation ? { operation: at.operation } : {}),
     ...(at.operationBound !== undefined ? { operationBound: at.operationBound } : {}),
     ...(at.placement ? { placement: at.placement } : {}),
+    ...(at.items ? { items: at.items } : {}),
   };
 }
 
@@ -230,6 +237,7 @@ export function componentEditCommands(doc: Doc, site: ComponentSite, edit: Compo
   const feature = findFeature(doc, site.feature);
   const inputs = structuredClone((feature?.inputs ?? {}) as Json);
   inputs.overrides = overrides;
+  if (edit.items) inputs.items = structuredClone(edit.items);
   const operation = inputs.operation as Json | undefined;
   // An operation left as it reads keeps its stored value, an expression included.
   if (
@@ -256,7 +264,15 @@ export function componentEditCommands(doc: Doc, site: ComponentSite, edit: Compo
         def: namesBound(doc, { ...scope, self: String(frame.fixed.placement.id) }, text),
       };
   }
-  return [{ type: 'replaceInput', feature: site.feature, pointer: '', with: inputs }];
+  return [
+    {
+      type: 'replaceInput',
+      feature: site.feature,
+      pointer: '',
+      with: inputs,
+      ...(edit.names && Object.keys(edit.names).length > 0 ? { names: edit.names } : {}),
+    },
+  ];
 }
 
 /** The site a browser row names: a component instance, or a derive of a component; null for anything else. */
