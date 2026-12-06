@@ -8,7 +8,8 @@
  * the bundle or downloads it from the site; either must be a version-2
  * document the reader accepts. Insert embeds it in the library, recording
  * where it came from and its version, and places it: as an instance in the
- * shown assembly, or derived into the active part.
+ * shown assembly, or derived into the active part, bringing in the bodies
+ * the component shows, or for a cut the ones it hides (`insertBodies.ts`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ChevronDown, ChevronRight, Search, Star, X } from 'lucide-react';
@@ -23,6 +24,7 @@ import type { AppServices } from '../services';
 import { useSlice } from '../hooks';
 import { candidateOf, commitSolved } from './commit';
 import { activePartOf, shownAssembly } from './focus';
+import { chooseInsertedBodies, insertedDerive } from './insertBodies';
 import {
   chooseRow,
   embedDocument,
@@ -181,8 +183,12 @@ export function ComponentsPanel({ services, onClose }: { services: AppServices; 
     const commands = insertComponentCommands(editor, embedded, target, insertOverrides(view.form), view.form.operation);
     const checked = candidateOf(editor.document, commands);
     if (!checked.ok) return setError(checked.message);
-    const written = await commitSolved(services, `Insert ${view.about.name}`, commands);
+    const label = `Insert ${view.about.name}`;
+    const written = await commitSolved(services, label, commands);
     if (!written.ok) return setError(written.message);
+    const derive = insertedDerive(commands);
+    if ('part' in target && derive)
+      await chooseInsertedBodies(services, target.part, derive, view.form.operation, label);
     consoleLog('success', `Inserted component: ${view.about.name}`, 'components');
     setView({ kind: 'inserted', name: view.about.name, into: 'assembly' in target ? 'assembly' : 'part' });
   }, [view, target, services]);

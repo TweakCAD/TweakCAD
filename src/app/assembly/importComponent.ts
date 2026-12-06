@@ -1,14 +1,15 @@
 /**
  * Import Component: a version-2 document from disk embedded as a library
  * `document` entry (source local) and inserted with its own values: as an
- * instance in the shown assembly, or derived into the active part. Its parameters are set
- * afterwards with Edit Component.
+ * instance in the shown assembly, or derived into the active part with the
+ * bodies it shows. Its parameters are set afterwards with Edit Component.
  */
 import { loadDocument, type Doc, type Json } from '@tweakcad/editor';
 import type { AppServices } from '../services';
 import type { FileKind, PickedFile } from '../io/files';
 import { candidateOf, commitSolved } from './commit';
 import { activePartOf, shownAssembly } from './focus';
+import { chooseInsertedBodies, insertedDerive } from './insertBodies';
 import { embedDocument, insertComponentCommands, type InsertTarget } from './library';
 
 export const COMPONENT_FILE: FileKind = {
@@ -47,6 +48,10 @@ export async function importComponent(services: AppServices, file: PickedFile): 
   const commands = insertComponentCommands(editor, embedded, target, []);
   const checked = candidateOf(editor.document, commands);
   if (!checked.ok) return checked;
-  const written = await commitSolved(services, `Insert ${name}`, commands);
-  return written.ok ? { ok: true, name, into: 'assembly' in target ? 'assembly' : 'part' } : written;
+  const label = `Insert ${name}`;
+  const written = await commitSolved(services, label, commands);
+  if (!written.ok) return written;
+  const derive = insertedDerive(commands);
+  if ('part' in target && derive) await chooseInsertedBodies(services, target.part, derive, 'new', label);
+  return { ok: true, name, into: 'assembly' in target ? 'assembly' : 'part' };
 }
