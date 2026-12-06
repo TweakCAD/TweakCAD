@@ -163,5 +163,9 @@ Application code is licensed under the **GNU Affero General Public License,
 version 3 or later** ([AGPL-3.0-or-later](./LICENSE)).
 Copyright © 2026 HumanHub / TweakCAD.
 
+The bundled component catalogue (`src/catalogue`: the parts' documents and
+thumbnails) is dedicated to the public domain under
+[CC0 1.0](./src/catalogue/LICENSE), so the parts can be used in any project.
+
 Bundled third-party components keep their own licenses — notably OpenCascade
 (LGPL-2.1) and the permissively-licensed React, Three.js, and planegcs.

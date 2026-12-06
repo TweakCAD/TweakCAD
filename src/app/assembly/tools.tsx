@@ -22,7 +22,6 @@ import {
 import { HoleIcon, MirrorIcon, PatternIcon } from '../../icons/cadIcons.tsx';
 import type { ModelTool } from '../modeling/ribbons';
 import { startPanel } from '../modeling/commands';
-import { getSaasState, isSaasAvailable } from '../../storage/saasState.ts';
 import { capturePosition, groupSelected, newAssembly, newPart, startAssemblyPanel } from './commands';
 import { H } from '../theme/hues';
 
@@ -58,8 +57,6 @@ export const ASSEMBLY_TOOLS: readonly ModelTool[] = [
     group: 'ASSEMBLE',
     primary: false,
     icon: <Package size={26} color={C} />,
-    // The catalogue is the site's: without one there is nothing to list, as the title bar's button is absent.
-    available: () => isSaasAvailable(getSaasState()),
     run: (s) => s.app.setState({ componentsOpen: !s.app.getState().componentsOpen }),
   },
   {

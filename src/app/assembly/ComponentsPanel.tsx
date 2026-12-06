@@ -1,18 +1,23 @@
 /**
- * The Components panel: the catalogue searched and grouped by
- * category, a component's card with its standard, and its configure view:
- * its configuration (Size), its public parameters, and how a component
- * derived into a part meets the part's bodies. Selecting a component
- * downloads its document, which must be a version-2 document the reader
- * accepts. Insert embeds it in the library and places it: as an instance
- * in the shown assembly, or derived into the active part.
+ * The Components panel: the bundled catalogue (`src/catalogue`, loaded
+ * when the panel opens) and, where there is a site, its published
+ * community components, searched and grouped by category; a component's
+ * card with its standard; and its configure view: its configuration
+ * (Size), its public parameters, and how a component derived into a part
+ * meets the part's bodies. Selecting a component reads its document from
+ * the bundle or downloads it from the site; either must be a version-2
+ * document the reader accepts. Insert embeds it in the library, recording
+ * where it came from and its version, and places it: as an instance in the
+ * shown assembly, or derived into the active part.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ChevronDown, ChevronRight, Search, Star, X } from 'lucide-react';
-import type { ComponentDetail, ComponentSummary } from '@tweakcad/api-types';
+import type { ComponentSummary } from '@tweakcad/api-types';
 import { getComponentBySlug, getComponentDocument, listComponents } from '@tweakcad/api-client';
 import { loadDocument, type Doc } from '@tweakcad/editor';
 import { getApiClient } from '../../api/client.ts';
+import { getSaasState, isSaasAvailable } from '../../storage/saasState.ts';
+import type { CatalogueEntry } from '../../catalogue';
 import { consoleLog } from '../console';
 import type { AppServices } from '../services';
 import { useSlice } from '../hooks';
@@ -29,17 +34,43 @@ import {
 } from './library';
 import { T } from '../theme/tokens';
 
+/** What the configure view shows of a component, from the bundle or the site. */
+export interface ComponentAbout {
+  name: string;
+  description: string;
+  standard: string | null;
+  thumbnailUrl: string | null;
+  installHint: string | null;
+}
+
+/** A card in the list: a bundled part, or a site's community component with its owner and likes. */
+export type ComponentItem = { from: 'bundled'; entry: CatalogueEntry } | { from: 'site'; summary: ComponentSummary };
+
 type View =
   | { kind: 'browse' }
-  | { kind: 'configure'; detail: ComponentDetail; source: Doc; form: InsertForm }
+  | {
+      kind: 'configure';
+      about: ComponentAbout;
+      catalogue: { id: string; version: string };
+      source: Doc;
+      form: InsertForm;
+    }
   | { kind: 'inserted'; name: string; into: 'part' | 'assembly' };
+
+/** The heading the site's components are listed under, after the bundled categories. */
+const COMMUNITY = 'Community';
+
+const itemKey = (item: ComponentItem): string =>
+  item.from === 'bundled' ? `bundled:${item.entry.slug}` : `site:${item.summary.id}`;
 
 export function ComponentsPanel({ services, onClose }: { services: AppServices; onClose: () => void }) {
   const [view, setView] = useState<View>({ kind: 'browse' });
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
-  const [items, setItems] = useState<ComponentSummary[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [bundled, setBundled] = useState<CatalogueEntry[] | null>(null);
+  const [community, setCommunity] = useState<ComponentSummary[]>([]);
+  const [communityError, setCommunityError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const focus = useSlice(services.app, (s) => s.focus);
@@ -55,65 +86,105 @@ export function ComponentsPanel({ services, onClose }: { services: AppServices; 
     return () => window.clearTimeout(handle);
   }, [searchInput]);
 
-  // A new search shows loading at once, during render, as it changes.
-  const [requested, setRequested] = useState<string | null>(null);
-  if (requested !== search) {
-    setRequested(search);
-    setLoading(true);
-    setError(null);
-  }
+  // The bundled parts matching the search, from the catalogue's chunk.
+  useEffect(() => {
+    let live = true;
+    void import('../../catalogue').then((c) => {
+      if (live) setBundled(c.searchCatalogue(search));
+    });
+    return () => {
+      live = false;
+    };
+  }, [search]);
+
+  // The site's community components matching the search, where there is a site.
   const request = useRef(0);
   useEffect(() => {
     const id = ++request.current;
+    if (!isSaasAvailable(getSaasState())) return;
     void listComponents(getApiClient(), { limit: 48, ...(search ? { search } : {}) }).then((res) => {
       if (id !== request.current) return;
-      if (res.ok) setItems(res.value.items);
-      else setError(res.error.message || 'The components could not be loaded');
-      setLoading(false);
+      if (res.ok) {
+        setCommunity(res.value.items);
+        setCommunityError(null);
+      } else setCommunityError(res.error.message || 'The community components could not be loaded');
     });
   }, [search]);
 
   const groups = useMemo(() => {
-    const map = new Map<string, ComponentSummary[]>();
-    for (const item of items) {
-      const key = item.categoryName ?? 'Uncategorized';
-      map.set(key, [...(map.get(key) ?? []), item]);
+    const map = new Map<string, ComponentItem[]>();
+    for (const entry of bundled ?? []) {
+      map.set(entry.category, [...(map.get(entry.category) ?? []), { from: 'bundled', entry }]);
     }
-    return [...map.entries()]
-      .map(([name, list]) => ({ name, items: list }))
+    const own = [...map.entries()]
+      .map(([name, items]) => ({ name, items }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [items]);
+    const site = community.map((summary): ComponentItem => ({ from: 'site', summary }));
+    return site.length > 0 ? [...own, { name: COMMUNITY, items: site }] : own;
+  }, [bundled, community]);
 
-  const select = useCallback(async (slug: string) => {
-    setError(null);
-    setLoading(true);
-    const client = getApiClient();
-    const [detail, document] = await Promise.all([
-      getComponentBySlug(client, slug),
-      getComponentDocument(client, slug),
-    ]);
-    setLoading(false);
-    if (!detail.ok) return setError(detail.error.message || 'The component could not be loaded');
-    if (!document.ok) return setError(document.error.message || 'The component could not be downloaded');
-    const loaded = loadDocument(JSON.stringify(document.value));
-    if (!loaded.ok) return setError(`"${detail.value.name}" could not be read: ${loaded.message}`);
-    for (const w of loaded.warnings) consoleLog('warn', `${detail.value.name}: ${w.message}`, 'components');
-    setView({ kind: 'configure', detail: detail.value, source: loaded.document, form: newInsertForm(loaded.document) });
+  const open = useCallback((about: ComponentAbout, catalogue: { id: string; version: string }, text: string) => {
+    const loaded = loadDocument(text);
+    if (!loaded.ok) return setError(`"${about.name}" could not be read: ${loaded.message}`);
+    for (const w of loaded.warnings) consoleLog('warn', `${about.name}: ${w.message}`, 'components');
+    setView({ kind: 'configure', about, catalogue, source: loaded.document, form: newInsertForm(loaded.document) });
   }, []);
+
+  const select = useCallback(
+    async (item: ComponentItem) => {
+      setError(null);
+      setLoading(true);
+      if (item.from === 'bundled') {
+        const { entry } = item;
+        const { catalogueDocument } = await import('../../catalogue');
+        const read = await catalogueDocument(entry.slug);
+        setLoading(false);
+        if (!read) return setError(`"${entry.name}" is not in the catalogue`);
+        const { name, description, standard, thumbnailUrl, installHint } = entry;
+        return open(
+          { name, description, standard, thumbnailUrl, installHint },
+          { id: entry.slug, version: read.version },
+          read.text,
+        );
+      }
+      const client = getApiClient();
+      const slug = item.summary.slug;
+      const [detail, document] = await Promise.all([
+        getComponentBySlug(client, slug),
+        getComponentDocument(client, slug),
+      ]);
+      setLoading(false);
+      if (!detail.ok) return setError(detail.error.message || 'The component could not be loaded');
+      if (!document.ok) return setError(document.error.message || 'The component could not be downloaded');
+      const d = detail.value;
+      open(
+        {
+          name: d.name,
+          description: d.description ?? '',
+          standard: d.standard,
+          thumbnailUrl: d.thumbnailUrl,
+          installHint: d.manifest.installHint ?? null,
+        },
+        { id: d.slug, version: d.updatedAt },
+        JSON.stringify(document.value),
+      );
+    },
+    [open],
+  );
 
   const insert = useCallback(async () => {
     if (view.kind !== 'configure' || !target) return;
     const { editor } = services;
-    const embedded = embedDocument(view.source, view.detail.name, editor.newId('lib'), {
-      catalogue: { id: view.detail.slug, version: view.detail.updatedAt, policy: 'pinned' },
+    const embedded = embedDocument(view.source, view.about.name, editor.newId('lib'), {
+      catalogue: { ...view.catalogue, policy: 'pinned' },
     });
     const commands = insertComponentCommands(editor, embedded, target, insertOverrides(view.form), view.form.operation);
     const checked = candidateOf(editor.document, commands);
     if (!checked.ok) return setError(checked.message);
-    const written = await commitSolved(services, `Insert ${view.detail.name}`, commands);
+    const written = await commitSolved(services, `Insert ${view.about.name}`, commands);
     if (!written.ok) return setError(written.message);
-    consoleLog('success', `Inserted component: ${view.detail.name}`, 'components');
-    setView({ kind: 'inserted', name: view.detail.name, into: 'assembly' in target ? 'assembly' : 'part' });
+    consoleLog('success', `Inserted component: ${view.about.name}`, 'components');
+    setView({ kind: 'inserted', name: view.about.name, into: 'assembly' in target ? 'assembly' : 'part' });
   }, [view, target, services]);
 
   useEffect(() => {
@@ -150,10 +221,8 @@ export function ComponentsPanel({ services, onClose }: { services: AppServices; 
             />
           </div>
           {error && <div style={styles.error}>{error}</div>}
-          {loading && groups.length === 0 && <div style={styles.empty}>Loading...</div>}
-          {!loading && !error && groups.length === 0 && (
-            <div style={styles.empty}>No components match this search.</div>
-          )}
+          {(bundled === null || loading) && <div style={styles.empty}>Loading...</div>}
+          {bundled !== null && groups.length === 0 && <div style={styles.empty}>No components match this search.</div>}
           {groups.map((group) => {
             const shut = collapsed.has(group.name);
             return (
@@ -178,18 +247,19 @@ export function ComponentsPanel({ services, onClose }: { services: AppServices; 
                 {!shut && (
                   <div style={styles.cardGrid}>
                     {group.items.map((item) => (
-                      <ComponentCard key={item.id} item={item} onClick={() => void select(item.slug)} />
+                      <ComponentCard key={itemKey(item)} item={item} onClick={() => void select(item)} />
                     ))}
                   </div>
                 )}
               </section>
             );
           })}
+          {communityError && <div style={styles.error}>{communityError}</div>}
         </div>
       )}
       {view.kind === 'configure' && (
         <ConfigureView
-          detail={view.detail}
+          about={view.about}
           form={view.form}
           target={target ? ('assembly' in target ? 'assembly' : 'part') : null}
           error={error}
@@ -212,34 +282,55 @@ export function ComponentsPanel({ services, onClose }: { services: AppServices; 
   );
 }
 
-/** A catalogue card: thumbnail, name with the component's standard (an ISO number), likes. */
-export function ComponentCard({ item, onClick }: { item: ComponentSummary; onClick: () => void }) {
+/**
+ * A catalogue card: thumbnail, name with the component's standard (an ISO
+ * number); a community component adds its owner and likes.
+ */
+export function ComponentCard({ item, onClick }: { item: ComponentItem; onClick: () => void }) {
+  const card =
+    item.from === 'bundled'
+      ? {
+          slug: item.entry.slug,
+          name: item.entry.name,
+          standard: item.entry.standard,
+          thumbnailUrl: item.entry.thumbnailUrl,
+        }
+      : {
+          slug: item.summary.slug,
+          name: item.summary.name,
+          standard: item.summary.standard,
+          thumbnailUrl: item.summary.thumbnailUrl,
+        };
   return (
     <button
       type="button"
       onClick={onClick}
       style={styles.card}
-      aria-label={`Open ${item.name}`}
-      data-testid={`component-card-${item.slug}`}
+      aria-label={`Open ${card.name}`}
+      title={item.from === 'bundled' ? item.entry.description : undefined}
+      data-testid={`component-card-${card.slug}`}
     >
       <div style={styles.thumbnail}>
-        {item.thumbnailUrl ? (
-          <img src={item.thumbnailUrl} alt="" style={styles.thumbnailImg} draggable={false} />
+        {card.thumbnailUrl ? (
+          <img src={card.thumbnailUrl} alt="" style={styles.thumbnailImg} draggable={false} />
         ) : (
           <span style={styles.placeholder}>Component</span>
         )}
       </div>
       <div style={styles.cardBody}>
         <span style={styles.cardTitleRow}>
-          <span style={styles.cardName} title={item.name}>
-            {item.name}
+          <span style={styles.cardName} title={card.name}>
+            {card.name}
           </span>
-          {item.standard && <span style={styles.standardChip}>{item.standard}</span>}
+          {card.standard && <span style={styles.standardChip}>{card.standard}</span>}
         </span>
-        <span style={styles.cardMeta}>
-          <Star size={10} fill="currentColor" strokeWidth={0} />
-          {item.likeCount}
-        </span>
+        {item.from === 'site' && (
+          <span style={styles.cardMeta}>
+            <span style={styles.cardOwner}>{item.summary.ownerDisplayName ?? item.summary.ownerUsername}</span>
+            <Star size={10} fill="currentColor" strokeWidth={0} />
+            {item.summary.likeCount}
+          </span>
+        )}
       </div>
     </button>
   );
@@ -254,15 +345,15 @@ const OPERATIONS: { id: DeriveOperation; label: string }[] = [
 const unquoted = (text: string): string => /^\s*"(.*)"\s*$/.exec(text)?.[1] ?? text;
 
 /**
- * A component's configure view: its header with the standard, preview and
- * install hint, a Size select per configuration it lets a host choose, a
+ * A component's configure view: its header with the standard, preview,
+ * description and install hint, a Size select per configuration it lets a host choose, a
  * field per public parameter (a choice's options as a select, the unit
  * beside a number, the description as its label), and, when it goes into
  * a part, how it meets the part's bodies. `target` is where Insert puts it,
  * or null when nothing can take it.
  */
 export function ConfigureView({
-  detail,
+  about,
   form,
   target,
   error,
@@ -270,7 +361,7 @@ export function ConfigureView({
   onBack,
   onInsert,
 }: {
-  detail: ComponentDetail;
+  about: ComponentAbout;
   form: InsertForm;
   target: 'part' | 'assembly' | null;
   error: string | null;
@@ -284,17 +375,18 @@ export function ConfigureView({
         <button type="button" style={styles.backBtn} onClick={onBack} aria-label="Back to component browser">
           <ArrowLeft size={14} />
         </button>
-        <span style={styles.configName}>{detail.name}</span>
-        {detail.standard && <span style={styles.standardChip}>{detail.standard}</span>}
+        <span style={styles.configName}>{about.name}</span>
+        {about.standard && <span style={styles.standardChip}>{about.standard}</span>}
       </div>
       <div style={styles.previewBox}>
-        {detail.thumbnailUrl ? (
-          <img src={detail.thumbnailUrl} alt="" style={styles.previewImg} draggable={false} />
+        {about.thumbnailUrl ? (
+          <img src={about.thumbnailUrl} alt="" style={styles.previewImg} draggable={false} />
         ) : (
           <span style={styles.placeholder}>Preview</span>
         )}
       </div>
-      {detail.manifest.installHint && <p style={styles.hint}>{detail.manifest.installHint}</p>}
+      {about.description && <p style={styles.description}>{about.description}</p>}
+      {about.installHint && <p style={styles.hint}>{about.installHint}</p>}
       {form.configurations.map((c) => (
         <label key={c.input.id} style={styles.paramRow}>
           <span style={styles.paramLabel} title={c.input.name}>
@@ -499,6 +591,7 @@ const styles: Record<string, React.CSSProperties> = {
     flexShrink: 0,
   },
   cardMeta: { fontSize: 10, color: T.textMuted, display: 'inline-flex', alignItems: 'center', gap: 3 },
+  cardOwner: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   configHeader: { display: 'flex', alignItems: 'center', gap: 6 },
   backBtn: {
     border: 'none',
@@ -527,6 +620,7 @@ const styles: Record<string, React.CSSProperties> = {
     flexShrink: 0,
   },
   previewImg: { maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' },
+  description: { fontSize: 11, color: T.textSecondary, margin: 0, lineHeight: 1.4 },
   hint: { fontSize: 11, color: T.textTertiary, margin: 0, fontStyle: 'italic', lineHeight: 1.4 },
   paramList: { display: 'flex', flexDirection: 'column', gap: 8 },
   paramRow: { display: 'flex', flexDirection: 'column', gap: 3 },

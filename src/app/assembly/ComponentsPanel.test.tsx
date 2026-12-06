@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { ComponentDetail, ComponentSummary } from '@tweakcad/api-types';
+import type { ComponentSummary } from '@tweakcad/api-types';
 import { Editor, seededIds, type Json } from '@tweakcad/editor';
 import { newDocument } from '../document';
 import {
@@ -11,7 +11,7 @@ import {
   parametersOf,
   setConfigurationOverride,
 } from '../parameters';
-import { ComponentCard, ConfigureView } from './ComponentsPanel';
+import { ComponentCard, ConfigureView, type ComponentAbout } from './ComponentsPanel';
 import { chooseRow, embedDocument, insertComponentCommands, insertOverrides, newInsertForm } from './library';
 
 const ok = (r: { ok: boolean; error?: { message: string } }) => {
@@ -36,33 +36,54 @@ function component() {
   return { doc: editor.document, width: width.id, input };
 }
 
-const detail = {
-  id: 'c1',
-  slug: 'bolt',
+const about: ComponentAbout = {
   name: 'Bolt',
+  description: 'Socket head cap screw.',
   standard: 'ISO 4762',
   thumbnailUrl: null,
-  updatedAt: '2026-01-01',
-  manifest: { schemaVersion: 1, parameters: [], installHint: 'Use a 3 mm hex key.' },
-} as unknown as ComponentDetail;
+  installHint: 'Use a 3 mm hex key.',
+};
 
 const none = () => undefined;
 
 describe('the Components panel', () => {
-  it('shows a component card with its standard', () => {
-    const item = {
+  it('shows a community component card with its standard, owner and likes', () => {
+    const summary = {
       id: 'c1',
       slug: 'bolt',
       name: 'Bolt',
       standard: 'ISO 4762',
       thumbnailUrl: null,
+      ownerUsername: 'maker',
+      ownerDisplayName: null,
       likeCount: 3,
     } as unknown as ComponentSummary;
-    const html = renderToStaticMarkup(<ComponentCard item={item} onClick={none} />);
+    const html = renderToStaticMarkup(<ComponentCard item={{ from: 'site', summary }} onClick={none} />);
     expect(html).toContain('ISO 4762');
-    expect(renderToStaticMarkup(<ComponentCard item={{ ...item, standard: null }} onClick={none} />)).not.toContain(
-      'ISO',
-    );
+    expect(html).toContain('maker');
+    expect(
+      renderToStaticMarkup(
+        <ComponentCard item={{ from: 'site', summary: { ...summary, standard: null } }} onClick={none} />,
+      ),
+    ).not.toContain('ISO');
+  });
+
+  it('shows a bundled part card with its standard and no owner or likes', () => {
+    const entry = {
+      slug: 'nema-17-stepper',
+      name: 'NEMA 17 stepper motor',
+      description: 'A stepper.',
+      category: 'Motors',
+      standard: 'NEMA 17',
+      tags: [],
+      installHint: '',
+      thumbnailUrl: '/t.webp',
+    };
+    const html = renderToStaticMarkup(<ComponentCard item={{ from: 'bundled', entry }} onClick={none} />);
+    expect(html).toContain('NEMA 17</span>');
+    expect(html).toContain('src="/t.webp"');
+    expect(html).toContain('title="A stepper."');
+    expect(html).not.toContain('<svg');
   });
 
   it('configures a component: Size, a choice as a select, units, descriptions and the Boolean of a part insert', () => {
@@ -70,7 +91,7 @@ describe('the Components panel', () => {
     const form = newInsertForm(doc);
     const html = renderToStaticMarkup(
       <ConfigureView
-        detail={detail}
+        about={about}
         form={form}
         target="part"
         error={null}
@@ -81,6 +102,7 @@ describe('the Components panel', () => {
     );
     expect(html).toContain('ISO 4762');
     expect(html).toContain('Use a 3 mm hex key.');
+    expect(html).toContain('Socket head cap screw.');
     expect(html).toMatch(/Size<\/span><select[^>]*data-testid="components-configuration-select"/);
     expect(html).toContain('<option value="Default" selected="">Default</option><option value="M4">M4</option>');
     expect(html).toContain('title="width">Shank width</span>');
@@ -95,7 +117,7 @@ describe('the Components panel', () => {
     // An instance in an assembly meets no bodies.
     const asm = renderToStaticMarkup(
       <ConfigureView
-        detail={detail}
+        about={about}
         form={form}
         target="assembly"
         error={null}

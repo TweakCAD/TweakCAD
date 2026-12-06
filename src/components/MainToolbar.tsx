@@ -13,7 +13,6 @@
  */
 
 import { Children, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { isSaasAvailable } from '../storage/saasState.ts';
 import type { SaasState } from '../storage/saasState.ts';
 import { useBridgeStatus } from '../hooks/useBridgeStatus.ts';
 import {
@@ -207,13 +206,8 @@ export function MainAppBar({
         onClick={() => onToggleSidebar?.()}
       />
 
-      {/* The catalog is a SaaS surface — a standalone build has nothing to
-          browse, so the button is absent rather than present-and-failing.
-          Gated on `available` rather than `signedIn` because the published
-          catalog is public; you can browse and insert without an account.
-          Importing a .cadcomponent from disk stays available either way (File
-          → Import), which is the standalone path. */}
-      {isSaasAvailable(saas) && onToggleComponentsPanel && (
+      {/* The bundled catalogue is there in every build; a site adds its community components. */}
+      {onToggleComponentsPanel && (
         <IconBtn
           icon={<Box size={16} />}
           label="Components (Ctrl+I)"
