@@ -323,7 +323,12 @@ joint, an attribute property) is a value object:
 ### 7.1 Part
 
 `{id: part_…, name, parameters, timeline, rollback, groups, sets,
-contexts, attributes, configurations, notes, properties}`:
+contexts, attributes, configurations, notes, properties, jointOrigins?}`:
+- `jointOrigins` (optional; absent, none): table of `{id: jor_…, name?,
+  frame: attached frame}`, as an assembly's (12.1), attached to the part's
+  own geometry and resolved at the end of its timeline: frames that a derive
+  of the part mates (11.1), so a component says how it is mounted (a motor's
+  flange, a board's underside, a bolt's head seat). They make no geometry.
 - `timeline`: ordered list of features.
 - `rollback`: `{"end": {}}` or `{"before": {"id": feat_… (must exist)}}`.
   The part is shown, and references made in that view are written, as it
@@ -425,7 +430,7 @@ chapter 18.
 | Shape | Encoding |
 | --- | --- |
 | Scalar, flag, vector, placement | value object (6.3) |
-| Operation | `{"op": choice value (new, join, cut, intersect), "targets": {"all": {}} \| {"bodies": body set}, "keepTools": flag}`. A feature's own tool solids are fused first. `join`: the tool fuses with each target it meets (touching counts); a target it does not meet stays as it was, even where it touches one that joins, and a tool solid that meets no target is a new body. Faces a join leaves level with each other (coplanar or coaxial within 1e-6 rad) merge into one; the merged face is named by 9.4's merge rule. Where merging them would leave an invalid solid (as merging the pieces of a sphere face split over its seam or poles can), the join keeps the faces as the fuse split them. A join whose result is smaller than the largest body in it has lost one, and pauses. When a join merges several targets, the earliest-created keeps its identity (between bodies one feature created, the creation key below) and the others become its aliases. `cut` and `intersect` act on each target on its own; a target a cut removes entirely is gone. A cut or intersect whose tool overlaps no target (by volume: a cut takes none away from any target, an intersect keeps none of any) pauses with "no target body found to cut or intersect" rather than leave a target split where the tool only touches it; within a cut that does remove material, a target the tool only touches stays as it was. The tools are consumed: a tool body's name resolves `gone` afterwards, never as an alias. With `keepTools` true, a tool the operation would use up stays a body under its own names, and the operation uses up a copy of it made in place, named as a copy (9.5) with the step `{"op": {"id": <this feature>}, "key": {"tool": {}}}`. A feature's own tool stays a new body as `new` would make it; a joining tool that meets no target is a new body, kept or not. A joining copying feature (pattern, mirror) keeps every copy as a body and joins in-place copies of those that meet a target. A feature pattern of a feature that keeps its tool pauses. A target that shares a shape with other bodies takes part as a body of its own |
+| Operation | `{"op": choice value (new, join, cut, intersect), "targets": {"all": {}} \| {"bodies": body set}, "keepTools": flag}`. A feature's own tool solids are fused first. `join`: the tool fuses with each target it meets (touching counts); a target it does not meet stays as it was, even where it touches one that joins, and a tool solid that meets no target is a new body. Faces a join leaves level with each other (coplanar or coaxial within 1e-6 rad) merge into one; the merged face is named by 9.4's merge rule. Where merging them would leave an invalid solid (as merging the pieces of a sphere face split over its seam or poles can), the join keeps the faces as the fuse split them. A join whose result is smaller than the largest body in it has lost one, and pauses. When a join merges several targets, the earliest-created keeps its identity (between bodies one feature created, the creation key below) and the others become its aliases. `cut` and `intersect` act on each target on its own; a target a cut removes entirely is gone. A cut or intersect whose tool overlaps no target (by volume: a cut takes none away from any target, an intersect keeps none of any) pauses with "no target body found to cut or intersect" rather than leave a target split where the tool only touches it; within a cut that does remove material, a target the tool only touches stays as it was. The tools are consumed: a tool body's name resolves `gone` afterwards, never as an alias. With `keepTools` true, a tool the operation would use up stays a body under its own names, and the operation uses up a copy of it made in place, named as a copy (9.5) with the step `{"op": {"id": <this feature>}, "key": {"tool": {}}}`. A feature's own tool stays a new body as `new` would make it; a joining tool that meets no target is a new body, kept or not. A joining copying feature (derive, pattern, mirror) keeps every copy as a body and joins in-place copies of those that meet a target; a cutting or intersecting one keeps every copy and uses up in-place copies of them all. A feature pattern of a feature that keeps its tool pauses. A target that shares a shape with other bodies takes part as a body of its own |
 | Body set | set of body references |
 | Direction | `{"axis": {"axis": choice value (x, y, z), "reversed": flag}}`, `{"vector": {"v": vector, "reversed": flag}}`, `{"along": {"ref": reference, "reversed": flag}}`, `{"normal": {"ref": reference, "reversed": flag}}`. `along` names what an axis's `along` names; `normal` names a sketch (its plane's normal), a default or construction plane, or a planar face (its outward normal) |
 | Point | `{"at": {"v": vector}}` or `{"of": {"ref": reference}}`. `at` is a position in the part unless the feature type says otherwise; `of` names the origin, a construction point or frame (its origin), a sketch point, a vertex, or a circular edge (its centre) |
@@ -1260,8 +1265,9 @@ name}`:
 `core.derive` inputs: `{from: {"part": {"id"}} | {"assembly": {"id"}} |
 {"component": value of type library}, instance: inst_…, items: {"all": {}} |
 {"items": set of references}, overrides: ordered list of overrides, frame,
-operation}`. Inserting a component into a part is a derive from a library
-document. Override values are evaluated in the host; the inserted document's
+operation}`. The references in `items` name bodies of the source's build,
+written against it; only those bodies are derived. Inserting a component
+into a part is a derive from a library document. Override values are evaluated in the host; the inserted document's
 expressions never see the host. Derived outputs carry `{"derive": {}}` in
 their `chain`. An optional `mirror: {"plane": reference}` (a default plane of
 the host) reflects the derived bodies in that plane after `frame`, adding
@@ -1269,6 +1275,21 @@ the host) reflects the derived bodies in that plane after `frame`, adding
 opposite-hand part is made. A part that derives from itself, directly or
 through others, is an integrity error. Parts build on demand in dependency
 order, derive sources first.
+
+An optional `mate` places the source by a frame of its own rather than its
+origin: `{"origin": {"id": jor_…}}` names a joint origin of the derived part
+(7.1), or `{"frame": attached frame}` gives one whose supports are
+references written against the source's build (as `items` are). The mate
+frame, resolved in the source's build (its variant), **meets** the derive's
+`frame`: their origins coincide, their z axes are opposed and their x axes
+aligned, as two faces placed against each other; an attached `frame` with
+`flip` gives z axes aligned instead. The derived bodies are placed by the
+rigid that takes the mate frame there; then `mirror` applies as above.
+Without `mate`, the source's own frame is placed on `frame` as it is (z
+along z). A mate that does not resolve pauses the derive. `mate` was added
+to `core.derive` typeVersion 1 after documents with derives were written:
+an app that does not know it pauses a derive that has it, as with any input
+it does not read (18), and a derive without it builds as before.
 
 ## 12. Assemblies
 
@@ -1287,8 +1308,9 @@ activePosition, explodedViews, attributes, notes, properties, solver}`:
   definition, whose entities carry the instance step in their `chain`. A
   definition's captured contexts and in-context features are shared by all
   its variants.
-- `jointOrigins`: table of `{id: jor_…, frame: attached frame}` with
-  references scoped through instance paths.
+- `jointOrigins`: table of `{id: jor_…, name?, frame: attached frame}` with
+  references scoped through instance paths; `name` is optional text an
+  editor shows (absent, it numbers the origin).
 - `joints`: table of `{id: jnt_…, kind, a, b, limits, rest, state,
   suppressed, name}`: `name` (optional text; absent, an editor labels the
   joint by its kind and its number among the assembly's joints of that
@@ -1614,7 +1636,11 @@ effect.
 - **Appearance**: for `color`, `opacity`, `appearance`, `material`, an
   attribute on an instance overrides everything inside that instance; within
   a part the most
-  specific target wins: face, then body, then feature, then part. A
+  specific target wins: face, then body, then feature, then part. A body a
+  derive (11.1) brings in takes its source body's `color`, `opacity`,
+  `filamentSlot` and `name` as the source build resolves them, below what
+  the host sets on its face, body or the derive feature and above the host
+  part's. A
   property on a feature target applies to the bodies that feature creates; a
   face takes its body's appearance unless a face target sets its own.
 - **After a join**: the merged body keeps the target's identity and the tool
@@ -1647,6 +1673,17 @@ projection: {"perspective": {"fieldOfView"}} | {"orthographic":
 A map from name to `{type: "text" | "number" | "boolean" | "date",
 quantity (for numbers), value: value object}`, on the document, parts, assemblies, instances (through attributes)
 and bodies (through attributes).
+
+A part's text property `designation` names an insertion of it: its value is
+a template whose `{name}` placeholders each name a public parameter of the
+part, filled with that parameter's value in the build an insertion makes
+(insertion overrides included): a number in its base unit (mm, deg) without
+the unit, at most three decimals, trailing zeros dropped; a text or choice as
+it is. A placeholder that names no public parameter, or whose value does not
+evaluate, leaves the part with no designation. For example
+`"{size} × {length} hex bolt — ISO 4017"` gives "M3 × 12 hex bolt — ISO 4017".
+Bills of materials list a build by its designation, and an editor names
+insertions by it; it never changes geometry.
 
 ## 17. (reserved)
 
@@ -1793,7 +1830,7 @@ inputs are specified, under the core's rules, when they are built.
 | `core.replaceFace` | `faces`, `with` (face reference) |
 | `core.deleteFace` | `faces`, `heal` |
 | `core.split` | `targets` (body or face set), `tool` (reference), `keep` (`{"both": {}}` or `{"side": {"sign": choice value (positive, negative)}}`) |
-| `core.pattern` | `of` (`{"bodies": set}`, `{"features": set}`, `{"faces": set}`; not empty), `layout` (`{"linear": {directions: ordered list of one or two {direction, count, spacing: {"equal": {s}} \| {"list": {values}}, symmetric?}}}`, `{"circular": {axis, count, angle, symmetric}}`, `{"path": {chain, count, spacing}}`), `skip` (set of slot copy keys; the seed's slot pauses the feature), `vary` (ordered list of overrides, evaluated with `i`, `j`), `operation`. `count` includes the seed; `s` is the step between neighbours and may be negative. A linear direction's `symmetric` (flag; absent: false) spreads the direction both ways from the seed: `count` instances in all, the seed among them, the copies after it at slot indices 1 … ⌈(count − 1)/2⌉ and those before it at −1 … −⌊(count − 1)/2⌋, so an even count's extra copy lies on the positive side. A circular `symmetric` likewise spreads `count` instances both ways, the seed among them, `angle` being the whole spread from the outermost copy one way to the outermost the other, the step angle / (count − 1), less than a full turn, otherwise the feature pauses; the copies turned the positive way about the axis (right-hand rule) at positive `i`. A circular `angle` is the whole sweep, at most a full turn: at a full turn the step is angle / count, otherwise angle / (count − 1). With `new` each copy is a body of its own, even where copies overlap; with `join` the copies fuse into the targets they meet, the seed taking part only as a target, and a copy that meets no target stays a body under its own name. Not yet specified, and paused: listed and path spacing, `vary`, and `cut` or `intersect`. With `of` features: each copy is the patterned feature's tool as it entered its operation (its solids fused), moved to its slot and applied with that feature's own operation to that feature's targets, resolved in the state before the pattern; `operation` is not used; features apply in timeline order; features whose operations or targets differ, a feature without a tool (fillet, chamfer, shell, frozen), one whose operation is `new` or `intersect`, and a joining copy that meets no target pause |
+| `core.pattern` | `of` (`{"bodies": set}`, `{"features": set}`, `{"faces": set}`; not empty), `layout` (`{"linear": {directions: ordered list of one or two {direction, count, spacing: {"equal": {s}} \| {"list": {values}}, symmetric?}}}`, `{"circular": {axis, count, angle, symmetric}}`, `{"path": {chain, count, spacing}}`), `skip` (set of slot copy keys; the seed's slot pauses the feature), `vary` (ordered list of overrides, evaluated with `i`, `j`), `operation`. `count` includes the seed; `s` is the step between neighbours and may be negative. A linear direction's `symmetric` (flag; absent: false) spreads the direction both ways from the seed: `count` instances in all, the seed among them, the copies after it at slot indices 1 … ⌈(count − 1)/2⌉ and those before it at −1 … −⌊(count − 1)/2⌋, so an even count's extra copy lies on the positive side. A circular `symmetric` likewise spreads `count` instances both ways, the seed among them, `angle` being the whole spread from the outermost copy one way to the outermost the other, the step angle / (count − 1), less than a full turn, otherwise the feature pauses; the copies turned the positive way about the axis (right-hand rule) at positive `i`. A circular `angle` is the whole sweep, at most a full turn: at a full turn the step is angle / count, otherwise angle / (count − 1). With `new` each copy is a body of its own, even where copies overlap; with `join` the copies fuse into the targets they meet, the seed taking part only as a target, and a copy that meets no target stays a body under its own name; with `cut` or `intersect` the copies, fused into one tool, cut or intersect each target as a feature's tool does, and are used up. Not yet specified, and paused: listed and path spacing, and `vary`. With `of` features: each copy is the patterned feature's tool as it entered its operation (its solids fused), moved to its slot and applied with that feature's own operation to that feature's targets, resolved in the state before the pattern; `operation` is not used; features apply in timeline order; features whose operations or targets differ, a feature without a tool (fillet, chamfer, shell, frozen), one whose operation is `new` or `intersect`, and a joining copy that meets no target pause |
 | `core.mirror` | `of`, `plane` (a default plane, a construction plane or a planar face; a construction output of another kind pauses), `operation` (as `core.pattern`) |
 | `core.transformChain` | `of`, `steps` (table `{id: stp_…, step: pattern layout \| {"mirror": {plane}} \| {"scale": {factor, about}}}`). Each step applies to what the steps before it made, seed included, so the copies are the product of the steps; copy n of the product, counted with the first step varying slowest, has the key `{"slot": {"i": n, "j": 0}}`. Each copied feature's own operation applies. `of` other than `features`, and a `scale` step, pause |
 | `core.move` | `of` (`{"bodies": set}` or `{"faces": set}`), `transform` (placement value or `{"align": {from, to}}`; what `from` and `to` may name is not yet specified), `copy`. The placement maps each point p of what moves to R·p + T in the part frame (2.7), so a rotation turns about the part origin |

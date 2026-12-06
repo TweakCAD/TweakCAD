@@ -18,6 +18,7 @@ import { featureBefore, featureRow, insertionPoint, literal, nextFeatureName } f
 import { namesBound } from '../modeling/feature';
 import { configurationsOf, kindOf, type ParameterKind } from '../parameters';
 import { instanceRow, libraryOf, libraryValue, IDENTITY_PLACEMENT } from './assembly';
+import { componentDesignation } from './designation';
 
 /** One public parameter of a component: what an insertion may set. */
 export interface PublicParameter {
@@ -222,7 +223,7 @@ export function sameEntry(host: Doc, entry: Json): Json | undefined {
 export type InsertTarget = { assembly: string } | { part: string };
 
 /** How a component derived into a part meets the part's bodies. */
-export type DeriveOperation = 'new' | 'join' | 'cut';
+export type DeriveOperation = 'new' | 'join' | 'cut' | 'intersect';
 
 /**
  * The commands that insert a component: its library entry (unless the
@@ -273,7 +274,10 @@ export function insertComponentCommands(
       keepTools: literal(editor, 'false'),
     },
   };
-  const name = nextFeatureName(doc, target.part, String(embedded.entry.name));
+  // A component with a designation (16.4) is named by it, every insertion alike: "M3 × 12 hex bolt — ISO 4017".
+  const definition = ((embedded.entry.content as Json).inline as Json).definition as Doc;
+  const designation = componentDesignation(doc, definition, inputs.overrides as Json[]);
+  const name = designation ?? nextFeatureName(doc, target.part, String(embedded.entry.name));
   commands.push({
     type: 'addFeature',
     container: target.part,

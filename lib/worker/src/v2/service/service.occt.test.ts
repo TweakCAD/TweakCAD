@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { make_gcs_wrapper, type GcsWrapper } from '@salusoft89/planegcs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { OcctKernel } from 'occt-wasm';
-import { isNameHash, readDocument, type EntityRecord } from '@tweakcad/format';
+import { indexItem, isNameHash, readDocument, type EntityRecord } from '@tweakcad/format';
 import { DocBuilder } from '../docBuilder';
 import { Docs, instancePath, pathOf } from '../assemblyDocs';
 import { BASE, attachmentModels } from '../attachmentDocs';
@@ -711,6 +711,147 @@ describe('exports', { timeout: 60_000 }, () => {
     }
     const brep = k.fromBREPBinary(service.exportFile('brep', { part: d.partId }));
     expect(k.getVolume(brep)).toBeCloseTo(volume, 6);
+  });
+});
+
+describe('derive sources', { timeout: 60_000 }, () => {
+  it("lists the bodies a derive copies from a component, and a derive of one of them cuts the host's body", () => {
+    // The component: a 10 mm cube at the origin and a 4 mm one at x 20.
+    const lib = new Docs(3);
+    const part = lib.part('Motor');
+    part.box('10 mm', '10 mm', '10 mm');
+    part.box('4 mm', '4 mm', '4 mm', [20, 0, 0]);
+    const component = lib.document({ part: { id: part.id } });
+    const hostWith = (items?: Json[]) => {
+      const d = new Docs();
+      const entry = d.embed(component);
+      const host = d.part('Bracket');
+      host.box('40 mm', '10 mm', '2 mm', [10, 0, 0]);
+      const derive = host.derive({ component: { value: d.val('c', { c: entry }) } }, { op: 'cut', items });
+      return { doc: d.document({ part: { id: host.id } }), host: host.id, derive };
+    };
+    const all = hostWith();
+    expect(service.evaluate(all.doc).pauses).toEqual([]);
+    const listing = service.deriveSourceBodies({ part: all.host, feature: all.derive })!;
+    expect(listing.from).toHaveProperty('component');
+    const listed = listing.bodies;
+    expect(listed.map((b) => [b.name, b.visible])).toEqual([
+      ['Body 1', true],
+      ['Body 2', true],
+    ]);
+    expect(service.deriveSourceBodies({ part: all.host, feature: 'feat_none' })).toBeNull();
+
+    // The small cube alone, by the reference listed: it cuts 4 × 4 × 2 from the 40 × 10 × 2 plate.
+    const small = listed[1]!.picked;
+    const one = hostWith([small.reference]);
+    one.doc.names = { ...(one.doc.names as Json), ...small.names };
+    readsClean(one.doc);
+    expect(service.evaluate(one.doc).pauses).toEqual([]);
+    const brep = k.fromBREPBinary(service.exportFile('brep', { part: one.host }));
+    expect(k.getVolume(brep)).toBeCloseTo(40 * 10 * 2 - 4 * 4 * 2, 6);
+  });
+});
+
+describe('mating a derive', { timeout: 60_000 }, () => {
+  it("writes a derived face as a reference into its source, which mates the derive as its source's joint origin does", () => {
+    // A component block 10 × 10 × 6 with a "Mount" on its top face, derived onto a plate's top face.
+    const lib = new Docs(6);
+    const part = lib.part('Block');
+    const block = part.box('10 mm', '10 mm', '6 mm');
+    const mount = lib.id('jor');
+    part.json.jointOrigins = [{ id: mount, name: 'Mount', frame: lib.planeFrame(lib.ref('face', block, '+z')) }];
+    const component = lib.document({ part: { id: part.id } });
+    const build = (mate: Json | null, names: Json = {}) => {
+      const d = new Docs();
+      const entry = d.embed(component);
+      const host = d.part('Plate');
+      const plate = host.box('60 mm', '60 mm', '4 mm');
+      const feature = host.derive(
+        { component: { value: d.val('c', { c: entry }) } },
+        { frame: d.planeFrame(d.ref('face', plate, '+z')) },
+      );
+      const row = (host.json.timeline as Json[]).find((f) => f.id === feature) as Json;
+      if (mate) (row.inputs as Json).mate = mate;
+      const doc = d.document({ part: { id: host.id } });
+      doc.names = { ...(doc.names as Json), ...names };
+      readsClean(doc);
+      const display = service.evaluate(doc);
+      expect(display.pauses).toEqual([]);
+      const own = display.definitions.find((x) => x.part === host.id && x.variant === '')!;
+      const derived = own.bodies.find((b) => b.name !== 'Body 1')!;
+      const measures = service.bodyMeasures(derived.key)!;
+      return { host: host.id, feature, own, d, bbox: measures.bbox, volume: measures.volume };
+    };
+    const byOrigin = build({ origin: { id: mount } });
+    // The derived block's top face, picked: its reference written against the component's build.
+    const derived = byOrigin.own.bodies.find((b) => b.name !== 'Body 1')!;
+    const faces = [...new Set([...derived.mesh.faces])];
+    const top = faces.find((key) => {
+      const m = service.properties(key)?.measures;
+      return m?.normal !== undefined && Math.abs((m.normal as number[])[2] + 1) < 1e-9;
+    })!;
+    const picked = service.sourceReference({ part: byOrigin.host, feature: byOrigin.feature }, top)!;
+    expect(picked).not.toBeNull();
+    expect(
+      service.sourceReference(
+        { part: byOrigin.host, feature: byOrigin.feature },
+        byOrigin.own.bodies[0]!.mesh.faces[0]!,
+      ),
+    ).toBeNull();
+    // The block turned over and standing on the plate (its top, z = 2 … 8), the same by origin and by the picked face.
+    expect(byOrigin.bbox.map((v) => v.map((n) => Math.round(n * 1e6) / 1e6 + 0))).toEqual([
+      [-5, -5, 2],
+      [5, 5, 8],
+    ]);
+    const byFace = build({ frame: byOrigin.d.planeFrame(picked.reference) }, picked.names);
+    expect(byFace.bbox).toEqual(byOrigin.bbox);
+    expect(byFace.volume).toBeCloseTo(600, 6);
+  });
+});
+
+describe('derived components', { timeout: 60_000 }, () => {
+  it("draws derived bodies in their source's colour and name, and counts purchased new derives in the BOM", () => {
+    // A purchased component: a 10 mm "Motor" in #2f3237 and a 4 mm cube, with a designation.
+    const lib = new Docs(5);
+    const part = lib.part('Motor');
+    part.parameter('size', '38 mm');
+    const motor = part.box('10 mm', '10 mm', '10 mm');
+    part.box('4 mm', '4 mm', '4 mm', [20, 0, 0]);
+    const attr = (target: Json, properties: Json) =>
+      (part.json.attributes as Json[]).push({ id: lib.id('attr'), target, properties });
+    attr(lib.ref('body', motor, 'body', [], [indexItem(0) as Json]), {
+      color: lib.val('"#2f3237"'),
+      name: lib.val('"Motor"'),
+    });
+    attr({ object: { part: { id: part.id } } }, { bom: lib.val('"purchased"') });
+    part.json.properties = { designation: { type: 'text', value: lib.val(JSON.stringify('Motor {size}')) } };
+    const component = lib.document({ part: { id: part.id } });
+
+    const d = new Docs();
+    const entry = d.embed(component);
+    const host = d.part('Bracket');
+    host.box('60 mm', '60 mm', '2 mm', [0, 0, -20]);
+    const from = { component: { value: d.val('c', { c: entry }) } };
+    const first = host.derive(from, { op: 'new' });
+    host.derive(from, { op: 'new', at: [0, 30, 0] });
+    host.derive(from, { op: 'cut', at: [0, 0, -20] });
+    // The host's own colour on one derive wins over the source's.
+    (host.json.attributes as Json[]).push({
+      id: d.id('attr'),
+      target: { object: { feature: { id: first } } },
+      properties: { color: d.val('"#ff0000"') },
+    });
+    const display = service.evaluate(d.document({ part: { id: host.id } }));
+    expect(display.pauses).toEqual([]);
+    const own = display.definitions.find((x) => x.part === host.id && x.variant === '')!;
+    const motors = own.bodies.filter((b) => b.name === 'Motor');
+    expect(motors.map((b) => b.color).sort()).toEqual(['#2f3237', '#ff0000']);
+    // The source's unnamed body keeps the host's numbering.
+    expect(own.bodies.filter((b) => b.name.startsWith('Body ')).length).toBe(3);
+    expect(service.billOfMaterials().map((l) => [l.name, l.kind, l.quantity])).toEqual([
+      ['Bracket', 'normal', 1],
+      ['Motor 38', 'purchased', 2],
+    ]);
   });
 });
 

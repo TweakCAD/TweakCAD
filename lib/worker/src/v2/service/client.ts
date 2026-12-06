@@ -39,6 +39,7 @@ import type {
   ExportScope,
   ResolveScope,
   ShapeMeasures,
+  SourceBodies,
 } from './types';
 
 export type * from './types';
@@ -248,6 +249,16 @@ export class ServiceClient {
   /** The bodies of a part just before a feature, and where `records` land there; see `EvaluationService.bodiesBefore`. */
   bodiesBefore(scope: BeforeScope, records?: EntityRecord[], options?: { picks?: boolean }): Promise<BodiesBefore> {
     return this.#api.bodiesBefore(scope, records, options);
+  }
+
+  /** The bodies of the build a derive copies from, to choose among; see `EvaluationService.deriveSourceBodies`. */
+  deriveSourceBodies(scope: BeforeScope): Promise<SourceBodies | null> {
+    return this.#api.deriveSourceBodies(scope);
+  }
+
+  /** Where an entity a derive brought in comes from, as a reference into its source; see `EvaluationService.sourceReference`. */
+  sourceReference(scope: BeforeScope, key: Key): Promise<PickedEntity | null> {
+    return this.#api.sourceReference(scope, key);
   }
 
   /** Where stored references lie in a part just before a feature, drawn; see `EvaluationService.outlinesBefore`. */

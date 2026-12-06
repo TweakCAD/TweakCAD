@@ -18,6 +18,7 @@ export {
 } from './editor';
 export type {
   AssemblyTable,
+  PartTable,
   CommandOf,
   CommandType,
   EditSketch,

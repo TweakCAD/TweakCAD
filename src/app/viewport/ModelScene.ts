@@ -14,6 +14,7 @@ import type {
   BodyDisplay,
   BodyMesh,
   ConstructionDisplay,
+  JointOriginDisplay,
   DefinitionDisplay,
   Display,
   FrameDisplay,
@@ -322,6 +323,7 @@ export class ModelScene {
     for (const body of d.bodies) this.buildBody(group, body, instance, override, d.threads);
     for (const sketch of d.sketches) this.buildSketch(group, sketch, instance);
     for (const c of d.construction) this.buildConstruction(group, c, instance);
+    for (const o of d.jointOrigins ?? []) this.buildJointOrigin(group, o);
     return group;
   }
 
@@ -493,6 +495,24 @@ export class ModelScene {
     }
     parent.add(group);
     this.sketches.push({ sketch, group, line, points: pointsMaterial });
+  }
+
+  /** A part's joint origin (7.1): its axes as a small triad, x red, y green, z blue; nothing to pick. */
+  private buildJointOrigin(parent: THREE.Group, o: JointOriginDisplay): void {
+    const s = CONSTRUCTION_PLANE_SIZE / 6;
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute(
+      'position',
+      new THREE.BufferAttribute(new Float32Array([0, 0, 0, s, 0, 0, 0, 0, 0, 0, s, 0, 0, 0, 0, 0, 0, s]), 3),
+    );
+    geom.setAttribute(
+      'color',
+      new THREE.BufferAttribute(new Float32Array([1, 0, 0, 1, 0, 0, 0, 0.7, 0, 0, 0.7, 0, 0, 0, 1, 0, 0, 1]), 3),
+    );
+    const triad = new THREE.LineSegments(geom, new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false }));
+    triad.applyMatrix4(frameMatrix(o.frame));
+    triad.renderOrder = ORDER.construction;
+    parent.add(triad);
   }
 
   private buildConstruction(parent: THREE.Group, c: ConstructionDisplay, instance: InstanceRef | undefined): void {
@@ -853,12 +873,14 @@ export class ModelScene {
 
   /**
    * The item under `raycaster`'s ray. Points come before curves, curves and
-   * edges before surfaces, and anything translucent (a region, a plane) in
-   * front of the nearest face before that face: the face is opaque, so what
-   * lies behind it is not what the user meant. A standard plane is picked
-   * over a face only when it lies in front of it; a face on the plane is
-   * picked instead. A region behind an opaque face is not picked even where
-   * faces are not (see `setRegionsOccluded`).
+   * edges before surfaces, and anything translucent (a region, a construction
+   * plane) in front of the nearest face before that face: the face is
+   * opaque, so what lies behind it is not what the user meant. A standard
+   * plane is picked only where the ray meets no face: drawn large and
+   * see-through across the model, it would otherwise take clicks meant for
+   * the faces it spans; the browser picks it anywhere. A region behind an
+   * opaque face is not picked even where faces are not (see
+   * `setRegionsOccluded`).
    *
    * `threshold` is the line and point tolerance in scene units. With
    * `pixelAt` (the scene units per screen pixel at a point), a line or point
@@ -915,8 +937,8 @@ export class ModelScene {
       if (tag.kind === 'face' && !faceShown(h)) continue;
       if (tag.kind !== 'face' && h.distance > nearestFace + slack) continue;
       if (tag.kind === 'region' && h.distance > regionLimit + regionSlack) continue;
-      // Between a standard plane and a face the nearer wins; a face lying on the plane wins over it.
-      if (tag.kind === 'standard' && h.distance >= nearestFace - slack) continue;
+      // A face under the ray wins over a standard plane, in front of it or not.
+      if (tag.kind === 'standard' && Number.isFinite(nearestFace)) continue;
       const item = itemOf(tag, h);
       if (!item) continue;
       const order = PICK_ORDER[tag.kind];

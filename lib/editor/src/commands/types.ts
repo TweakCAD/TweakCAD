@@ -81,6 +81,9 @@ export type EditorCommand =
   | { type: 'addAssemblyRow'; assembly: string; table: AssemblyTable; row: Json; names?: Json; before?: string }
   | { type: 'editAssemblyRow'; row: string; set?: Json; unset?: string[]; names?: Json }
   | { type: 'removeAssemblyRow'; row: string }
+  | { type: 'addPartRow'; part: string; table: PartTable; row: Json; names?: Json; before?: string }
+  | { type: 'editPartRow'; row: string; set?: Json; unset?: string[]; names?: Json }
+  | { type: 'removePartRow'; row: string }
   | { type: 'setActivePosition'; assembly: string; position?: string }
   // The library (11) and captured contexts (12.4); `assets` carries the asset rows their stored shapes use
   | { type: 'removeLibraryEntry'; entry: string }
@@ -92,6 +95,9 @@ export type EditorCommand =
   | { type: 'pickRegion'; sketch: string; region: Json };
 
 export type Literal = string | boolean | number;
+
+/** A part's tables of rows (7.1). */
+export type PartTable = 'jointOrigins';
 
 export type AssemblyTable =
   'instances' | 'jointOrigins' | 'joints' | 'relations' | 'rigidGroups' | 'contactSets' | 'positions' | 'explodedViews';

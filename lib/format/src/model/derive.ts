@@ -22,12 +22,14 @@ export function readDefinitionRef(c: InputContext, v: unknown, path: string): vo
  * `core.derive` (11.1), typeVersion 1. `mirror` is optional: absent, the
  * derived bodies are placed by `frame` only; present, they are then
  * reflected in that plane of the host, as an opposite-hand part is made (12.1).
+ * `mate` is optional: a joint origin of the source, or a frame on the
+ * source's own geometry, placed against `frame`.
  */
 function readDeriveInputs(r: Reader, values: ValueIndex, inputs: Json, path: string, scope: Scope): void {
   const c: InputContext = { r, values, scope };
   const o = r.object(inputs, path, {
     required: ['from', 'instance', 'items', 'overrides', 'frame', 'operation'],
-    optional: ['mirror'],
+    optional: ['mirror', 'mate'],
   });
   if (!o) return;
   readDefinitionRef(c, o.from, child(path, 'from'));
@@ -47,6 +49,14 @@ function readDeriveInputs(r: Reader, values: ValueIndex, inputs: Json, path: str
   }
   readAttachedFrame(c, o.frame, child(path, 'frame'));
   readOperation(c, o.operation, child(path, 'operation'));
+  if (o.mate !== undefined) {
+    const mate = r.union(o.mate, child(path, 'mate'), ['origin', 'frame']);
+    if (mate?.tag === 'origin') {
+      // A joint origin of the source document, which this document's index does not hold.
+      const origin = r.object(mate.payload, mate.path, { required: ['id'] });
+      if (origin) r.idShape(origin.id, child(mate.path, 'id'), 'jor');
+    } else if (mate?.tag === 'frame') readAttachedFrame(c, mate.payload, mate.path);
+  }
   if (o.mirror !== undefined) {
     const m = r.object(o.mirror, child(path, 'mirror'), { required: ['plane'] });
     if (m) readReference(r, m.plane, child(child(path, 'mirror'), 'plane'));

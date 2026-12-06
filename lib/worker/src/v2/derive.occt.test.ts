@@ -231,30 +231,117 @@ describe('core.derive', () => {
     expect(ev2.pauses).toEqual([{ feature: missing, message: 'a derived body is gone in its source' }]);
   });
 
-  it('joins the derived bodies into the host body, and pauses cut and intersect, which copies do not build yet', () => {
+  it('joins, cuts and intersects the host body with the derived bodies', () => {
     // The host's 20 mm cube centred on the origin; the source's 10 mm cube derived 10 mm up, half inside it.
-    const hostWith = (op: 'join' | 'cut' | 'intersect') => {
+    const hostWith = (op: 'join' | 'cut' | 'intersect', keep = false) => {
+      const d = new Docs();
+      const source = d.part('Source');
+      const cube = source.box('10 mm', '10 mm', '10 mm');
+      const host = d.part('Host');
+      const own = host.box('20 mm', '20 mm', '20 mm');
+      const derive = host.derive({ part: { id: source.id } }, { at: [0, 0, 10], op, keep });
+      const ev = evaluate(d.document({ part: { id: host.id } }));
+      expect(ev.pauses).toEqual([]);
+      const state = ev.parts.get(host.id)?.state as NamedState;
+      // The host body keeps its name through the operation.
+      const body = one(ev, state, d.ref('body', own, 'body', [], [indexItem(0) as Json]));
+      const step = { op: { id: derive }, key: { derive: {} } };
+      const kept = () => one(ev, state, d.ref('body', cube, 'body', [step], [indexItem(0) as Json]));
+      return { ev, state, volume: measured(ev, body).volume, kept };
+    };
+    const joined = hostWith('join');
+    expect(joined.state.bodies.size).toBe(1);
+    expect(joined.volume).toBeCloseTo(8000 + 500, 6);
+    const cut = hostWith('cut');
+    expect(cut.state.bodies.size).toBe(1);
+    expect(cut.volume).toBeCloseTo(8000 - 500, 6);
+    const common = hostWith('intersect');
+    expect(common.state.bodies.size).toBe(1);
+    expect(common.volume).toBeCloseTo(500, 6);
+    // Kept tools: the derived body stays a body under its derived name, and a copy of it cuts.
+    const keptCut = hostWith('cut', true);
+    expect(keptCut.state.bodies.size).toBe(2);
+    expect(keptCut.volume).toBeCloseTo(8000 - 500, 6);
+    expect(measured(keptCut.ev, keptCut.kept()).volume).toBeCloseTo(1000, 6);
+  });
+
+  it('stands the derived bodies on a face of the part, and follows the face when it moves', () => {
+    // The host's box, a parameter wide, with the source's 10 mm cube derived onto its +x face.
+    const build = (width: string) => {
       const d = new Docs();
       const source = d.part('Source');
       source.box('10 mm', '10 mm', '10 mm');
       const host = d.part('Host');
-      const own = host.box('20 mm', '20 mm', '20 mm');
-      const derive = host.derive({ part: { id: source.id } }, { at: [0, 0, 10], op });
-      return { d, host, own, derive, ev: evaluate(d.document({ part: { id: host.id } })) };
+      const w = host.parameter('w', width);
+      const own = host.box(w, '20 mm', '20 mm');
+      host.derive({ part: { id: source.id } }, { frame: d.planeFrame(d.ref('face', own, '+x')) });
+      const ev = evaluate(d.document({ part: { id: host.id } }));
+      expect(ev.pauses).toEqual([]);
+      const state = ev.parts.get(host.id)?.state as NamedState;
+      const boxes = [...state.entities.values()]
+        .filter((e) => e.kind === 'body')
+        .map((e) => k.getBoundingBox(ev.adapter.handleOf(e.key)));
+      return boxes.map((b) => (b.xmin + b.xmax) / 2).sort((a, b) => a - b);
     };
-    const joined = hostWith('join');
-    expect(joined.ev.pauses).toEqual([]);
-    const state = joined.ev.parts.get(joined.host.id)?.state as NamedState;
-    expect(state.bodies.size).toBe(1);
-    // The host body keeps its name through the join.
-    const body = one(joined.ev, state, joined.d.ref('body', joined.own, 'body', [], [indexItem(0) as Json]));
-    expect(measured(joined.ev, body).volume).toBeCloseTo(8000 + 500, 6);
-    for (const op of ['cut', 'intersect'] as const) {
-      const t = hostWith(op);
-      expect(t.ev.pauses).toEqual([
-        { feature: t.derive, message: `a copying feature with operation ${op} is not built yet` },
-      ]);
-    }
+    // The cube is centred on the face's frame origin: the part origin projected onto the face.
+    expect(build('20 mm')).toEqual([expect.closeTo(0, 6), expect.closeTo(10, 6)]);
+    expect(build('30 mm')).toEqual([expect.closeTo(0, 6), expect.closeTo(15, 6)]);
+  });
+
+  it('mates a joint origin of the source against a face of the host, and follows both', () => {
+    // A 10 × 10 × h block (centred on its origin) with a "Mount" on its top face; a 60 × 60 × 4 plate.
+    type Opts = {
+      h?: string;
+      plate?: string;
+      flip?: boolean;
+      at?: [number, number, number];
+      turnZ?: number;
+      width?: string;
+      frame?: boolean;
+    };
+    const build = (o: Opts = {}) => {
+      const d = new Docs();
+      const source = d.part('Block');
+      const h = source.parameter('h', '10 mm');
+      const width = source.parameter('width', '10 mm');
+      const block = source.box(width, '10 mm', h);
+      const mount = d.id('jor');
+      source.json.jointOrigins = [{ id: mount, name: 'Mount', frame: d.planeFrame(d.ref('face', block, '+z')) }];
+      const host = d.part('Plate');
+      const t = host.parameter('t', o.plate ?? '4 mm');
+      const plate = host.box('60 mm', '60 mm', t);
+      const overrides = [...(o.h ? [d.override(h, o.h)] : []), ...(o.width ? [d.override(width, o.width)] : [])];
+      const feature = host.derive(
+        { part: { id: source.id } },
+        { overrides, frame: d.planeFrame(d.ref('face', plate, '+z'), { flip: o.flip, at: o.at, turnZ: o.turnZ }) },
+      );
+      const row = (host.json.timeline as Json[]).find((f) => f.id === feature) as Json;
+      (row.inputs as Json).mate = o.frame
+        ? { frame: d.planeFrame(d.ref('face', block, '+z')) }
+        : { origin: { id: mount } };
+      const doc = d.document({ part: { id: host.id } });
+      const ev = evaluate(doc);
+      expect(ev.pauses).toEqual([]);
+      const state = ev.parts.get(host.id)?.state as NamedState;
+      const boxes = [...state.entities.values()]
+        .filter((e) => e.kind === 'body')
+        .map((e) => k.getBoundingBox(ev.adapter.handleOf(e.key)))
+        .map((b) => [b.xmin, b.ymin, b.zmin, b.xmax, b.ymax, b.zmax].map((n) => Math.round(n * 1e6) / 1e6 + 0));
+      return boxes.find((b) => b[3] - b[0] < 59) as number[];
+    };
+    // The mount meets the plate's top (z = 2): the block turned over, standing on the plate.
+    expect(build()).toEqual([-5, -5, 2, 5, 5, 12]);
+    // The plate thicker: its top moves, and the block with it.
+    expect(build({ plate: '10 mm' })).toEqual([-5, -5, 5, 5, 5, 15]);
+    // The block taller through an override: the mount moves with its top, and the block still stands on the plate.
+    expect(build({ h: '20 mm' })).toEqual([-5, -5, 2, 5, 5, 22]);
+    // Flipped, the z axes align: the block sinks into the plate from its top.
+    expect(build({ flip: true })).toEqual([-5, -5, -8, 5, 5, 2]);
+    // An offset along the face's normal, and a spin about it.
+    expect(build({ at: [0, 0, 3] })).toEqual([-5, -5, 5, 5, 5, 15]);
+    expect(build({ width: '20 mm', turnZ: 90 })).toEqual([-5, -10, 2, 5, 10, 12]);
+    // The same mate given as a frame on the source's face.
+    expect(build({ frame: true })).toEqual([-5, -5, 2, 5, 5, 12]);
   });
 
   it('refuses a part that derives from itself, and pauses a missing component', () => {

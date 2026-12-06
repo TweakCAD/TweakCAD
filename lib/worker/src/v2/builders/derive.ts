@@ -5,16 +5,19 @@
  * `mirror` is given, reflected in that default plane of this part. Each
  * derived entity keeps its name in the source with the `derive` step in its
  * `chain` (9.5), and the `mirror` step after it, so a pick on a derived face
- * survives an edit to the source that keeps the face.
+ * survives an edit to the source that keeps the face. With `mate`, the
+ * source is placed by a frame of its own (a joint origin, or a frame on its
+ * geometry) that meets `frame`: origins together, z axes opposed, x along x.
  */
 import { resolve, startFeature, type EntityRecord, type ShapeRef } from '@tweakcad/format';
 import type { ShapeHandle } from 'occt-wasm';
 import { FeaturePause, registerBuilder, type BuildContext, type Json } from '../context';
 import { applyToCopies } from '../copies';
-import { recordDerive } from '../deriveRecords';
+import { recordDerive, recordDeriveSource } from '../deriveRecords';
 import { STANDARD, frameOf } from '../places';
-import { fromFrame, type Plane } from '../rigid';
-import { copyShapes, mergeStates, variantOf, type Placeable } from '../variants';
+import { compose, fromFrame, inverse, type Plane, type Rigid } from '../rigid';
+import { copyShapes, documentOf, mergeStates, variantOf, type Placeable, type Variant } from '../variants';
+import type { Frame, PartResult } from '../context';
 
 /**
  * The source shapes holding the derived bodies. A body that shares its shape
@@ -47,6 +50,36 @@ function picked(ctx: BuildContext, source: Placeable, items: Json): (readonly [S
   });
 }
 
+/**
+ * The source's mate frame, in the source's build: a joint origin of the
+ * derived part (its frame resolved there), or a frame on the source's
+ * geometry whose values are the derive's own.
+ */
+function mateFrame(ctx: BuildContext, variant: Variant, mate: Json): Frame {
+  if (variant.kind !== 'part') throw new FeaturePause('a derive of an assembly is not mated yet');
+  const source = variant.result as PartResult;
+  if ('origin' in mate) {
+    const id = (mate.origin as Json).id;
+    const row = ((documentOf(variant.ev).parts as Json[] | undefined) ?? []).find((p) => p.id === variant.id);
+    const origin = ((row?.jointOrigins as Json[] | undefined) ?? []).find((o) => o.id === id);
+    if (!origin) throw new FeaturePause('the mate names no joint origin of the derived part');
+    return frameOf({ ev: variant.ev, part: source }, origin.frame as Json);
+  }
+  // The frame's supports are the source's geometry; its offset and flip are values of this derive.
+  return frameOf({ ev: { ...variant.ev, values: ctx.ev.values }, part: source }, mate.frame as Json);
+}
+
+/** The rigid that takes the source's mate frame onto `host`, the two meeting: z opposed, x along x. */
+function mated(host: Frame, mate: Frame): Rigid {
+  const met: Frame = {
+    origin: host.origin,
+    x: host.x,
+    y: host.y.map((c) => -c) as Frame['y'],
+    normal: host.normal.map((c) => -c) as Frame['normal'],
+  };
+  return compose(fromFrame(met), inverse(fromFrame(mate)));
+}
+
 function mirrorPlane(mirror: Json): Plane {
   const ref = mirror.plane as Json;
   const frame = 'standard' in ref ? STANDARD[(ref.standard as Json).name as string] : undefined;
@@ -58,9 +91,11 @@ registerBuilder('core.derive', (ctx) => {
   const { ev, part, inputs, id, ordinal } = ctx;
   const variant = variantOf(ev, inputs.from as Json, inputs.overrides as Json[], id);
   const source = variant.result;
+  if (variant.kind === 'part') recordDeriveSource(part, id, source);
   const shapes = picked(ctx, source, inputs.items as Json);
   if (shapes.length === 0) throw new FeaturePause('the source has no body to derive');
-  const frame = fromFrame(frameOf(ctx, inputs.frame as Json));
+  const host = frameOf(ctx, inputs.frame as Json);
+  const frame = inputs.mate === undefined ? fromFrame(host) : mated(host, mateFrame(ctx, variant, inputs.mate as Json));
   const mirror = inputs.mirror === undefined ? undefined : mirrorPlane(inputs.mirror as Json);
 
   const namer = startFeature(mergeStates(part.state, source.state), { feature: id, ordinal }, ev.adapter, ev.names);

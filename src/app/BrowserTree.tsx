@@ -314,6 +314,8 @@ export interface BrowserTreeProps {
   onSelectFeature: (feature: string, additive: boolean) => void;
   onSelectBody: (key: number, additive: boolean) => void;
   onFeatureAction: (action: FeatureAction, feature: string) => void;
+  /** A part's joint origin (7.1) opened for editing, or deleted. */
+  onJointOrigin?: (part: string, origin: string, action: 'edit' | 'delete') => void;
   onRenameFeature: (feature: string, name: string) => void;
   /** The feature whose name is being edited (set from outside by a menu's Rename). */
   renaming: string | null;
@@ -954,6 +956,45 @@ export function BrowserTree(props: BrowserTreeProps) {
             );
           })}
         </TreeNode>
+        {(part.jointOrigins ?? []).length > 0 && (
+          <TreeNode
+            label="Joint origins"
+            icon={<Crosshair size={12} color={H.indigo} />}
+            expanded={open(`${part.id}/origins`)}
+            onToggle={() => toggle(`${part.id}/origins`)}
+            depth={depth + 1}
+            count={(part.jointOrigins ?? []).length}
+          >
+            {(part.jointOrigins ?? []).map((o) => (
+              <div key={o.id} style={{ position: 'relative' }}>
+                <button
+                  type="button"
+                  style={{ ...styles.treeNodeBtn, paddingLeft: rowIndent(depth + 2) + 6, paddingRight: 30 }}
+                  title={readOnly ? o.name : 'Double-click to edit'}
+                  onDoubleClick={() => {
+                    if (!readOnly) props.onJointOrigin?.(part.id, o.id, 'edit');
+                  }}
+                >
+                  <span style={{ display: 'inline-flex' }}>
+                    <Crosshair size={11} color={H.indigo} />
+                  </span>
+                  <span style={styles.treeNodeLabel}>{o.name}</span>
+                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    style={styles.trailingActionBtn}
+                    onClick={() => props.onJointOrigin?.(part.id, o.id, 'delete')}
+                    aria-label={`Delete ${o.name}`}
+                    title={`Delete ${o.name}`}
+                  >
+                    <Trash2 size={11} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </TreeNode>
+        )}
         <TreeNode
           label="Bodies"
           icon={<Box size={12} color={H.tangerine} />}

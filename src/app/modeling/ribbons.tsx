@@ -5,7 +5,7 @@
  * dimensions. Only what the app can do is offered.
  */
 import { useEffect, useSyncExternalStore } from 'react';
-import { Copy, SquareSplitHorizontal } from 'lucide-react';
+import { Copy, Crosshair, SquareSplitHorizontal } from 'lucide-react';
 import type { RibbonToolGroup } from '../../components/MainToolbar.tsx';
 import { toolForShortcutKey } from '../../components/toolShortcuts.ts';
 import { useSaasState } from '../../storage/useSaasState.ts';
@@ -388,6 +388,15 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     icon: <FrameIcon size={26} color={H.blue} />,
     panel: 'construction.frame',
     run: (s) => startPanel(s, 'construction.frame', 'Frame'),
+  },
+  {
+    id: 'jointOrigin',
+    label: 'Joint Origin',
+    group: 'CONSTRUCT',
+    primary: false,
+    icon: <Crosshair size={26} color={H.indigo} />,
+    panel: 'jointOrigin',
+    run: (s) => startPanel(s, 'jointOrigin', 'Joint Origin'),
   },
   {
     id: 'measure',

@@ -57,6 +57,38 @@ describe('panel clicks in the viewport', () => {
     expect(got).toEqual([{ key: 9 }]);
   });
 
+  it('show the progress cursor while a click waits, and count only the last of several made meanwhile', async () => {
+    const shown = { item: { key: 4 } as SelectionItem | null };
+    const { viewport, click } = fakeViewport(shown);
+    const canvas = { style: { cursor: 'crosshair' } };
+    (viewport as unknown as { getCanvas: () => typeof canvas }).getCanvas = () => canvas;
+    const { services, settle } = fakeServices(true);
+    const got: (SelectionItem | null)[] = [];
+    const stop = takeClicks(services, viewport, (item) => got.push(item));
+    click();
+    expect(canvas.style.cursor).toBe('progress');
+    click();
+    shown.item = { key: 9 };
+    settle();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(got).toEqual([{ key: 9 }]);
+    expect(canvas.style.cursor).toBe('crosshair');
+
+    // A panel closed while its click waits leaves the cursor as it found it, and the click is dropped.
+    const again = fakeServices(true);
+    stop();
+    const stop2 = takeClicks(again.services, viewport, (item) => got.push(item));
+    click();
+    expect(canvas.style.cursor).toBe('progress');
+    stop2();
+    expect(canvas.style.cursor).toBe('crosshair');
+    again.settle();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(got).toEqual([{ key: 9 }]);
+  });
+
   it('leave a press on a gizmo handle and its drag to the gizmo', () => {
     const shown = { item: { key: 4 } as SelectionItem | null };
     const { viewport, click } = fakeViewport(shown);

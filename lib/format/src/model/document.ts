@@ -319,6 +319,18 @@ function readProperties(r: Reader, values: ValueIndex, value: unknown, path: str
   }
 }
 
+/** A table of joint origins (7.1, 12.1): `{id: jor_…, name?, frame: attached frame}`. */
+function readJointOrigins(r: Reader, c: InputContext, rows: unknown, path: string): void {
+  if (!r.list(rows, path)) return;
+  rows.forEach((row, i) => {
+    const jp = child(path, i);
+    const o = r.object(row, jp, { required: ['id', 'frame'], optional: ['name'] });
+    if (!o || !r.define(o.id, child(jp, 'id'), 'jor')) return;
+    if (o.name !== undefined) r.string(o.name, child(jp, 'name'));
+    readAttachedFrame(c, o.frame, child(jp, 'frame'));
+  });
+}
+
 function readPart(r: Reader, index: DocumentIndex, value: unknown, path: string): void {
   const p = r.object(value, path, {
     required: [
@@ -335,6 +347,7 @@ function readPart(r: Reader, index: DocumentIndex, value: unknown, path: string)
       'notes',
       'properties',
     ],
+    optional: ['jointOrigins'],
   });
   if (!p || !r.define(p.id, child(path, 'id'), 'part')) return;
   const owner = p.id;
@@ -343,6 +356,9 @@ function readPart(r: Reader, index: DocumentIndex, value: unknown, path: string)
   index.parts.set(owner, part);
   r.string(p.name, child(path, 'name'));
   readParameterTables(r, index.values, p.parameters, child(path, 'parameters'), owner);
+  // Joint origins (7.1): frames a derive of the part mates, attached to its own geometry.
+  if (p.jointOrigins !== undefined)
+    readJointOrigins(r, { r, values: index.values, scope: { owner } }, p.jointOrigins, child(path, 'jointOrigins'));
 
   if (r.list(p.timeline, child(path, 'timeline'))) {
     p.timeline.forEach((f, i) => {
@@ -728,13 +744,7 @@ function readAssembly(
     });
   }
 
-  if (r.list(a.jointOrigins, p('jointOrigins'))) {
-    a.jointOrigins.forEach((row, i) => {
-      const jp = child(p('jointOrigins'), i);
-      const o = r.object(row, jp, { required: ['id', 'frame'] });
-      if (o && r.define(o.id, child(jp, 'id'), 'jor')) readAttachedFrame(c, o.frame, child(jp, 'frame'));
-    });
-  }
+  readJointOrigins(r, c, a.jointOrigins, p('jointOrigins'));
 
   if (r.list(a.joints, p('joints'))) {
     a.joints.forEach((row, i) => {

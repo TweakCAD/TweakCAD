@@ -110,6 +110,12 @@ const api = {
   async bodiesBefore(scope: BeforeScope, records?: EntityRecord[], options?: { picks?: boolean }) {
     return (await service()).bodiesBefore(scope, records, options);
   },
+  async deriveSourceBodies(scope: BeforeScope) {
+    return (await service()).deriveSourceBodies(scope);
+  },
+  async sourceReference(scope: BeforeScope, key: Key) {
+    return (await service()).sourceReference(scope, key);
+  },
 
   async outlinesBefore(scope: BeforeScope, records: EntityRecord[]) {
     const outlines = (await service()).outlinesBefore(scope, records);

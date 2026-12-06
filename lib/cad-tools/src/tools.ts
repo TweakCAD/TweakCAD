@@ -1407,7 +1407,7 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
     name: 'feature_derive',
     description:
       "Bring another part's, an assembly's or a library component's bodies into a part as a derive feature: offset by [x, y, z] mm, " +
-      'optionally mirrored in a standard plane (an opposite-hand part), as new bodies or joined. Give one of `fromPart`, `fromAssembly`, `fromComponent`. Returns `{feature, status}`.',
+      'optionally mirrored in a standard plane (an opposite-hand part), as new bodies, joined, cut from its bodies or intersected with them. Give one of `fromPart`, `fromAssembly`, `fromComponent`. Returns `{feature, status}`.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1417,7 +1417,7 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
         fromComponent: { type: 'string', description: 'A library entry id (lib_…).' },
         offset: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
         mirror: { type: 'string', enum: ['none', 'xy', 'xz', 'yz'] },
-        operation: { type: 'string', enum: ['new', 'join'] },
+        operation: { type: 'string', enum: ['new', 'join', 'cut', 'intersect'] },
       },
       additionalProperties: false,
     },

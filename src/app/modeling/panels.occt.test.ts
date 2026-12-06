@@ -33,7 +33,9 @@ import {
 } from './feature';
 import { buildHole, newHoleForm, readHole } from './hole';
 import { buildLoft, newLoftForm, readLoft, sectionProfiles, withProfiles } from './loft';
-import { pickFor, planarFrame } from './picks';
+import { pickFor, placeOn, planarFrame } from './picks';
+import { jointOriginCommand, newJointOriginForm } from './jointOrigin';
+import { candidateOf } from '../assembly/commit';
 import { profileOf, sketchesOf, isMissingProfile, profilesLabel, toggleProfile } from './profiles';
 import { buildRevolve, newRevolveForm, readRevolve } from './revolve';
 import { buildSweep, newSweepForm, readSweep, type ChainPick } from './sweep';
@@ -1329,6 +1331,45 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
     display = await settled(s);
     expect(shownName()).toBe(numbered);
     expect(((s.editor.document.parts as Json[])[0]!.attributes as Json[]).length).toBe(0);
+    s.dispose();
+  });
+
+  it('places a joint origin on a body face clicked while its preview shows, and draws it on the face', async () => {
+    const { s, part } = await boot();
+    const id = s.editor.newId('jor');
+    const newId = (kind: string) => s.editor.newId(kind);
+    // The panel opens with its preview: an origin in the part's frame.
+    const form = newJointOriginForm('Mount');
+    const candidate = candidateOf(s.editor.document, [jointOriginCommand(s.editor.document, part, id, form, newId)]);
+    if (!candidate.ok) throw new Error(candidate.message);
+    s.scheduler.setPreview(candidate.doc);
+    let display = await settled(s);
+    expect(s.display.getState().preview).toBe(true);
+    const top = faceAt(display, part, [10, 10, 50], [0, 0, -1]);
+
+    // A joint origin is no feature: the click is read in the state shown, not before one.
+    await expect(pickFor(s, { part, feature: id }, { key: top })).rejects.toThrow(/is not in part/);
+    const placed = await placeOn(s, null, { key: top });
+    if (!placed || 'hint' in placed) throw new Error('the face was refused');
+    expect(placed.frame.normal).toEqual([0, 0, 1]);
+    expect(placed.frame.origin[2]).toBeCloseTo(10, 9);
+
+    s.scheduler.setPreview(null);
+    await settled(s);
+    const r = s.editor.dispatch(
+      jointOriginCommand(
+        s.editor.document,
+        part,
+        id,
+        { ...form, place: placed.place, position: ['5', '6', '0'] },
+        newId,
+      ),
+    );
+    expect(r.ok).toBe(true);
+    display = await settled(s);
+    const shown = display.definitions[display.parts[part] as number]!.jointOrigins?.find((o) => o.id === id);
+    expect(shown?.frame.origin.map((v) => Math.round(v * 1e6) / 1e6)).toEqual([5, 6, 10]);
+    expect(shown?.frame.normal.map((v) => Math.round(v * 1e6) / 1e6)).toEqual([0, 0, 1]);
     s.dispose();
   });
 });

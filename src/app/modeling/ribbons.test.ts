@@ -103,6 +103,7 @@ describe('modelling ribbon', () => {
       'construction.point',
       'construction.pointAtCenter',
       'construction.frame',
+      'jointOrigin',
     ]);
   });
 });

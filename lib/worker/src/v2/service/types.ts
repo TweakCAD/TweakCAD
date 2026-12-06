@@ -187,11 +187,22 @@ export interface DefinitionDisplay {
   variant: string;
   /** The feature the part is shown just before (its rollback, 7.1), or null for the end of the timeline. */
   rollback: string | null;
+  /** The part's designation (16.4) under the values of this build, when it has one. */
+  designation?: string;
+  /** The part's joint origins (7.1) that resolve in this build, each with its frame in the part. */
+  jointOrigins?: JointOriginDisplay[];
   bodies: BodyDisplay[];
   sketches: SketchDisplay[];
   construction: ConstructionDisplay[];
   /** The cosmetic threads on its bodies' faces. */
   threads: ThreadDisplay[];
+}
+
+/** A part's joint origin (7.1): a frame a derive of the part mates. */
+export interface JointOriginDisplay {
+  id: string;
+  name?: string;
+  frame: FrameDisplay;
 }
 
 /** A placed part in an assembly, nested instances flattened: one per placed copy of a definition. */
@@ -348,6 +359,20 @@ export interface ListedBody extends Style {
   picked?: PickedEntity;
 }
 
+/** One body of the build a derive copies from, named and styled as that build shows it. */
+export interface SourceBody extends Style {
+  /** Its `name` attribute, or "Body n" by its place in creation order. */
+  name: string;
+  /** Its reference written against that build, as a derive's `items` hold it. */
+  picked: PickedEntity;
+}
+
+/** The bodies a derive copies from, and the derive's `from` they were listed for. */
+export interface SourceBodies {
+  from: Record<string, unknown>;
+  bodies: SourceBody[];
+}
+
 /** Where a stored reference lands in a part's state before a feature. */
 export interface PlacedReference {
   /** False when it resolves to nothing there. */
@@ -406,6 +431,7 @@ export interface ExportOptions {
 export interface BomLine {
   /** The part's id, in the document or in the library document it comes from. */
   part: string;
+  /** Its designation under the values of its build (16.4), or else its name. */
   name: string;
   kind: 'normal' | 'purchased' | 'reference';
   quantity: number;

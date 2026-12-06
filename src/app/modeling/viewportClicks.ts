@@ -7,7 +7,8 @@
  * evaluation is on its way (just after an edit, or while a preview
  * rebuilds) waits until it is shown and picks again at the same point, so
  * the panel never asks the service about a key of a display it has left
- * behind.
+ * behind. While it waits the viewport shows the progress cursor, and a
+ * newer click takes its place: only the last click made counts.
  */
 import type { SelectionItem } from '../selection';
 import type { AppServices } from '../services';
@@ -19,18 +20,43 @@ const CLICK_PIXELS = 3;
 /** What a click needs to wait for the newest display. */
 export type NewestDisplay = Pick<AppServices, 'scheduler' | 'whenShown'>;
 
-/** Calls `onClick` with what lies under `e`, once the newest display is shown. */
+/** The click each viewport is waiting to pick, and the cursor its canvas had before. */
+const waiting = new WeakMap<Viewport, { click: object; cursor: string }>();
+
+/** Drops the click `viewport` is waiting to pick, if any, and gives its canvas its cursor back. */
+export function dropWaitingClick(viewport: Viewport): void {
+  const was = waiting.get(viewport);
+  if (!was) return;
+  waiting.delete(viewport);
+  const canvas = viewport.getCanvas?.();
+  if (canvas) canvas.style.cursor = was.cursor;
+}
+
+/**
+ * Calls `onClick` with what lies under `e`, once the newest display is
+ * shown; a click made before then takes the place of one still waiting.
+ */
 export function clickWhenShown(
   services: NewestDisplay,
   viewport: Viewport,
   e: ViewportPointer,
   onClick: (item: SelectionItem | null, e: ViewportPointer) => void,
 ): void {
+  const before = waiting.get(viewport);
   if (!services.scheduler.busy) {
+    dropWaitingClick(viewport);
     onClick(viewport.pickAt(e.clientX, e.clientY), e);
     return;
   }
-  void services.whenShown().then(() => onClick(viewport.pickAt(e.clientX, e.clientY), e));
+  const click = {};
+  const canvas = viewport.getCanvas?.();
+  waiting.set(viewport, { click, cursor: before?.cursor ?? canvas?.style.cursor ?? '' });
+  if (canvas) canvas.style.cursor = 'progress';
+  void services.whenShown().then(() => {
+    if (waiting.get(viewport)?.click !== click) return;
+    dropWaitingClick(viewport);
+    onClick(viewport.pickAt(e.clientX, e.clientY), e);
+  });
 }
 
 /**
@@ -72,5 +98,8 @@ export function takeClicks(
     return true;
   };
   viewport.setPointerHandler(handler);
-  return () => viewport.setPointerHandler(null);
+  return () => {
+    dropWaitingClick(viewport);
+    viewport.setPointerHandler(null);
+  };
 }

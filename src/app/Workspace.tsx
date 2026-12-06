@@ -29,6 +29,7 @@ import { SketchPlanePanel } from './modeling/SketchPlanePanel';
 import { AssemblyOverlay } from './assembly/AssemblyOverlay';
 import { AssemblyTree } from './assembly/AssemblyTree';
 import { DerivePanel } from './assembly/DerivePanel';
+import { JointOriginPanel } from './modeling/JointOriginPanel';
 import { AsmMirrorPanel, AsmPatternPanel, AsmReplicatePanel } from './assembly/AsmFeaturePanels';
 import { ComponentEditPanel } from './assembly/ComponentEditPanel';
 import { DrivePanel } from './assembly/DrivePanel';
@@ -77,6 +78,7 @@ const PANELS: Record<string, (props: PanelProps) => React.ReactNode> = {
   measure: (props) => <MeasurePanel {...props} />,
   measureValues: (props) => <MeasureValuesPanel {...props} />,
   derive: (props) => <DerivePanel {...props} />,
+  jointOrigin: (props) => <JointOriginPanel {...props} />,
   'assembly.insert': (props) => <InsertPanel {...props} />,
   'assembly.joint': (props) => <JointPanel {...props} />,
   'assembly.drive': (props) => <DrivePanel {...props} />,

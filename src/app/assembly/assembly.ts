@@ -15,6 +15,7 @@ import type { AssemblyDisplay, Display, Placement } from '@tweakcad/worker/src/v
 import { emptyPart } from '../document';
 import { flagReader, partOf, partsOf } from '../features';
 import { literal } from '../modeling/common';
+import { componentDesignation } from './designation';
 
 /** Joint kinds (12.1) with their degrees of freedom, in the order the format names them. */
 export const JOINT_KINDS = {
@@ -86,6 +87,18 @@ export function definitionName(doc: Doc, of: unknown): string {
   return 'Instance';
 }
 
+/** What an insertion of `of` with `overrides` is called: a component's designation (16.4), or else the name of what it places. */
+export function insertionName(doc: Doc, of: unknown, overrides: readonly Json[]): string {
+  if (isPlainObject(of) && isPlainObject(of.component)) {
+    const definition = (
+      (libraryEntryOf(doc, of.component.value)?.content as Json | undefined)?.inline as Json | undefined
+    )?.definition;
+    const designation = isPlainObject(definition) ? componentDesignation(doc, definition as Doc, overrides) : null;
+    if (designation) return designation;
+  }
+  return definitionName(doc, of);
+}
+
 const sameOf = (a: unknown, b: unknown) => JSON.stringify(definitionKey(a)) === JSON.stringify(definitionKey(b));
 
 function definitionKey(of: unknown): unknown {
@@ -104,8 +117,11 @@ export function instanceLabel(doc: Doc, assembly: Json, instance: string): strin
   const rows = rowsOf(assembly, 'instances');
   const row = rows.find((r) => r.id === instance);
   if (!row) return 'Instance';
-  const same = rows.filter((r) => sameOf(r.of, row.of));
-  return `${definitionName(doc, row.of)}:${same.indexOf(row) + 1}`;
+  // Numbered among the instances that share its name: two sizes of one component count apart.
+  const nameOf = (r: Json) => insertionName(doc, r.of, Array.isArray(r.overrides) ? (r.overrides as Json[]) : []);
+  const name = nameOf(row);
+  const same = rows.filter((r) => sameOf(r.of, row.of) && nameOf(r) === name);
+  return `${name}:${same.indexOf(row) + 1}`;
 }
 
 /** A joint's name; without one, "Revolute 2": the joint kind and the joint's number among the assembly's joints of that kind. */

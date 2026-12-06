@@ -159,7 +159,7 @@ const circular = (
 function pattern(
   seed: Seed,
   layout: Json,
-  more: { op?: string; skip?: Json[]; vary?: Json[]; of?: Json } = {},
+  more: { op?: string; targets?: Json; skip?: Json[]; vary?: Json[]; of?: Json } = {},
 ): string {
   const { d, body } = seed;
   return d.feature('core.pattern', {
@@ -167,13 +167,13 @@ function pattern(
     layout,
     skip: makeSet(more.skip ?? []),
     vary: more.vary ?? [],
-    operation: operation(d, more.op),
+    operation: operation(d, more.op, more.targets),
   });
 }
 
-function mirror(seed: Seed, plane: Json, op = 'new'): string {
+function mirror(seed: Seed, plane: Json, op = 'new', targets?: Json): string {
   const { d, body } = seed;
-  return d.feature('core.mirror', { of: { bodies: makeSet([body]) }, plane, operation: operation(d, op) });
+  return d.feature('core.mirror', { of: { bodies: makeSet([body]) }, plane, operation: operation(d, op, targets) });
 }
 
 function move(seed: Seed, transform: string, copy = false, of?: Json): string {
@@ -946,15 +946,53 @@ describe('what pauses', () => {
     pausedWith(seed.d, /not a plane/);
   });
 
-  it('patterns and mirrors that cut or intersect, and copies of faces', () => {
-    for (const op of ['cut', 'intersect']) {
+  it('patterns and mirrors that cut or intersect a plate, the copies used up', () => {
+    /** A plate 2 mm thick from (x, y) to (x + w, y + h), added to `seed`'s part; its body as a target set. */
+    const plate = (seed: Seed, x: number, y: number, w: number, h: number) => {
+      const s = seed.d.sketch('xy', (k) => k.rect(x, y, w, h));
+      const region = s.region([x + 1, y + 1]);
+      const extrude = seed.d.extrude({ sketch: s.feature, profiles: [region], sides: [{ distance: '2 mm' }] });
+      return { bodies: makeSet([bodyRef(seed.d, region, extrude)]) };
+    };
+    /** The volumes of the bodies other than the seed, which stays as it was. */
+    const others = (ev: Evaluation, d: DocBuilder) =>
+      bodies(ev, d)
+        .filter((b) => Math.abs(volume(ev, b) - 500) > 1e-6)
+        .map((b) => volume(ev, b));
+    for (const [op, plateLeft, pieces] of [
+      ['cut', 1600 - 400, 1],
+      ['intersect', 400, 2],
+    ] as const) {
+      // Copies at x 20..30 and 40..50 overlap a 40 × 20 plate from x 15 by 10 × 10 × 2 each.
       const seed = box();
-      pattern(seed, linear(row(seed.d, 'x', 3, '20 mm')), { op });
-      pausedWith(seed.d, new RegExp(`operation ${op} is not built yet`));
-      const other = box();
-      mirror(other, { standard: { name: 'yz' } }, op);
-      pausedWith(other.d, new RegExp(`operation ${op} is not built yet`));
+      const targets = plate(seed, 15, -5, 40, 20);
+      pattern(seed, linear(row(seed.d, 'x', 3, '20 mm')), { op, targets });
+      const ev = build(seed.d);
+      const left = others(ev, seed.d);
+      expect(left).toHaveLength(pieces);
+      expect(left.reduce((a, b) => a + b, 0)).toBeCloseTo(plateLeft, 6);
+      expect(bodies(ev, seed.d)).toHaveLength(1 + pieces);
     }
+    for (const [op, plateLeft] of [
+      ['cut', 40],
+      ['intersect', 160],
+    ] as const) {
+      // The mirror image at x -10..0 overlaps a 10 × 10 plate from x -12 by 8 × 10 × 2.
+      const seed = box();
+      const targets = plate(seed, -12, 0, 10, 10);
+      mirror(seed, { standard: { name: 'yz' } }, op, targets);
+      const ev = build(seed.d);
+      expect(others(ev, seed.d).reduce((a, b) => a + b, 0)).toBeCloseTo(plateLeft, 6);
+    }
+  });
+
+  it('a cutting pattern whose copies miss every target', () => {
+    const seed = box();
+    pattern(seed, linear(row(seed.d, 'x', 3, '20 mm')), { op: 'cut' });
+    pausedWith(seed.d, /no target body found to cut/);
+  });
+
+  it('copies of faces', () => {
     const faces = box();
     pattern(faces, linear(row(faces.d, 'x', 3, '20 mm')), { of: { faces: makeSet([faces.body]) } });
     pausedWith(faces.d, /of faces are not built yet/);
@@ -1018,7 +1056,6 @@ describe('what pauses', () => {
         (s) => pattern(s, linear({ ...row(s.d, 'x', 2, '20 mm'), spacing: { list: { values: [s.d.val('3 mm')] } } })),
         /listed/,
       ],
-      [(s) => pattern(s, linear(row(s.d, 'x', 2, '20 mm')), { op: 'cut' }), /operation cut/],
       [
         (s) =>
           pattern(s, linear(row(s.d, 'x', 2, '20 mm')), {
