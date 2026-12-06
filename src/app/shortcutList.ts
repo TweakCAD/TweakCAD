@@ -5,7 +5,6 @@
  * works and changes with it.
  */
 import { SKETCH_KEYS } from '../sketcher';
-import { getSaasState, isSaasAvailable } from '../storage/saasState';
 import { modelToolGroups, sketchToolLabel } from './modeling/ribbons';
 import { SHELL_SHORTCUTS, type KeyPress } from './shellKeys';
 
@@ -38,8 +37,7 @@ export function shortcutGroups(mac: boolean): ShortcutGroup[] {
     ...SHELL_SHORTCUTS.map((s) => row(s.press, s.label)),
     row({ key: 's' }, 'Open the toolbox at the pointer'),
   ];
-  // The component catalogue is the site's: its key works only where there is one.
-  if (isSaasAvailable(getSaasState())) general.push(row({ key: 'i', mod: true }, 'Show or hide the components'));
+  general.push(row({ key: 'i', mod: true }, 'Show or hide the components'));
   const modelling = modelToolGroups()
     .flatMap((g) => g.tools)
     .filter((t) => t.shortcut && (!t.available || t.available()))

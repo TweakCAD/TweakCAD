@@ -6,7 +6,6 @@
  */
 import { useEffect, useState } from 'react';
 import { isEditableTarget } from '../../components/toolShortcuts.ts';
-import { getSaasState, isSaasAvailable } from '../../storage/saasState.ts';
 import { AlertTriangle, PenLine } from 'lucide-react';
 import type { AppServices } from '../services';
 import { useDocument, useSlice } from '../hooks';
@@ -31,16 +30,10 @@ export function AssemblyOverlay({ services }: { services: AppServices }) {
   // A read-only preview offers no context update: it would write.
   const stale = preview || readOnly ? [] : outOfDate(doc, display);
 
-  // Ctrl+I opens and closes the Components panel, as the title bar's button says; like the button, only with a site to list them.
+  // Ctrl+I opens and closes the Components panel, as the title bar's button says.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (
-        e.defaultPrevented ||
-        isEditableTarget(e.target) ||
-        !(e.ctrlKey || e.metaKey) ||
-        e.key.toLowerCase() !== 'i' ||
-        !isSaasAvailable(getSaasState())
-      )
+      if (e.defaultPrevented || isEditableTarget(e.target) || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'i')
         return;
       e.preventDefault();
       services.app.setState({ componentsOpen: !services.app.getState().componentsOpen });

@@ -95,4 +95,6 @@ Don't open a public issue for a vulnerability. See [SECURITY.md](./SECURITY.md).
 ## License
 
 By contributing you agree that your contributions are licensed under the
-[AGPL-3.0-or-later](./LICENSE), the same terms as the project.
+[AGPL-3.0-or-later](./LICENSE), the same terms as the project; contributions
+to the component catalogue (`src/catalogue`) are dedicated to the public
+domain under [CC0 1.0](./src/catalogue/LICENSE), as the catalogue is.

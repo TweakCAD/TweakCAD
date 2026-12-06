@@ -60,6 +60,17 @@ export function itemsOf(listed: readonly SourceBody[], chosen: ReadonlySet<strin
   };
 }
 
+/**
+ * The bodies a component brings in when it is first derived into a part, by
+ * how it meets the part: a cut takes the bodies the component hides (its Fit
+ * bodies, the holes and clearances it needs), anything else the bodies it
+ * shows. Every body when the component has none of that kind.
+ */
+export function insertedItems(listed: readonly SourceBody[], operation: string): DeriveItems {
+  const wanted = listed.filter((b) => (operation === 'cut' ? !b.visible : b.visible));
+  return wanted.length === 0 ? ALL_ITEMS : itemsOf(listed, new Set(wanted.map((b) => b.name)));
+}
+
 /** The choice with the group `name` turned on or off; the last chosen group stays chosen. */
 export function toggleGroup(
   listed: readonly SourceBody[],
