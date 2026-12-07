@@ -451,13 +451,15 @@ describe('mirror', () => {
     expect(t.session.getState().dof).toBe(dof);
     const copy = rowsOf(t.inputs(), 'curves').at(-1) as Json;
     expect(copy.id).not.toBe(source.id);
-    // Equal to a fatter ellipse: the original's minor radius changes, and the copy's with it.
+    // Equal to a fatter ellipse held where it is: the original's minor radius changes, and the copy's with it.
     const other = ellipse([
       [60, 60],
       [70, 60],
       [60, 68],
     ]);
     t.session.setTool('select');
+    t.session.select([other.id as string]);
+    expect(t.session.applyConstraint('fix').ok).toBe(true);
     t.session.select([source.id as string, other.id as string]);
     expect(t.session.applyConstraint('equal').ok).toBe(true);
     const curves = rowsOf(t.inputs(), 'curves');
