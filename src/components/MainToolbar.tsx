@@ -901,6 +901,14 @@ export function ToolRibbon({
     };
   }, [hasTools]);
 
+  // Escape closes an open group menu, and only that.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => closeOnEscape(e, () => setOpen(null));
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
+
   useLayoutEffect(() => {
     const row = rowRef.current;
     if (!row) return;
