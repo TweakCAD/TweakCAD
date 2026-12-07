@@ -118,13 +118,13 @@ describe('ModelScene', { timeout: 60_000 }, () => {
     expect(through && 'key' in through && kindOf(through.key)).toBe('region');
   });
 
-  it('holds an edge to a few screen pixels where it lies, so a click just inside a face picks the face', () => {
+  it('holds an edge to five screen pixels where it lies, so a click inside a face away from it picks the face', () => {
     // The ray runs 0.4 mm below the plate's top front edge (z = 10) into the front face.
     const at = ray([30, -50, 9.6], [0, 1, 0]);
-    const tenthPerPixel = scene.pick(at, 1, () => 0.1);
-    const fifthPerPixel = scene.pick(at, 1, () => 0.2);
-    expect(tenthPerPixel && 'key' in tenthPerPixel && kindOf(tenthPerPixel.key)).toBe('face');
-    expect(fifthPerPixel && 'key' in fifthPerPixel && kindOf(fifthPerPixel.key)).toBe('edge');
+    const eightPixels = scene.pick(at, 1, () => 0.05);
+    const fourPixels = scene.pick(at, 1, () => 0.1);
+    expect(eightPixels && 'key' in eightPixels && kindOf(eightPixels.key)).toBe('face');
+    expect(fourPixels && 'key' in fourPixels && kindOf(fourPixels.key)).toBe('edge');
   });
 
   it('picks a body vertex only where vertices are asked for, highlights it, and the service measures between two', () => {
