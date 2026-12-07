@@ -107,13 +107,15 @@ export function SketchBrowser({ session, startCollapsed = true }: SketchBrowserP
   );
   if (collapsed) return <div style={{ ...styles.panel, height: 'auto' }}>{header}</div>;
   const rows = session.browse();
-  const status =
+  const defined =
     state.dof === null
       ? 'Does not solve'
       : state.dof === 0
         ? 'Fully defined'
         : `${state.dof} degree${state.dof === 1 ? '' : 's'} of freedom`;
-  const tone = state.dof === null ? styles.statusBad : state.dof === 0 ? styles.statusDone : styles.statusOpen;
+  const status = state.crossing && state.dof !== null ? `${defined} · the outline crosses itself` : defined;
+  const tone =
+    state.dof === null || state.crossing ? styles.statusBad : state.dof === 0 ? styles.statusDone : styles.statusOpen;
   return (
     <div style={styles.panel} data-testid="sketch-browser" onPointerLeave={() => session.highlight(null)}>
       {header}

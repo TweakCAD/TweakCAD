@@ -35,7 +35,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { TEST_SCENE } from '../sketcher/testKit';
+import { TEST_SCENE, knobDocument } from '../sketcher/testKit';
 import { make_gcs_wrapper, type GcsWrapper } from '@salusoft89/planegcs';
 import { OcctKernel } from 'occt-wasm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -93,6 +93,7 @@ import {
   parametersOf,
   setActiveConfiguration,
   setConfigurationOverride,
+  setParameterText,
 } from './parameters';
 
 let k: OcctKernel;
@@ -392,6 +393,24 @@ describe('sketch, extrude, sketch on a face, extrude, edit, undo, save', { timeo
     expect(again.pauses).toEqual([]);
     expect(bodies(again, part).volume).toBeCloseTo(40 * 30 * 12 + cylinder, 0);
     s.dispose();
+  });
+});
+
+describe('a parameter edit keeps a sketch as drawn', () => {
+  it('lowers the knob through Parameters with the inner top still under the outer top', () => {
+    const knob = knobDocument(20, { height: true });
+    const editor = new Editor(knob.doc);
+    const scope = { part: knob.part };
+    const h = parametersOf(editor.document, scope).find((p) => p.name === 'h');
+    if (!h) throw new Error('no parameter h');
+    expect(setParameterText(editor, scope, h, '12 mm').ok).toBe(true);
+    const display = service.evaluate(editor.document as Json);
+    expect(display.pauses).toEqual([]);
+    const sketch = sketchesOf(display, knob.part).find((x) => x.feature === knob.feature);
+    const y = (id: string) => sketch?.points.find((p) => p.id === id)?.at[1];
+    expect(y(knob.points.outerTop)).toBeCloseTo(12, 6);
+    expect(y(knob.points.innerTop)).toBeCloseTo(10, 6);
+    expect(sketch?.regions).toHaveLength(1);
   });
 });
 

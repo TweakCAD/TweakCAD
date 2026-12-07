@@ -35,6 +35,8 @@ export type Solved =
       dof: number;
       /** Constraint ids the solver found redundant. */
       redundant: string[];
+      /** A moved dimension could not be reached without turning a line or arc round or folding an outline. */
+      folded: boolean;
     }
   | { ok: false; message: string };
 
@@ -85,7 +87,7 @@ export function solveInputs(
     const measured = geometry.measure(c);
     return measured !== null && measured !== c.solved ? { ...c, solved: measured } : c;
   });
-  return { ok: true, inputs: { ...placed, constraints }, dof, redundant };
+  return { ok: true, inputs: { ...placed, constraints }, dof, redundant, folded: positions.folded };
 }
 
 /** Lines of no length and circles and arcs of no radius: what a solve can shrink a curve to. */

@@ -105,6 +105,7 @@ import {
 import { WorkingValues } from './values';
 import { dispatchSketchCommit, planSketchCommit } from './commit';
 import { layoutText } from '@tweakcad/worker/src/v2/sketchText';
+import { arrangementOf } from '@tweakcad/worker/src/v2/sketchArrangement';
 import { prepareCurve, type CurveShape, type SolvedCurve } from '@tweakcad/format';
 
 export { circumcircle, passesCounterClockwise };
@@ -333,6 +334,8 @@ export interface SketchSessionState {
   message: string | null;
   /** Degrees of freedom left, or null when the sketch does not solve. */
   dof: number | null;
+  /** Whether an outline of the sketch as solved crosses itself. */
+  crossing: boolean;
   /** The dimension whose label is open for editing: one just placed, or one clicked. */
   editing: string | null;
   /** Which constraints the selection fits. */
@@ -496,6 +499,7 @@ export class SketchSession {
   /** Why the sketch as stored does not solve; null when it solves. */
   private unsolved: string | null = null;
   private dof: number | null = null;
+  private crossing = false;
   private editing: string | null = null;
   /** The last under-defined hint, for the rows and degrees of freedom it was written for. */
   private underDefined: { rows: Json; dof: number; text: string } | null = null;
@@ -1354,6 +1358,7 @@ export class SketchSession {
     if (this.editing && !this.exists(this.editing)) this.editing = null;
     this.dof = solved.ok ? this.liveDof(solved.dof) : null;
     this.baseDof = this.dof;
+    this.crossing = arrangementOf(this.base, this.values).crossings > 0;
     // An outside change (undo, redo, another panel) replaces the last refusal; a sketch that no longer solves says why.
     this.unsolved = solved.ok ? null : solved.message;
     if (!this.committing) this.message = this.unsolved;
@@ -2566,6 +2571,7 @@ export class SketchSession {
       options: this.options,
       message: this.message,
       dof: this.dof,
+      crossing: this.crossing,
       editing: this.editing,
       fits,
       counts: {

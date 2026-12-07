@@ -17,11 +17,19 @@
  * constraints can use it and never move it. The sketch's own origin and axes
  * (`sketchStandard` operands) are fixed the same way: a held point at (0, 0)
  * and held lines from it along +x and +y.
+ *
+ * A dimension whose value has moved from its `solved` number is solved in
+ * steps from that number to the value, each step keeping the arrangement of
+ * the one before (`sketchArrangement.ts`): a step that turns a line round,
+ * turns an arc over or makes an outline cross itself is halved. When even
+ * the smallest step cannot keep it, the plain solve is taken and marked
+ * `folded`.
  */
 import { Algorithm, SolveStatus, type GcsWrapper, type SketchPrimitive } from '@salusoft89/planegcs';
 import { prepareCurve, type CurveShape, type ValueEvaluator } from '@tweakcad/format';
 import { curveGeometry, curveReader, definingPoints, polesOf } from './sketchCurves';
 import type { ExternalCurve } from './sketchExternal';
+import { arrangementKept, arrangementOf } from './sketchArrangement';
 
 type Json = Record<string, unknown>;
 type P2 = readonly [number, number];
@@ -32,6 +40,12 @@ export interface SolvedPositions {
   points: Map<string, { x: number; y: number }>;
   /** Solver variables of curves: a circle's or arc's radius, an ellipse's or elliptical arc's minor radius. */
   radii: Map<string, number>;
+  /**
+   * True when a moved dimension could not be reached without changing the
+   * drawn arrangement: a line turned round, an arc turned over or an outline
+   * crossing itself where it did not.
+   */
+  folded: boolean;
 }
 
 const LENGTH = { type: 'number', quantity: 'length' } as const;
@@ -325,11 +339,104 @@ export function solverSystemSize(inputs: Json): number {
   return unknowns * equations;
 }
 
+/** The fewest steps a moved dimension is cut into before the arrangement counts as lost. */
+const MOST_STEPS = 64;
+const DIMENSIONS = new Set(['distance', 'distanceX', 'distanceY', 'length', 'radius', 'diameter', 'angle']);
+const SIGNED = new Set(['distanceX', 'distanceY', 'angle']);
+
+/** A driving dimension whose value is no longer its `solved` number: where it starts and ends. */
+interface Moved {
+  id: string;
+  from: number;
+  to: number;
+}
+
+/** The driving dimensions whose values moved from their solved numbers; null when one cannot be read (the solve says why). */
+function movedDimensions(inputs: Json, values: ValueEvaluator): Moved[] | null {
+  const out: Moved[] = [];
+  for (const c of inputs.constraints as Json[]) {
+    if (!DIMENSIONS.has(c.kind as string) || typeof c.solved !== 'number') continue;
+    const def = (c.value as Json | undefined)?.def as Json | undefined;
+    if (!def || 'measure' in def) continue;
+    let to: number;
+    try {
+      if (values.literal(c.active, FLAG) !== true) continue;
+      to = values.number(c.value, c.kind === 'angle' ? ANGLE : LENGTH);
+    } catch {
+      return null;
+    }
+    const from = c.solved;
+    if (Math.abs(to - from) <= 1e-9 * Math.max(1, Math.abs(to))) continue;
+    out.push({ id: c.id as string, from, to });
+  }
+  return out;
+}
+
+/** `inputs` with points and curve variables where a solve put them. */
+function placed(inputs: Json, at: SolvedPositions): Json {
+  const points = (inputs.points as Json[]).map((p) => {
+    const q = at.points.get(p.id as string);
+    return q ? { ...p, x: q.x, y: q.y } : p;
+  });
+  const curves = (inputs.curves as Json[]).map((c) => {
+    const r = at.radii.get(c.id as string);
+    if (r === undefined) return c;
+    if (c.kind === 'circle') return { ...c, radius: r };
+    if (ELLIPTIC.includes(c.kind as string)) return { ...c, minorRadius: r };
+    return c;
+  });
+  return { ...inputs, points, curves };
+}
+
 export function solveSketchPositions(
   inputs: Json,
   values: ValueEvaluator,
   gcs: GcsWrapper,
   externals: readonly ExternalCurve[] = [],
+): SolvedPositions {
+  const moved = solverSystemSize(inputs) > MAX_SOLVER_SYSTEM_SIZE ? [] : movedDimensions(inputs, values);
+  if (!moved || moved.length === 0) return solveAt(inputs, values, gcs, externals);
+  // A signed dimension passing through zero turns what it measures round on purpose.
+  if (moved.some((m) => SIGNED.has(kindOf(inputs, m.id)) && m.from * m.to < 0))
+    return solveAt(inputs, values, gcs, externals);
+  const overrides = (t: number) => new Map(moved.map((m) => [m.id, m.from + (m.to - m.from) * t]));
+  let state = inputs;
+  let shape = arrangementOf(inputs, values);
+  let reached = 0;
+  let step = 1;
+  for (;;) {
+    const next = Math.min(1, reached + step);
+    let solved: SolvedPositions | null = null;
+    try {
+      solved = solveAt(state, values, gcs, externals, overrides(next));
+    } catch (e) {
+      if (!(e instanceof SketchSolvePause)) throw e;
+    }
+    const after = solved && placed(state, solved);
+    const kept = after && arrangementOf(after, values);
+    if (solved && after && kept && arrangementKept(shape, kept)) {
+      if (next === 1) return solved;
+      [state, shape, reached, step] = [after, kept, next, step * 2];
+      continue;
+    }
+    step /= 2;
+    if (step < 1 / MOST_STEPS) {
+      const plain = solveAt(inputs, values, gcs, externals);
+      return { ...plain, folded: true };
+    }
+  }
+}
+
+function kindOf(inputs: Json, id: string): string {
+  return ((inputs.constraints as Json[]).find((c) => c.id === id)?.kind as string | undefined) ?? '';
+}
+
+function solveAt(
+  inputs: Json,
+  values: ValueEvaluator,
+  gcs: GcsWrapper,
+  externals: readonly ExternalCurve[] = [],
+  overrides: ReadonlyMap<string, number> = new Map(),
 ): SolvedPositions {
   gcs.clear_data();
   // Too big to solve: it stays as stored, rather than the solver being lost.
@@ -337,6 +444,7 @@ export function solveSketchPositions(
     return {
       points: new Map((inputs.points as Json[]).map((p) => [p.id as string, { x: p.x as number, y: p.y as number }])),
       radii: new Map(),
+      folded: false,
     };
   }
   const push = (p: SketchPrimitive) => gcs.push_primitive(p);
@@ -711,7 +819,7 @@ export function solveSketchPositions(
     // A dimension whose value is measured is driven: it reports and never drives.
     const valueDef = (c.value as Json | undefined)?.def as Json | undefined;
     if (valueDef && 'measure' in valueDef) continue;
-    const length = () => values.number(c.value, LENGTH);
+    const length = () => overrides.get(id) ?? values.number(c.value, LENGTH);
     const part = (n: number) => `${id}:${n}`;
     switch (c.kind) {
       case 'horizontal':
@@ -978,7 +1086,7 @@ export function solveSketchPositions(
         break;
       }
       case 'angle': {
-        const radians = (values.number(c.value, ANGLE) * Math.PI) / 180;
+        const radians = ((overrides.get(id) ?? values.number(c.value, ANGLE)) * Math.PI) / 180;
         let other: string;
         if ('sketchX' in (c.b as Json)) {
           // The sketch x axis as a held line of the solver's own.
@@ -1014,7 +1122,7 @@ export function solveSketchPositions(
     if (u < first - slack || u > last + slack) throw new SketchSolvePause('a point held on a curve is past its end');
   }
 
-  const solved: SolvedPositions = { points: new Map(), radii: new Map() };
+  const solved: SolvedPositions = { points: new Map(), radii: new Map(), folded: false };
   for (const id of own) {
     const p = gcs.sketch_index.get_primitive(id);
     if (p && p.type === 'point') solved.points.set(id, { x: p.x, y: p.y });

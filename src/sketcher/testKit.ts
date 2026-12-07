@@ -140,3 +140,130 @@ export function pointXY(inputs: Json, id: string): [number, number] {
   if (!p) throw new Error(`no point ${id}`);
   return [p.x as number, p.y as number];
 }
+
+/**
+ * The half-profile of a knob's cap (hand test L-31) on xy, as the lane drew
+ * it before its height was dimensioned: the outer top at `top`, the inner
+ * top 2 mm under it (`top` parameter), the skirt and flange below, every
+ * width dimensioned, the height not yet. Part parameters `od` 60, `h` 20,
+ * `top` 2, `wall` 3. Points: `outerTop` (on the y axis), `innerTop` (on the
+ * y axis), `innerCorner` (above the base, at the inner wall). With
+ * `height`, the outer top is dimensioned `h` from the origin (a Dim V).
+ */
+export function knobDocument(
+  drawnTop: number,
+  options: { height?: boolean } = {},
+): {
+  doc: Json;
+  part: string;
+  feature: string;
+  t: TestDoc;
+  points: { outerTop: string; innerTop: string; innerCorner: string };
+  parameters: { h: string };
+} {
+  const t = new TestDoc();
+  const part = t.part('Part 1');
+  const [od, h, top, wall] = [
+    t.parameter('od', '60 mm'),
+    t.parameter('h', '20 mm'),
+    t.parameter('top', '2 mm'),
+    t.parameter('wall', '3 mm'),
+  ];
+  (part.parameters as Json[]).push(t.table('Part 1', [od, h, top, wall]));
+  const at: [number, number][] = [
+    [0, drawnTop],
+    [30, drawnTop],
+    [30, 3],
+    [33, 3],
+    [33, 0],
+    [27, 0],
+    [27, drawnTop - 2],
+    [0, drawnTop - 2],
+  ];
+  const points = at.map(([x, y]) => t.point(x, y));
+  const pid = (i: number) => points[i]?.id as string;
+  const lines = at.map((_, i) => t.line(pid(i), pid((i + 1) % at.length)));
+  const lid = (i: number) => lines[i]?.id as string;
+  const on = () => ({ active: t.flag(true) });
+  const axis = (name: 'x' | 'y') => ({ sketchStandard: { name } });
+  const pointOn = (i: number, name: 'x' | 'y') => ({
+    id: t.id('con'),
+    kind: 'pointOnCurve',
+    ...on(),
+    point: { point: { id: pid(i) } },
+    curve: axis(name),
+  });
+  const along = (kind: 'horizontal' | 'vertical', i: number) => ({
+    id: t.id('con'),
+    kind,
+    ...on(),
+    of: { curve: { id: lid(i) } },
+  });
+  const distance = (a: number, b: number, text: string, refs: Record<string, string>, solved: number) => ({
+    id: t.id('con'),
+    kind: 'distance',
+    ...on(),
+    a: { point: { id: pid(a) } },
+    b: { point: { id: pid(b) } },
+    value: t.val(text, refs),
+    solved,
+    label: { auto: {} },
+  });
+  const constraints = [
+    pointOn(0, 'y'),
+    along('horizontal', 0),
+    along('vertical', 1),
+    along('horizontal', 2),
+    pointOn(4, 'x'),
+    along('vertical', 3),
+    pointOn(5, 'x'),
+    along('vertical', 5),
+    pointOn(7, 'y'),
+    along('horizontal', 6),
+    distance(0, 1, 'od/2', { od: od.id as string }, 30),
+    distance(6, 7, 'od/2-wall', { od: od.id as string, wall: wall.id as string }, 27),
+    distance(2, 3, '3 mm', {}, 3),
+    distance(7, 0, 'top', { top: top.id as string }, 2),
+    distance(3, 4, '3 mm', {}, 3),
+    ...(options.height
+      ? [
+          {
+            id: t.id('con'),
+            kind: 'distanceY',
+            ...on(),
+            a: { sketchStandard: { name: 'origin' } },
+            b: { point: { id: pid(0) } },
+            value: t.val('h', { h: h.id as string }),
+            solved: drawnTop,
+            label: { auto: {} },
+          },
+        ]
+      : []),
+  ];
+  const inputs: Json = {
+    frame: {
+      attach: {
+        support: [{ standard: { name: 'xy' } }],
+        mode: t.val('"plane"'),
+        offset: t.val(PLACEMENT_TEXT),
+        flip: t.flag(false),
+      },
+    },
+    points,
+    curves: lines,
+    constraints,
+    regions: [],
+    retired: [],
+    text: [],
+  };
+  const feature = t.feature('core.sketch', inputs, 'Sketch 1');
+  (part.timeline as Json[]).push(feature);
+  return {
+    doc: t.document(),
+    part: part.id as string,
+    feature: feature.id as string,
+    t,
+    points: { outerTop: pid(0), innerTop: pid(7), innerCorner: pid(6) },
+    parameters: { h: h.id as string },
+  };
+}
