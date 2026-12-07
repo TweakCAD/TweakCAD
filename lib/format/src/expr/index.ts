@@ -11,6 +11,7 @@ export {
   type ExprRef,
 } from './expression';
 export { checkTypes, evaluateExpression, type EvaluationContext, type TypeEnvironment } from './evaluate';
+export { negateExpression, numberNode, printExpression, printTreeOf, type PrintNode } from './printer';
 export { parseLookupTable, type LookupTable } from './lookup';
 export { checkTargetType, toStored, fromStored, typeOfTarget, type ValueTarget, type ValueType } from './stored';
 export { QUANTITIES, UNIT_NAMES, quantityNamed, quantityOf, type Dimension, type Quantity } from './units';

@@ -83,6 +83,8 @@ export interface AssemblyNode {
   placement: Rigid;
   /** Its bodies in the assembly's result. */
   shapes: ShapeRef[];
+  /** Whether it was placed in the assembly's result: a part with no body yet is placed with no shapes. */
+  placed: boolean;
 }
 
 export interface AssemblyResult extends PartResult {
@@ -175,6 +177,7 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
         stored,
         placement: stored,
         shapes: [],
+        placed: false,
         grounded: flag(row.grounded),
       });
     } catch (e) {
@@ -246,6 +249,7 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
       stored,
       placement: stored,
       shapes: [],
+      placed: false,
       grounded: false,
       copy: { seed, follow, unfollow },
     });
@@ -550,6 +554,7 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
         ordinal,
       });
       n.shapes = placed.map((p) => p.shape);
+      n.placed = true;
     } catch (e) {
       pause(n.instance, e);
     }

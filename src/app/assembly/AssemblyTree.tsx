@@ -303,6 +303,7 @@ export function AssemblyTree({
                 status: r.status,
                 ...(r.message ? { message: r.message } : {}),
                 onMenu: menuAt(a.id, 'relation', r.id),
+                onDoubleClick: () => startAssemblyPanel(services, 'assembly.relation', 'Edit Motion Link', r.id),
               }),
             )}
           </TreeNode>
@@ -653,6 +654,16 @@ export function AssemblyTree({
               onClick={() => {
                 close();
                 startAssemblyPanel(services, 'assembly.exploded', 'Exploded View', menu.row.id);
+              }}
+            />
+          )}
+          {menu.row.kind === 'relation' && here && (
+            <MenuButton
+              icon={<PenLine size={14} />}
+              label="Edit Motion Link"
+              onClick={() => {
+                close();
+                startAssemblyPanel(services, 'assembly.relation', 'Edit Motion Link', menu.row.id);
               }}
             />
           )}

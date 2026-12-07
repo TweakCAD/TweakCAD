@@ -82,6 +82,31 @@ describe('storing', () => {
     expectError('value', '1', { type: 'number', quantity: 'length' });
   });
 
+  it('says in words what the value needs and what it was given', () => {
+    const message = (text: string, target: ValueTarget) => {
+      try {
+        store(text, target);
+      } catch (e) {
+        return (e as ExprError).detail;
+      }
+      return null;
+    };
+    expect(message('8 mm', { type: 'number', quantity: 'ratio' })).toBe(
+      'a number with no unit is needed here, not a length',
+    );
+    expect(message('2', { type: 'number', quantity: 'length' })).toBe(
+      'a length is needed here, not a number with no unit',
+    );
+    expect(message('1 mm * 1 mm', { type: 'number', quantity: 'angle' })).toBe('an angle is needed here, not an area');
+    expect(message('1 mm * 1 s', { type: 'number', quantity: 'length' })).toBe(
+      'a length is needed here, not a value in length·time',
+    );
+    expect(message('3 mm', { type: 'integer' })).toBe('a whole number is needed here, not a length');
+    expect(message('true', { type: 'number', quantity: 'lead' })).toBe(
+      'a length per angle (mm/deg) is needed here, not true or false',
+    );
+  });
+
   it('refuses an unknown quantity as content it does not understand', () => {
     expectError('unknown', '1', { type: 'number', quantity: 'luminosity' });
     expectError('unknown', '1', { type: 'number' });
