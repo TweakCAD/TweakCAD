@@ -4,8 +4,18 @@
  * overlay), so they follow the camera. Clicking a label edits its value's
  * expression; Enter writes it through the session, Escape leaves it. Which
  * label is open is the session's, so a dimension just placed opens by itself.
+ * Labels take clicks with the Select tool only; with any other tool a click
+ * lands on the geometry under them. The wheel always goes on to the view.
  */
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type WheelEvent,
+} from 'react';
 import { fieldText } from './dimensions';
 import type { SketchLabel } from './host';
 import type { SketchSession } from './session';
@@ -18,10 +28,13 @@ export type Projection = (at: [number, number, number]) => { x: number; y: numbe
 export interface DimensionLabelsProps {
   session: SketchSession;
   project: Projection;
+  /** A wheel turned over a label, for the view to zoom. */
+  onWheel?: (e: WheelEvent) => void;
 }
 
-export function DimensionLabels({ session, project }: DimensionLabelsProps) {
+export function DimensionLabels({ session, project, onWheel }: DimensionLabelsProps) {
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
+  const picking = state.tool === null || state.tool === 'select';
   const labels = state.open ? session.labels() : [];
   const nodes = useRef(new Map<string, HTMLDivElement>());
   const latest = useRef({ labels, project });
@@ -68,7 +81,9 @@ export function DimensionLabels({ session, project }: DimensionLabelsProps) {
                 ...(label.text.startsWith('(') ? styles.labelDriven : {}),
                 ...(state.hover === label.id ? styles.labelHovered : {}),
                 ...(state.selection.includes(label.id) ? styles.labelSelected : {}),
+                pointerEvents: picking ? 'auto' : 'none',
               }}
+              onWheel={onWheel}
               onPointerEnter={() => session.highlight(label.id)}
               onPointerLeave={() => {
                 if (session.getState().hover === label.id) session.highlight(null);

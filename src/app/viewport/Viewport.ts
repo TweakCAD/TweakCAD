@@ -34,7 +34,7 @@ import { backdropTexture } from './backdrop';
 import { HoldGesture } from './holdGesture';
 import { HOUSE_LOOK, sectionCapColor, type SceneLook } from './look';
 import { ModelScene, SECTION_STENCIL_ORDER } from './ModelScene';
-import { dragAction, dragZoom, wheelZoom, zoomCentre, zoomRadius, type DragAction } from './navigation';
+import { dragAction, dragZoom, onPlane, wheelZoom, zoomCentre, zoomRadius, type DragAction } from './navigation';
 import { pickAllInView, pickInView, pixelSizeAt, viewRay } from './viewPick';
 
 /** Pixels the pointer may move between press and release for a click. */
@@ -494,6 +494,12 @@ export class Viewport {
   /** Animates to orbit angles; `framed` also frames the model as Home does. */
   goToView(theta: number, phi: number, framed = false): void {
     this.animateToView(theta, phi, framed ? homeFraming(this.model.framingBox(), this.camera.fov) : undefined);
+  }
+
+  /** Animates to orbit angles looking at a sketch plane, framing the model about a centre on the plane. */
+  goToPlane(theta: number, phi: number, plane: FrameDisplay): void {
+    const framing = homeFraming(this.model.framingBox(), this.camera.fov);
+    this.animateToView(theta, phi, onPlane(framing, plane.origin, plane.normal));
   }
 
   getViewState(): ViewState {

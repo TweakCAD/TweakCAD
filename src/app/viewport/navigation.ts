@@ -88,3 +88,20 @@ export function zoomRadius(current: number, wanted: number, limit: number): numb
 export function zoomCentre(target: THREE.Vector3, point: THREE.Vector3, before: number, after: number): THREE.Vector3 {
   return target.clone().lerp(point, 1 - after / before);
 }
+
+/**
+ * The framing `framing` gives, its centre moved along `normal` onto the plane
+ * through `origin`. Looking along the normal, the picture keeps its centre,
+ * and the view orbits and zooms about a point on the plane: zooming in nears
+ * the plane rather than passing through it toward a point beyond.
+ */
+export function onPlane<F extends { target: THREE.Vector3; radius: number }>(
+  framing: F,
+  origin: readonly [number, number, number],
+  normal: readonly [number, number, number],
+): F {
+  const [nx, ny, nz] = normal;
+  const t = framing.target;
+  const off = (t.x - origin[0]) * nx + (t.y - origin[1]) * ny + (t.z - origin[2]) * nz;
+  return { ...framing, target: t.clone().set(t.x - off * nx, t.y - off * ny, t.z - off * nz) };
+}

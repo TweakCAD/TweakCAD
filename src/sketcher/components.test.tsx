@@ -106,6 +106,40 @@ describe('glyphs, browser and tool options', () => {
   });
 });
 
+describe('what takes a click over the view', () => {
+  it('lets clicks through badges, labels and the tool prompt to the geometry while a tool is on; Select picks badges and labels', () => {
+    const t = openTestSession(gcs);
+    t.session.setTool('rectangle');
+    t.click(10, 10);
+    t.click(40, 30);
+    t.session.setTool('dimension');
+    t.click(25, 10);
+    t.click(25, 0);
+    t.session.clearEditing();
+    const project = (p: [number, number, number]) => ({ x: p[0], y: -p[1] });
+    const glyphs = () => renderToStaticMarkup(<ConstraintGlyphs session={t.session} project={project} />);
+    const labels = () => renderToStaticMarkup(<DimensionLabels session={t.session} project={project} />);
+    const pointerEvents = (html: string, tag: RegExp) =>
+      [...html.matchAll(tag)].map((m) => /pointer-events:(\w+)/.exec(m[0])?.[1]);
+    const badge = /<button[^>]*data-constraint=[^>]*>/g;
+    const label = /<button[^>]*>[^<]*mm<\/button>/g;
+    // The Dimension tool is on: its prompt, the badges and the labels let clicks through.
+    expect(pointerEvents(glyphs(), badge)).toEqual(['none', 'none', 'none', 'none']);
+    expect(pointerEvents(labels(), /<button[^>]*>/g)).toEqual(['none']);
+    const prompt = renderToStaticMarkup(<ToolOptions session={t.session} />);
+    expect(prompt).toContain(t.session.getState().prompt as string);
+    expect(/^<div style="[^"]*pointer-events:none/.test(prompt)).toBe(true);
+    // A tool with a field: the prompt lets clicks through, the field takes them.
+    t.session.setTool('fillet');
+    expect(renderToStaticMarkup(<ToolOptions session={t.session} />)).toMatch(
+      /<label style="[^"]*pointer-events:auto[^"]*"><span[^>]*>Radius/,
+    );
+    t.session.setTool('select');
+    expect(pointerEvents(glyphs(), badge)).toEqual(['auto', 'auto', 'auto', 'auto']);
+    expect(pointerEvents(labels(), label)).toEqual(['auto']);
+  });
+});
+
 describe('dimension labels', () => {
   it('opens a dimension just placed for editing, and shows the others as buttons', () => {
     const t = openTestSession(gcs);

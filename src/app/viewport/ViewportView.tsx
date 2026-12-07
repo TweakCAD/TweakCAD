@@ -348,13 +348,13 @@ export function sketchViewFollower(viewport: Viewport): (feature: string | null)
   };
 }
 
-/** Turns the view to look at a sketch's plane head-on, its axes to screen right and up, framing the model. */
+/** Turns the view to look at a sketch's plane head-on, its axes to screen right and up, framing the model about a centre on the plane. */
 export function lookAtSketch(viewport: Viewport, feature: string): void {
   const frame = viewport.model.sketchFrame(feature);
   if (!frame) return;
   const { theta, phi } = viewAlong(frame.normal);
   viewport.setCameraUp(frame.y);
-  viewport.goToView(theta, phi, true);
+  viewport.goToPlane(theta, phi, frame);
 }
 
 const styles: Record<string, React.CSSProperties> = {

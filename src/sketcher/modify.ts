@@ -401,20 +401,19 @@ export function planFillet(
   const dim = ctx.make.dimension('radius', { curve: { curve: { id: arc.id as string } } }, value, radius);
   const field = (leg: (typeof legs)[number]) => (leg.row.start === corner ? 'start' : 'end');
   const otherUsers = usersOf(ctx.inputs, corner).filter((u) => !lines.includes(u.id as string));
-  // A corner other curves still end on stays where the two lines would meet, held on both.
-  const held =
-    otherUsers.length > 0
-      ? lines.map((line) =>
-          ctx.make.geometric('pointOnCurve', { point: pointOperand(corner), curve: { curve: { id: line } } }),
-        )
-      : [];
-  // The corner goes when nothing else uses it; a point a region row still names stays, and only what held it goes.
-  const named = [...table(ctx.inputs, 'regions'), ...table(ctx.inputs, 'retired')].some((r) =>
-    JSON.stringify(r).includes(`"${corner}"`),
-  );
-  const holding = table(ctx.inputs, 'constraints')
-    .filter((con) => JSON.stringify(con).includes(`"${corner}"`))
-    .map((con) => con.id as string);
+  // The constraints that hold the corner: its dimensions, a pin to the origin, a symmetry.
+  const names = (row: Json) => JSON.stringify(row).includes(`"${corner}"`);
+  const holding = table(ctx.inputs, 'constraints').filter(names);
+  // A corner other curves still end on, or that constraints hold, stays as the virtual sharp: where the two lines
+  // would meet, held on both, so what is measured or pinned to it keeps its value.
+  const sharp = otherUsers.length > 0 || holding.length > 0;
+  const held = sharp
+    ? lines.map((line) =>
+        ctx.make.geometric('pointOnCurve', { point: pointOperand(corner), curve: { curve: { id: line } } }),
+      )
+    : [];
+  // Otherwise the corner goes, unless a region row still names it.
+  const named = [...table(ctx.inputs, 'regions'), ...table(ctx.inputs, 'retired')].some((r) => names(r));
   return {
     ok: true,
     change: {
@@ -424,7 +423,7 @@ export function planFillet(
         { id: l1.id, set: { [field(l1)]: p1 } },
         { id: l2.id, set: { [field(l2)]: p2 } },
       ],
-      remove: otherUsers.length > 0 ? [] : named ? holding : [corner],
+      remove: sharp || named ? [] : [corner],
     },
   };
 }

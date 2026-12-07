@@ -375,10 +375,13 @@ export interface SketchSessionEvents {
 
 type ToolState =
   | { kind: 'idle' }
-  /** A chain of lines; `press` while the button is held where the next segment starts, so a drag from there makes a tangent arc. */
-  | { kind: 'line'; start: Snap; press?: P2 }
+  /**
+   * A chain of lines; `press` while the button is held where the next segment starts, so a drag from there makes a
+   * tangent arc. `first` is the point the chain started from once it has a segment: closing back on it ends the chain.
+   */
+  | { kind: 'line'; start: Snap; press?: P2; first?: string | undefined }
   /** A tangent arc dragged from the end of a line or arc with the line tool. */
-  | { kind: 'lineArc'; start: Snap & { kind: 'point' } }
+  | { kind: 'lineArc'; start: Snap & { kind: 'point' }; first?: string | undefined }
   | { kind: 'rectangle'; first: Snap }
   | { kind: 'circle'; center: Snap }
   | { kind: 'arc'; start: Snap; end?: Snap }
@@ -1815,7 +1818,7 @@ export class SketchSession {
         if (s.kind !== 'line') this.toolState = { kind: 'line', start: snap, press: uv };
         else if (snap.kind === 'point' && s.start.kind === 'point' && snap.id === s.start.id)
           this.toolState = { ...s, press: uv };
-        else this.drawLine(s.start, snap);
+        else this.drawLine(s.start, snap, s.first);
         break;
       case 'rectangle':
         if (s.kind !== 'rectangle') this.toolState = { kind: 'rectangle', first: snap };
@@ -1845,24 +1848,24 @@ export class SketchSession {
     if (s.kind !== 'line' || !s.press || near(uv, s.press) < DRAG_PIXELS * this.pixel) return;
     const start = s.start;
     if (start.kind !== 'point' || !leavingDirection(this.geometry, start.id)) {
-      this.toolState = { kind: 'line', start };
+      this.toolState = { kind: 'line', start, first: s.first };
       return;
     }
-    this.toolState = { kind: 'lineArc', start };
+    this.toolState = { kind: 'lineArc', start, first: s.first };
   }
 
   /** The button comes up with the line tool: a dragged tangent arc ends there, and the chain goes on from its end. */
   private lineUp(uv: P2): boolean {
     const s = this.toolState;
     if (s.kind === 'line' && s.press) {
-      this.toolState = { kind: 'line', start: s.start };
+      this.toolState = { kind: 'line', start: s.start, first: s.first };
       return true;
     }
     if (s.kind !== 'lineArc') return true;
     const end = this.snapFor(uv);
     const d = this.draft();
     const refused = SHAPES.tangentArc.build(d, [s.start, end], this.shapeContext());
-    this.toolState = { kind: 'line', start: s.start };
+    this.toolState = { kind: 'line', start: s.start, first: s.first };
     if (refused) {
       this.refuse(refused);
       return true;
@@ -1872,7 +1875,9 @@ export class SketchSession {
     if (!result.ok) return true;
     const next = arc.start === s.start.id ? (arc.end as string) : (arc.start as string);
     const at = this.geometry.point(next);
-    this.toolState = at ? { kind: 'line', start: { kind: 'point', id: next, at } } : { kind: 'idle' };
+    const first = s.first ?? s.start.id;
+    this.toolState =
+      at && next !== first ? { kind: 'line', start: { kind: 'point', id: next, at }, first } : { kind: 'idle' };
     this.changed();
     return true;
   }
@@ -2156,8 +2161,11 @@ export class SketchSession {
     });
   }
 
-  /** One segment; the next starts at its end, as a chain of lines sharing points. A segment ending on an existing point ends the chain. */
-  private drawLine(start: Snap, end: Snap): void {
+  /**
+   * One segment; the next starts at its end, as a chain of lines sharing points. The chain goes on through
+   * existing points and the origin, and ends where a segment closes back on the point it started from.
+   */
+  private drawLine(start: Snap, end: Snap, first?: string): void {
     if (near(start.at, end.at) < 1e-9) return;
     if (start.kind === 'point' && end.kind === 'point' && start.id === end.id) return;
     const d = this.draft();
@@ -2171,10 +2179,11 @@ export class SketchSession {
     const result = this.commit(d.change('Draw line'));
     if (!result.ok) return;
     const at = this.geometry.point(b);
+    const chainStart = first ?? a;
     this.toolState =
-      end.kind === 'point' || end.kind === 'origin' || !at
+      b === chainStart || !at
         ? { kind: 'idle' }
-        : { kind: 'line', start: { kind: 'point', id: b, at } };
+        : { kind: 'line', start: { kind: 'point', id: b, at }, first: chainStart };
   }
 
   /** Four lines sharing corner points, horizontal and vertical by constraint: a rectangle is lines and constraints. */
