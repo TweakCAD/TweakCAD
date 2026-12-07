@@ -1689,23 +1689,45 @@ function IconBtn({ icon, label, onClick, disabled, active }: IconBtnProps) {
 // ---- Styles ----
 
 /** The red badge saying what the build in progress is doing. */
-/** The red badge of a running build: what it does, and a bar along its foot of how far it has come (0 to 1). */
-export function RebuildBadge({ text, progress = null }: { text: string; progress?: number | null }) {
+/**
+ * The red badge of a running build: what it does, and a bar along its foot
+ * of how far it has come (0 to 1); amber for a build that was stopped. An
+ * action (Stop, Recompute) shows as a button beside it.
+ */
+export function RebuildBadge({
+  text,
+  progress = null,
+  stopped = false,
+  action,
+}: {
+  text: string;
+  progress?: number | null;
+  stopped?: boolean;
+  action?: { label: string; title: string; onClick: () => void };
+}) {
+  const badge = progress === null ? styles.rebuildBadge : badgeWithBar;
   return (
-    <span style={progress === null ? styles.rebuildBadge : badgeWithBar} title={text}>
-      {text}
-      {progress !== null && (
-        <span
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(progress * 100)}
-          style={styles.rebuildTrack}
-        >
-          <span style={{ ...styles.rebuildFill, width: `${Math.round(progress * 1000) / 10}%` }} />
-        </span>
+    <>
+      <span style={stopped ? { ...badge, background: T.warning } : badge} title={text}>
+        {text}
+        {progress !== null && (
+          <span
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(progress * 100)}
+            style={styles.rebuildTrack}
+          >
+            <span style={{ ...styles.rebuildFill, width: `${Math.round(progress * 1000) / 10}%` }} />
+          </span>
+        )}
+      </span>
+      {action && (
+        <button type="button" style={styles.rebuildAction} title={action.title} onClick={action.onClick}>
+          {action.label}
+        </button>
       )}
-    </span>
+    </>
   );
 }
 
@@ -1989,6 +2011,18 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: 2,
     background: tint(T.onAccent, 35),
     overflow: 'hidden',
+  },
+  rebuildAction: {
+    fontSize: 11,
+    fontWeight: 600,
+    color: T.textStrong,
+    background: T.surface,
+    border: `1px solid ${T.borderSubtle}`,
+    borderRadius: 10,
+    padding: '1px 8px',
+    marginRight: 8,
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
   },
   rebuildFill: {
     display: 'block',

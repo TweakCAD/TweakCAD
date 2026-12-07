@@ -622,7 +622,7 @@ export function AppShell(props: AppShellProps) {
         rebuilding={
           <>
             <ImportBadges />
-            <BuildBadge store={displayStore} />
+            <BuildBadge scheduler={services.scheduler} />
           </>
         }
         sidebarCollapsed={sidebarCollapsed}

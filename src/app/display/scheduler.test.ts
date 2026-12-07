@@ -4,7 +4,7 @@ import type { BeforeScope, Display, EvaluateServiceOptions, Progress } from '@tw
 import { setVisible } from '../attributes';
 import { newDocument } from '../document';
 import { pauseWarnings } from '../pauseNames';
-import { RebuildScheduler, rolledBefore, rolledThrough, type Evaluator } from './scheduler';
+import { NOT_COMPUTED, RebuildScheduler, rolledBefore, rolledThrough, type Evaluator } from './scheduler';
 import { statusText } from './status';
 
 function display(generation: number): Display {
@@ -669,5 +669,82 @@ describe('a panel closed while its preview builds', () => {
     await wait(STOP_AFTER * 3);
     expect(evaluator.restarts).toBe(1);
     expect(evaluator.calls.at(-1)?.doc).toBe(base);
+  });
+});
+
+/** A restartable evaluator that reports progress as a worker does. */
+class ReportingEvaluator extends RestartableEvaluator {
+  private listeners: ((p: Progress) => void)[] = [];
+  onProgress(listener: (p: Progress) => void): () => void {
+    this.listeners.push(listener);
+    return () => (this.listeners = this.listeners.filter((l) => l !== listener));
+  }
+  building(feature: string, name: string): void {
+    for (const l of this.listeners)
+      l({ phase: 'building', done: 1, total: 3, kept: 0, part: 'part_1', feature, name, type: 'core.shell' });
+  }
+  meshing(): void {
+    for (const l of this.listeners) l({ phase: 'meshing', done: 0, total: 1 });
+  }
+}
+
+describe('Stop on a build of the document', () => {
+  /** A scheduler that has shown `doc` once and is building `edited` now. */
+  const building = async (evaluator: ReportingEvaluator) => {
+    const source = { document: threeFeatures() };
+    const scheduler = new RebuildScheduler(evaluator);
+    scheduler.attach(fixedSource(source.document));
+    await evaluator.finish();
+    const edited = { ...threeFeatures(), metadata: { ...(source.document.metadata as object), name: 'edited' } } as Doc;
+    scheduler.request(edited, 2);
+    return { scheduler, edited };
+  };
+
+  it('restarts the worker, keeps the document as edited, and shows it built up to the feature that was building', async () => {
+    const evaluator = new ReportingEvaluator();
+    const { scheduler, edited } = await building(evaluator);
+    expect(scheduler.store.getState().stoppable).toBe(false);
+    evaluator.building('feat_b', 'Shell 1');
+    expect(scheduler.store.getState().stoppable).toBe(true);
+    expect(scheduler.stop()).toBe(true);
+    expect(evaluator.restarts).toBe(1);
+    await new Promise((r) => setTimeout(r, 0));
+    const asked = evaluator.calls.at(-1);
+    expect(nameOf(asked?.doc)).toBe('edited');
+    expect(rollbackOf(asked?.doc)).toEqual({ before: { id: 'feat_b' } });
+    expect(asked?.options?.preview).toBeUndefined();
+    await evaluator.finish();
+    const state = scheduler.store.getState();
+    expect(state).toMatchObject({ evaluating: false, stoppable: false, error: null, preview: false });
+    expect(state.stopped).toEqual({ part: 'part_1', feature: 'feat_b', name: 'Shell 1' });
+    expect(state.committed).toBe(state.display);
+    // The feature it stopped at, the one inside it and the one after it are not computed.
+    expect(state.display?.pauses).toEqual(
+      ['feat_b', 'feat_b1', 'feat_c'].map((feature) => ({ feature, message: NOT_COMPUTED })),
+    );
+
+    // Recompute builds the document as edited, all of it.
+    scheduler.recompute();
+    expect(evaluator.calls.at(-1)?.doc).toBe(edited);
+    await evaluator.finish();
+    expect(scheduler.store.getState()).toMatchObject({ stopped: null });
+    expect(scheduler.store.getState().display?.pauses).toEqual([]);
+  });
+
+  it('offers no Stop while meshing, nor for a panel preview, and a stop then does nothing', async () => {
+    const evaluator = new ReportingEvaluator();
+    const { scheduler } = await building(evaluator);
+    evaluator.building('feat_b', 'Shell 1');
+    evaluator.meshing();
+    expect(scheduler.store.getState().stoppable).toBe(false);
+    expect(scheduler.stop()).toBe(false);
+    await evaluator.finish();
+
+    scheduler.setBefore({ part: 'part_1', feature: 'feat_new' });
+    scheduler.setPreview(threeFeatures());
+    evaluator.building('feat_new', 'Shell 2');
+    expect(scheduler.store.getState().stoppable).toBe(false);
+    expect(scheduler.stop()).toBe(false);
+    expect(evaluator.restarts).toBe(0);
   });
 });

@@ -50,6 +50,13 @@
  * (`Evaluator.restart`) and the newest document is built on the fresh one.
  * A panel whose OK wrote the feature as previewed waits for the build, which
  * the committed document takes over.
+ *
+ * A build of the editor's document can be stopped while it builds features
+ * (`stop`, the build badge's Stop): the
+ * worker is restarted and the document, kept as edited, is built only up to
+ * the feature that was building. That feature and those after it in its
+ * part pause as not computed (`stopped`), until the document is built again:
+ * by an edit, an undo, or `recompute`.
  */
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { canonicalize, type JsonValue } from '@tweakcad/format';
@@ -106,7 +113,21 @@ export interface DisplayState {
    * so far, to show until its display arrives (`earlyDisplay`); null otherwise.
    */
   early: EarlyParts | null;
+  /** True while a build of the editor's document is building its features, which `RebuildScheduler.stop` can end. */
+  stoppable: boolean;
+  /** The feature a stopped build was building, while the display shows the build stopped there; null otherwise. */
+  stopped: StoppedAt | null;
 }
+
+/** Where a build was stopped: the feature it was building, and its name as the progress gave it. */
+export interface StoppedAt {
+  part: string;
+  feature: string;
+  name: string;
+}
+
+/** The pause of a feature a stopped build did not compute. */
+export const NOT_COMPUTED = 'not computed: stopped';
 
 export type DisplayStore = StoreApi<DisplayState>;
 
@@ -124,6 +145,8 @@ export function createDisplayStore(): DisplayStore {
     committed: null,
     before: null,
     early: null,
+    stoppable: false,
+    stopped: null,
   }));
 }
 
@@ -160,6 +183,8 @@ interface Request {
   candidate?: true;
   /** A preview's feature: the panel's when it was asked for. */
   scope?: BeforeScope;
+  /** For a build stopped by `stop`: where it stopped. */
+  stopped?: StoppedAt;
 }
 
 /**
@@ -208,6 +233,25 @@ export function rolledThrough(doc: Doc, scope: BeforeScope): Doc {
   return withRollback(doc, scope.part, next ? { before: { id: next.id } } : { end: {} });
 }
 
+/**
+ * `display` with the features a stopped build left out paused as not
+ * computed: in `at.part`, the feature it stopped at and every feature after
+ * it, those inside them included.
+ */
+function notComputed(display: Display, document: Doc, at: StoppedAt): Display {
+  const { timeline, index } = rowOf(document, at.part, at.feature);
+  if (index < 0) return display;
+  const ids: string[] = [];
+  const visit = (f: Json) => {
+    if (typeof f.id === 'string') ids.push(f.id);
+    if (Array.isArray(f.children)) for (const c of f.children as Json[]) visit(c);
+  };
+  for (const row of timeline.slice(index)) visit(row);
+  const paused = new Set(display.pauses.map((p) => p.feature));
+  const added = ids.filter((id) => !paused.has(id)).map((feature) => ({ feature, message: NOT_COMPUTED }));
+  return { ...display, pauses: [...display.pauses, ...added] };
+}
+
 export class RebuildScheduler {
   private pending: Request | null = null;
   /** The editor's newest document. */
@@ -235,6 +279,8 @@ export class RebuildScheduler {
   private statusAt = 0;
   /** The request whose evaluate is in the worker now, while one is. */
   private current: Request | null = null;
+  /** The feature the build in the worker reports it is building, while it builds features. */
+  private building: StoppedAt | null = null;
   /** Restarts the worker once an abandoned preview build has run on for `stopAfter`. */
   private stopTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -248,6 +294,9 @@ export class RebuildScheduler {
     private readonly stopAfter = STOP_ABANDONED_AFTER_MS,
   ) {
     this.offProgress = evaluator.onProgress?.((p) => {
+      if (p.phase === 'building') this.building = { part: p.part, feature: p.feature, name: p.name };
+      else if (p.phase === 'placing' || p.phase === 'meshing') this.building = null;
+      this.followStoppable();
       if (p.phase === 'built') this.built(p.part, p.bodies);
       else {
         const status = statusOf(p);
@@ -486,18 +535,30 @@ export class RebuildScheduler {
         if (this.store.getState().early) this.store.setState({ early: null });
         this.evaluatingNow = true;
         this.current = request;
+        this.building = null;
         let display: Display;
         try {
           display = await this.evaluator.evaluate(document, options);
         } finally {
           this.evaluatingNow = false;
           this.current = null;
+          this.building = null;
           this.clearStop();
+          this.followStoppable();
         }
         if (id !== undefined && !candidate && display.timing?.times) this.times.set(id, display.timing.times);
         this.kept = { document, generation: display.generation };
         if (this.disposed || this.pending) continue;
-        const shown = { display, revision, document, error: null, preview, candidate: candidate === true };
+        if (request.stopped) display = notComputed(display, document, request.stopped);
+        const shown = {
+          display,
+          revision,
+          document,
+          error: null,
+          preview,
+          candidate: candidate === true,
+          stopped: request.stopped ?? null,
+        };
         this.store.setState(preview ? { ...shown, early: null } : { ...shown, committed: display, early: null });
       } catch (e) {
         if (this.disposed || this.pending) continue;
@@ -535,6 +596,48 @@ export class RebuildScheduler {
 
   private get busyEvaluating(): boolean {
     return this.running || this.pending !== null;
+  }
+
+  /**
+   * Stops the build of the editor's document in the worker while it builds
+   * features (`stoppable`): the worker is restarted, and the document, as
+   * edited, is built up to the feature it was building, which with the
+   * features after it in its part pauses as not computed. False when there
+   * is no such build to stop.
+   */
+  stop(): boolean {
+    const running = this.current;
+    const at = this.building;
+    if (!this.store.getState().stoppable || !running || !at || !this.evaluator.restart) return false;
+    const { timeline, index } = rowOf(running.document, at.part, at.feature);
+    if (index < 0) return false;
+    this.enqueue({
+      document: withRollback(running.document, at.part, { before: { id: (timeline[index] as Json).id } }),
+      revision: running.revision,
+      preview: running.preview,
+      stopped: at,
+    });
+    this.kept = null;
+    this.evaluator.restart();
+    return true;
+  }
+
+  /** Builds the shown document again after a stop, all of it. */
+  recompute(): void {
+    if (this.disposed || !this.store.getState().stopped) return;
+    this.show();
+  }
+
+  /** Publishes whether Stop can end the build running now. */
+  private followStoppable(): void {
+    const running = this.current;
+    const stoppable =
+      this.evaluatingNow &&
+      running !== null &&
+      !running.candidate &&
+      this.building !== null &&
+      this.evaluator.restart !== undefined;
+    if (this.store.getState().stoppable !== stoppable) this.store.setState({ stoppable });
   }
 
   /**
