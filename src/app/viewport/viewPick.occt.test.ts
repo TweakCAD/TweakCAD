@@ -178,3 +178,62 @@ describe('a click on the edges of a box', { timeout: 60_000 }, () => {
     }
   });
 });
+
+describe('a click on the outline of a box from views around home', { timeout: 60_000 }, () => {
+  it('takes each upright outline edge within four pixels either side, at any size or zoom', () => {
+    // A 40 × 40 × 20 box on XY: x 0…40, y 0…40, z 0…20. From home its uprights at (0, 20) and (40, 0) are on the outline.
+    const d = new DocBuilder();
+    const s = d.sketch('xy', (x) => x.rect(0, 0, 40, 40));
+    d.extrude({ sketch: s.feature, profiles: [s.region([1, 1])], sides: [{ distance: '20 mm' }] });
+    const display = service.evaluate(d.document());
+    const scene = new ModelScene();
+    scene.setDisplay(display, { part: d.partId });
+    scene.setPickFilter(new Set(['edge', 'face']));
+    scene.root.updateMatrixWorld(true);
+    const framing = homeFraming(scene.bodiesBox(), 45);
+    const missed: string[] = [];
+    for (const [w, h] of [
+      [1600, 900],
+      [1040, 542],
+      [800, 1000],
+    ] as const)
+      for (const turn of [-0.4, 0, 0.4])
+        for (const tilt of [-0.4, 0, 0.2])
+          for (const zoom of [0.6, 1, 2.5]) {
+            const c = new THREE.PerspectiveCamera(45, w / h, 0.1, 10000);
+            c.position
+              .setFromSpherical(new THREE.Spherical(framing.radius * zoom, HOME_PHI + tilt, HOME_THETA + turn))
+              .add(framing.target);
+            c.lookAt(framing.target);
+            c.updateMatrixWorld();
+            const at = (p: THREE.Vector3) => {
+              const v = p.clone().project(c);
+              return new THREE.Vector2(((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h);
+            };
+            for (const [x, z] of [
+              [0, 20],
+              [40, 0],
+            ] as const) {
+              // Only where one of its faces is in view is the edge on the outline.
+              const outline = x === 0 ? c.position.z > 20 || c.position.x < 0 : c.position.x > 40 || c.position.z < 0;
+              if (!outline) continue;
+              const along = at(new THREE.Vector3(x, 40, z))
+                .sub(at(new THREE.Vector3(x, 0, z)))
+                .normalize();
+              const across = new THREE.Vector2(-along.y, along.x);
+              for (const height of [8, 20, 32])
+                for (const off of [-4, -2, 0, 2, 4]) {
+                  const p = at(new THREE.Vector3(x, height, z)).addScaledVector(across, off);
+                  const ray = new THREE.Raycaster();
+                  viewRay(ray, c, new THREE.Vector2((p.x / w) * 2 - 1, -(p.y / h) * 2 + 1));
+                  const key = keyOf(pickInView(scene, c, ray, h, framing.target));
+                  if (key === null || display.entities[key]?.kind !== 'edge')
+                    missed.push(
+                      `${w}×${h} turn ${turn} tilt ${tilt} zoom ${zoom} (${x}, ${z}) at ${height} off ${off}`,
+                    );
+                }
+            }
+          }
+    expect(missed).toEqual([]);
+  });
+});
