@@ -1471,6 +1471,44 @@ describe('Extrude with nothing chosen', { timeout: 60_000 }, () => {
   });
 });
 
+describe('picking bodies while the preview builds', { timeout: 60_000 }, () => {
+  it('takes a body clicked on the display shown before a new preview landed', async () => {
+    const { s } = await boot();
+    // Three bodies: the plate, and two 4 × 4 × 4 blocks beside it.
+    const d = new DocBuilder();
+    for (const x of [0, 50, 60]) {
+      const sk = d.sketch('xy', (k) => k.rect(x, 0, x === 0 ? 40 : 4, x === 0 ? 30 : 4));
+      d.extrude({ sketch: sk.feature, profiles: [sk.region([x + 1, 1])], sides: [{ distance: '4 mm' }] });
+    }
+    s.editor.store.replace(d.document());
+    const before = await settled(s);
+    const shownPart = ((s.editor.document.root as Json).part as Json).id as string;
+    const bodies = before.definitions[before.parts[shownPart] as number]!.bodies;
+    expect(bodies).toHaveLength(3);
+    const target = newTarget(s.editor, shownPart, 'Combine');
+    const values = new ValueSlots(() => s.editor.newId('val'));
+    const first = await pickBody(s, target, { key: bodies[0]!.key });
+    const tool = await pickBody(s, target, { key: bodies[1]!.key });
+    if (!first || !tool) throw new Error('not picked');
+    // The first tool's preview starts building; the next tool is clicked on the display still shown.
+    const built = buildBoolean(
+      s.editor.document,
+      target,
+      { ...newBooleanForm('cut'), target: first, tools: [tool] },
+      values,
+    );
+    const candidate = candidateFeature(s.editor.document, target, 'core.boolean', built, (kind) =>
+      s.editor.newId(kind),
+    );
+    if (!candidate.ok) throw new Error(candidate.message);
+    s.scheduler.setPreview(candidate.doc);
+    const next = await pickBody(s, target, { key: bodies[2]!.key });
+    expect(next?.label).toBe(bodies[2]!.name);
+    s.scheduler.setPreview(null);
+    s.dispose();
+  });
+});
+
 function ok(r: { ok: boolean; error?: { message: string } }): void {
   if (!r.ok) throw new Error(r.error?.message);
 }
