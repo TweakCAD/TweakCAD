@@ -41,8 +41,16 @@
  *
  * While busy, the status line shows what the worker reports it is doing
  * (`statusOf`), or what work run through `exclusive` reports (`report`).
+ *
+ * A panel let go without writing its feature (Cancel) while its preview
+ * still builds leaves that build wanted by nothing; a kernel call cannot be
+ * interrupted, so when the build has not ended `stopAfter` ms later the
+ * worker is restarted (`Evaluator.restart`) and the editor's document is
+ * built on the fresh one. A panel whose OK wrote the feature as previewed
+ * waits for the build, which the committed document takes over.
  */
 import { createStore, type StoreApi } from 'zustand/vanilla';
+import { canonicalize, type JsonValue } from '@tweakcad/format';
 import type { Doc, Json } from '@tweakcad/editor';
 import type {
   BeforeScope,
@@ -124,7 +132,12 @@ export interface Evaluator {
   bodiesBefore?(scope: BeforeScope): Promise<BodiesBefore>;
   /** Hears the progress of the evaluation running; returns the unsubscribe. Absent where the service reports none. */
   onProgress?(listener: (p: Progress) => void): () => void;
+  /** Stops whatever the worker is doing and starts a fresh one; calls waiting fail. Absent where the service cannot. */
+  restart?(): void;
 }
+
+/** How long a preview build nothing wants any more may run on before the worker is restarted to stop it. */
+export const STOP_ABANDONED_AFTER_MS = 1000;
 
 /** The status line changes at most this often. */
 const STATUS_INTERVAL_MS = 100;
@@ -143,6 +156,8 @@ interface Request {
   preview: boolean;
   /** Whether it is a panel's preview document. */
   candidate?: true;
+  /** A preview's feature: the panel's when it was asked for. */
+  scope?: BeforeScope;
 }
 
 /**
@@ -216,6 +231,10 @@ export class RebuildScheduler {
   private heldStatus: BuildStatus | null = null;
   private statusTimer: ReturnType<typeof setTimeout> | null = null;
   private statusAt = 0;
+  /** The request whose evaluate is in the worker now, while one is. */
+  private current: Request | null = null;
+  /** Restarts the worker once an abandoned preview build has run on for `stopAfter`. */
+  private stopTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly evaluator: Evaluator,
@@ -223,6 +242,8 @@ export class RebuildScheduler {
     private readonly options: EvaluateServiceOptions = {},
     /** Each document's last build times (`buildTimes.ts`). */
     private readonly times: BuildTimesStore = localBuildTimes,
+    /** How long an abandoned preview build may run on before the worker is restarted. */
+    private readonly stopAfter = STOP_ABANDONED_AFTER_MS,
   ) {
     this.offProgress = evaluator.onProgress?.((p) => {
       if (p.phase === 'built') this.built(p.part, p.bodies);
@@ -333,6 +354,7 @@ export class RebuildScheduler {
     if (this.disposed || document === this.previewDoc) return;
     this.previewDoc = document;
     this.show();
+    this.stopIfAbandoned();
   }
 
   /** True while a preview document is set. */
@@ -361,6 +383,7 @@ export class RebuildScheduler {
     const next = this.shown();
     if (next && next.document !== this.requested) this.enqueue(next);
     else if (scope && !this.running) void this.list();
+    this.stopIfAbandoned();
   }
 
   /** True while an evaluate, or a listing of the state a panel works in, is in flight or waiting. */
@@ -400,6 +423,7 @@ export class RebuildScheduler {
 
   dispose(): void {
     this.disposed = true;
+    this.clearStop();
     this.pending = null;
     this.offProgress?.();
     if (this.statusTimer) clearTimeout(this.statusTimer);
@@ -421,6 +445,7 @@ export class RebuildScheduler {
         revision: this.base?.revision ?? -1,
         preview: true,
         candidate: true,
+        ...(scope ? { scope } : {}),
       };
     if (!this.base) return null;
     const document = scope ? rolledBefore(this.base.document, scope) : this.base.document;
@@ -442,7 +467,8 @@ export class RebuildScheduler {
   private async drain(): Promise<void> {
     this.running = true;
     while (this.pending && !this.disposed) {
-      const { document, revision, preview, candidate } = this.pending;
+      const request = this.pending;
+      const { document, revision, preview, candidate } = request;
       this.pending = null;
       try {
         // A change that only shows the kept document otherwise evaluates nothing in the worker.
@@ -457,11 +483,14 @@ export class RebuildScheduler {
         // Parts shown early belong to the build they came from.
         if (this.store.getState().early) this.store.setState({ early: null });
         this.evaluatingNow = true;
+        this.current = request;
         let display: Display;
         try {
           display = await this.evaluator.evaluate(document, options);
         } finally {
           this.evaluatingNow = false;
+          this.current = null;
+          this.clearStop();
         }
         if (id !== undefined && !candidate && display.timing?.times) this.times.set(id, display.timing.times);
         this.kept = { document, generation: display.generation };
@@ -504,6 +533,41 @@ export class RebuildScheduler {
 
   private get busyEvaluating(): boolean {
     return this.running || this.pending !== null;
+  }
+
+  /**
+   * Whether the build in the worker is a preview nothing wants any more: the
+   * panel let go of it (no preview and no state named) and the editor's
+   * document does not hold its feature as the preview wrote it.
+   */
+  private abandoned(): boolean {
+    const running = this.current;
+    if (!running?.candidate || !running.scope || this.previewDoc || this.beforeScope || !this.base) return false;
+    const { part, feature } = running.scope;
+    const rowIn = (doc: Doc) => {
+      const { timeline, index } = rowOf(doc, part, feature);
+      return index < 0 ? undefined : canonicalize(timeline[index] as unknown as JsonValue);
+    };
+    const built = rowIn(running.document);
+    return built === undefined || built !== rowIn(this.base.document);
+  }
+
+  /** Restarts the worker if an abandoned preview build is still running `stopAfter` ms from now. */
+  private stopIfAbandoned(): void {
+    if (this.stopTimer || !this.evaluator.restart || !this.abandoned()) return;
+    const running = this.current;
+    this.stopTimer = setTimeout(() => {
+      this.stopTimer = null;
+      if (this.disposed || this.current !== running || !this.abandoned()) return;
+      // The worker's kept evaluation goes with it: nothing is restyled from it.
+      this.kept = null;
+      this.evaluator.restart?.();
+    }, this.stopAfter);
+  }
+
+  private clearStop(): void {
+    if (this.stopTimer) clearTimeout(this.stopTimer);
+    this.stopTimer = null;
   }
 
   private settle(): void {

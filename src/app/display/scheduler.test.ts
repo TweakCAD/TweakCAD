@@ -543,3 +543,99 @@ describe('the pauses of a display', () => {
     expect(pauseWarnings(null, paused, doc)).toEqual(['feat_x: broken']);
   });
 });
+
+/** A manual evaluator that can be restarted: every call waiting ends, as a worker that is stopped. */
+class RestartableEvaluator extends ManualEvaluator {
+  restarts = 0;
+  restart(): void {
+    this.restarts++;
+    for (const call of this.calls) call.reject(new Error('The worker was restarted'));
+  }
+}
+
+describe('a panel closed while its preview builds', () => {
+  const STOP_AFTER = 20;
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  /** A new feature `feat_new` at the end of `doc`, as a panel's candidate document. */
+  const withNew = (doc: Doc, inputs: Json = { thickness: '2 mm' }): Doc => {
+    const part = (doc.parts as Json[])[0] as Json;
+    return {
+      ...doc,
+      parts: [{ ...part, timeline: [...(part.timeline as Json[]), { id: 'feat_new', inputs }] }],
+    } as Doc;
+  };
+  /** Opens a panel on a new feature and leaves its preview building. */
+  const open = async (evaluator: RestartableEvaluator, source: { document: Doc }) => {
+    const scheduler = new RebuildScheduler(evaluator, undefined, {}, undefined, STOP_AFTER);
+    scheduler.attach(fixedSource(source.document));
+    await evaluator.finish();
+    scheduler.setBefore({ part: 'part_1', feature: 'feat_new' });
+    scheduler.setPreview(withNew(source.document));
+    expect(evaluator.calls.at(-1)?.options?.preview).toBe(true);
+    expect(scheduler.evaluatingNow).toBe(true);
+    return scheduler;
+  };
+
+  it('Cancel stops the worker, and the document as it was is built again', async () => {
+    const evaluator = new RestartableEvaluator();
+    const doc = threeFeatures();
+    const scheduler = await open(evaluator, { document: doc });
+    // Cancel: the panel lets go and writes nothing.
+    scheduler.setBefore(null);
+    scheduler.setPreview(null);
+    await wait(STOP_AFTER * 3);
+    expect(evaluator.restarts).toBe(1);
+    expect(evaluator.calls.at(-1)?.doc).toBe(doc);
+    expect(evaluator.calls.at(-1)?.options?.preview).toBeUndefined();
+    await evaluator.finish();
+    const state = scheduler.store.getState();
+    expect(state).toMatchObject({ evaluating: false, preview: false, error: null });
+    expect(state.committed).toBe(state.display);
+  });
+
+  it('OK waits for the build, which the committed document takes over', async () => {
+    const evaluator = new RestartableEvaluator();
+    const source = { document: threeFeatures() };
+    const scheduler = await open(evaluator, source);
+    // OK: the editor's document now holds the feature as the preview built it.
+    const committed = withNew(source.document);
+    scheduler.request(committed, 2);
+    scheduler.setBefore(null);
+    scheduler.setPreview(null);
+    await wait(STOP_AFTER * 3);
+    expect(evaluator.restarts).toBe(0);
+    await evaluator.finish(1);
+    await evaluator.finish();
+    expect(evaluator.calls.at(-1)?.doc).toBe(committed);
+  });
+
+  it('a preview that ends soon after Cancel is not stopped', async () => {
+    const evaluator = new RestartableEvaluator();
+    const doc = threeFeatures();
+    const scheduler = await open(evaluator, { document: doc });
+    scheduler.setBefore(null);
+    scheduler.setPreview(null);
+    await evaluator.finish(1);
+    await wait(STOP_AFTER * 3);
+    expect(evaluator.restarts).toBe(0);
+    await evaluator.finish();
+    expect(evaluator.calls.at(-1)?.doc).toBe(doc);
+  });
+
+  it('an edited feature whose preview is cancelled stops the worker too', async () => {
+    const evaluator = new RestartableEvaluator();
+    const base = withNew(threeFeatures(), { thickness: '1 mm' });
+    const scheduler = new RebuildScheduler(evaluator, undefined, {}, undefined, STOP_AFTER);
+    scheduler.attach(fixedSource(base));
+    await evaluator.finish();
+    scheduler.setBefore({ part: 'part_1', feature: 'feat_new' });
+    await evaluator.finish();
+    scheduler.setPreview(withNew(threeFeatures(), { thickness: '20 mm' }));
+    expect(scheduler.evaluatingNow).toBe(true);
+    scheduler.setBefore(null);
+    scheduler.setPreview(null);
+    await wait(STOP_AFTER * 3);
+    expect(evaluator.restarts).toBe(1);
+    expect(evaluator.calls.at(-1)?.doc).toBe(base);
+  });
+});

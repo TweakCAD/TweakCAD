@@ -118,6 +118,32 @@ describe('another document while one builds', () => {
     expect(client.evaluated.at(-1)).toBe(services.editor.document);
   });
 
+  it('restarts the worker when a panel is cancelled while its preview builds, and shows the document as it was', async () => {
+    const client = new SlowService();
+    const services = await boot(client);
+    const { editor, scheduler } = services;
+    const part = (editor.document.root as { part: { id: string } }).part.id;
+    const parts = editor.document.parts as { id: string; timeline: unknown[] }[];
+    const candidate = {
+      ...editor.document,
+      parts: parts.map((p) => (p.id === part ? { ...p, timeline: [...p.timeline, { id: 'feat_shell' }] } : p)),
+    };
+    client.hang = true;
+    scheduler.setBefore({ part, feature: 'feat_shell' });
+    scheduler.setPreview(candidate);
+    await settle();
+    expect(scheduler.evaluatingNow).toBe(true);
+    // Cancel: the panel writes nothing and lets go.
+    scheduler.setBefore(null);
+    scheduler.setPreview(null);
+    const started = Date.now();
+    await services.whenShown();
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(client.restarts).toBe(1);
+    expect(client.evaluated.at(-1)).toBe(editor.document);
+    expect(services.display.getState()).toMatchObject({ error: null, evaluating: false, preview: false });
+  });
+
   it('leaves the worker alone when nothing builds', async () => {
     const client = new SlowService();
     const services = await boot(client);
