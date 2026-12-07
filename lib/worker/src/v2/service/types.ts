@@ -10,6 +10,9 @@
  */
 import type { EntityKind, EntityRecord, Loop, NameTableJson } from '@tweakcad/format';
 import type { CurveShape, JsonSet } from '@tweakcad/format';
+import type { Drive, DriveOutcome } from '../context';
+
+export type { Drive, DriveOutcome };
 
 export type Key = number;
 export type Vec3 = [number, number, number];
@@ -227,6 +230,8 @@ export interface AssemblyDisplay {
   /** Each solved joint's end frames in the assembly: `b` is `a` moved by the joint's values (12.1). */
   jointFrames: Record<string, { a: Placement; b: Placement }>;
   activePosition: string | null;
+  /** How the joint the evaluation drove (`EvaluateServiceOptions.drive`) came out, when it is one of this assembly's. */
+  drive?: DriveOutcome;
   /** Each exploded view (12.1): every instance's placement in it, by its index in `instances`. */
   exploded: Record<string, Placement[]>;
 }
@@ -493,6 +498,12 @@ export interface EvaluateServiceOptions {
    * come in time rather than in features.
    */
   expected?: BuildTimes;
+  /**
+   * A joint an editor drives (Drive Joint): its assembly's solve holds it at
+   * the `state` the document gives it, as a lock does, and the loop closes
+   * around it; the assembly's display says how it came out.
+   */
+  drive?: Drive;
 }
 
 /**

@@ -655,6 +655,7 @@ export class EvaluationService {
             }
           : {}),
         ...(committed ? { alternative: committed } : {}),
+        ...(options.drive ? { drive: options.drive } : {}),
         toRollback: preview,
       });
       this.committed = preview ? (committed ?? (this.partial ? undefined : previous)) : undefined;
@@ -1045,6 +1046,7 @@ export class EvaluationService {
           ]),
         ),
         activePosition: result.activePosition,
+        ...(result.drive ? { drive: result.drive } : {}),
         exploded: Object.fromEntries(
           [...result.exploded].map(([exploded, moved]) => [
             exploded,

@@ -1,0 +1,142 @@
+/**
+ * Drive Joint in the app, headless, on the real kernel: the solve holds the
+ * driven joint, so a closed loop (a Scotch yoke) turns to each angle typed
+ * and the rest follows; a value the loop cannot reach is refused in words
+ * and nothing is written; a screw driven past the limit its motion link
+ * carries over from the jaw stops there, and the panel says where.
+ */
+import { readFileSync } from 'node:fs';
+import { dirname, resolve as resolvePath } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { OcctKernel } from 'occt-wasm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { seededIds, type EditorCommand, type Json } from '@tweakcad/editor';
+import { EvaluationService } from '@tweakcad/worker/src/v2/service/service';
+import type { Display, Drive } from '@tweakcad/worker/src/v2/service/types';
+import { bootApp, type AppServiceClient, type AppServices } from '../services';
+import { MemoryWorkingCopy } from '../storage/workingCopy';
+import { assemblyOf, driveOutcome, rowsOf } from './assembly';
+import { candidateOf, commitSolved, shownDisplay } from './commit';
+
+const FIXTURES = resolvePath(dirname(fileURLToPath(import.meta.url)), '../../../lib/testing/fixtures');
+let k: OcctKernel;
+let service: EvaluationService;
+
+beforeAll(async () => {
+  k = await OcctKernel.init();
+  service = new EvaluationService(k);
+}, 60_000);
+
+afterAll(() => {
+  service.release();
+  k.releaseAll();
+});
+
+function client(): AppServiceClient {
+  return {
+    init: () => Promise.resolve({ loadTimeMs: 0 }),
+    evaluate: (doc, options) => Promise.resolve(service.evaluate(doc as Json, options)),
+    pick: (target, options) => Promise.resolve(service.pick(target, options)),
+    billOfMaterials: (assembly) => Promise.resolve(service.billOfMaterials(assembly)),
+    exportFile: (format, scope, options) => Promise.resolve(service.exportFile(format, scope, options)),
+    properties: (key) => Promise.resolve(service.properties(key)),
+    measure: (kind, targets) => Promise.resolve(service.measure(kind, targets)),
+    resolve: (record, scope) => Promise.resolve(service.resolve(record, scope)),
+    externalCurves: (key, mode, frame) => Promise.resolve(service.externalCurves(key, mode, frame)),
+    neighbours: (key) => Promise.resolve(service.neighbours(key)),
+    updateContexts: (doc, requests, options) => Promise.resolve(service.updateContexts(doc as Json, requests, options)),
+  };
+}
+
+/** The app with a fixture document open, and its assembly's joints by kind and number ("slider 1"). */
+async function opened(file: string) {
+  const { services: s } = await bootApp({
+    client: client(),
+    workingCopy: new MemoryWorkingCopy(),
+    localId: null,
+    ids: seededIds(5),
+    name: () => 'drive',
+  });
+  s.editor.store.replace(JSON.parse(readFileSync(resolvePath(FIXTURES, file), 'utf8')) as Json);
+  await shownDisplay(s);
+  const assembly = ((s.editor.document.assemblies as Json[])[0] as Json).id as string;
+  const joints = rowsOf(assemblyOf(s.editor.document, assembly), 'joints');
+  const joint = (kind: string, n = 1) => joints.filter((j) => j.kind === kind)[n - 1]?.id as string;
+  return { s, assembly, joint };
+}
+
+const stateOf = (s: AppServices, assembly: string, joint: string) =>
+  rowsOf(assemblyOf(s.editor.document, assembly), 'joints').find((j) => j.id === joint)?.state as Record<
+    string,
+    number
+  >;
+
+const driveCommands = (joint: string, state: Record<string, number>): EditorCommand[] => [
+  { type: 'editAssemblyRow', row: joint, set: { state } },
+];
+
+/** The preview a Drive panel shows for `state`, and what it says. */
+async function previewed(s: AppServices, drive: Drive, state: Record<string, number>) {
+  const candidate = candidateOf(s.editor.document, driveCommands(drive.joint, state));
+  if (!candidate.ok) throw new Error(candidate.message);
+  s.scheduler.setPreview(candidate.doc, { drive });
+  const display = (await shownDisplay(s)) as Display;
+  const outcome = driveOutcome(candidate.doc, display, drive);
+  s.scheduler.setPreview(null);
+  await shownDisplay(s);
+  return outcome;
+}
+
+describe('Drive Joint', { timeout: 180_000 }, () => {
+  it('turns the crank of a closed loop to each angle typed, the yoke following, and refuses one it cannot reach', async () => {
+    const { s, assembly, joint } = await opened('scotch-yoke.cadjson');
+    const crank = joint('revolute');
+    const slider = joint('slider');
+    for (const theta of [0, 90, 180, 0]) {
+      const drive = { assembly, joint: crank };
+      expect(await commitSolved(s, 'Drive', driveCommands(crank, { rz: theta }), () => true, { drive })).toEqual({
+        ok: true,
+      });
+      expect(stateOf(s, assembly, crank).rz).toBe(theta);
+      expect(stateOf(s, assembly, slider).tz).toBeCloseTo(20 * Math.sin((theta * Math.PI) / 180) - 10, 6);
+    }
+    // The slider drives the crank: from 0°, the yoke at 0 mm puts it at 30°.
+    const bySlider = { assembly, joint: slider };
+    const slid = await commitSolved(s, 'Drive', driveCommands(slider, { tz: 0 }), () => true, { drive: bySlider });
+    expect(slid).toEqual({ ok: true });
+    expect(stateOf(s, assembly, slider).tz).toBe(0);
+    expect(stateOf(s, assembly, crank).rz).toBeCloseTo(30, 6);
+    // The pin reaches 20 mm either side of the crank's centre: the yoke cannot slide to 20 mm, and nothing moves.
+    const before = structuredClone(s.editor.document);
+    const refusal = 'Slider 1 cannot reach 20 mm: the joints it moves cannot all hold there';
+    expect(await previewed(s, bySlider, { tz: 20 })).toEqual({ refusal, note: null });
+    expect(await commitSolved(s, 'Drive', driveCommands(slider, { tz: 20 }), () => true, { drive: bySlider })).toEqual({
+      ok: false,
+      message: refusal,
+    });
+    expect(s.editor.document).toEqual(before);
+  });
+
+  it("stops the vise's screw where the jaw reaches its limit, and says so", async () => {
+    const { s, assembly, joint } = await opened('bench-vise.cadjson');
+    const screw = joint('revolute');
+    const jaw = joint('slider');
+    const drive = { assembly, joint: screw };
+    const lead = 1.75 / 360;
+    expect(await previewed(s, drive, { rz: 7200 })).toEqual({
+      refusal: null,
+      note: `Revolute 1 stops at ${Math.round((30 / lead) * 100) / 100}°, where Slider 1 reaches its limit`,
+    });
+    expect(await commitSolved(s, 'Drive', driveCommands(screw, { rz: 7200 }), () => true, { drive })).toEqual({
+      ok: true,
+    });
+    expect(stateOf(s, assembly, screw).rz).toBeCloseTo(30 / lead, 6);
+    expect(stateOf(s, assembly, jaw).tz).toBeCloseTo(30, 6);
+    // Within reach, the screw turns as typed and the jaw follows by the lead.
+    expect(await commitSolved(s, 'Drive', driveCommands(screw, { rz: 720 }), () => true, { drive })).toEqual({
+      ok: true,
+    });
+    expect(stateOf(s, assembly, screw).rz).toBe(720);
+    expect(stateOf(s, assembly, jaw).tz).toBeCloseTo(3.5, 6);
+  });
+});

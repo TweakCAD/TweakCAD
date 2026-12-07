@@ -42,7 +42,7 @@ import {
 } from '@tweakcad/format';
 import { NamingAdapter } from '@tweakcad/kernel/src/namingAdapter.ts';
 import { evaluateDocument, readerPauses, type Evaluation } from '../evaluate';
-import type { Json, PartResult, Pause, PlacedRecord } from '../context';
+import type { Drive, Json, PartResult, Pause, PlacedRecord } from '../context';
 import { prefixed } from '../variants';
 import type { Progress } from './types';
 
@@ -371,6 +371,8 @@ let generation = 0;
 
 /** How an evaluation runs besides its document. */
 export interface CachedOptions {
+  /** The joint an editor drives, held by its assembly's solve. */
+  drive?: Drive;
   /** Hears of each feature of a part of the document before it builds, and of the assemblies' placement. */
   progress?: (p: Progress) => void;
   /**
@@ -458,6 +460,7 @@ export function evaluateCached(
     adapter: from ? prefixed(adapter, `resumed${++generation}/`) : adapter,
     // A placing of a build this evaluation shares with the one before is that one's, copies and names.
     ...(until ? { until } : {}),
+    ...(options.drive ? { drive: options.drive } : {}),
     placements: {
       get: (k) => {
         const known = prior.sources.map((s) => s.placements.get(k)).find((r) => r !== undefined);

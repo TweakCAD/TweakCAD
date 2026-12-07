@@ -131,6 +131,20 @@ export interface CosmeticThread {
   hand?: 'left';
 }
 
+/** A joint an editor drives (Drive Joint): the solve holds it at its `state`, and the loop closes around it. */
+export interface Drive {
+  assembly: string;
+  joint: string;
+}
+
+/** How a driven joint's solve came out: whether every joint held, and the degrees of freedom a limit stopped short. */
+export interface DriveOutcome {
+  joint: string;
+  closed: boolean;
+  /** Each stopped degree of freedom, with the joint whose limit stopped it. */
+  stops: { dof: string; by: string }[];
+}
+
 export interface Evaluation {
   kernel: OcctKernel;
   names: NameTable;
@@ -144,6 +158,8 @@ export interface Evaluation {
   parts: Map<string, PartResult>;
   /** Assemblies by id (chapter 12). */
   assemblies: Map<string, AssemblyResult>;
+  /** The joint an editor drives, held by its assembly's solve. */
+  drive?: Drive;
   pauses: Pause[];
   /** Frozen features that replayed on a body an earlier edit changed (7.2); they still built. */
   stale: Pause[];
