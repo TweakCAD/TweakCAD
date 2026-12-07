@@ -43,7 +43,6 @@ import {
   CONSTRUCTION_OUTLINE,
   CONSTRUCTION_PLANE_SIZE,
   GHOST_OPACITY,
-  EDGE_PICK_PIXELS,
   ORDER,
   PICK_PIXELS,
   PRESELECTION,
@@ -875,7 +874,11 @@ export class ModelScene {
    * The item under `raycaster`'s ray. Points come before curves, curves and
    * edges before surfaces, and anything translucent (a region, a construction
    * plane) in front of the nearest face before that face: the face is
-   * opaque, so what lies behind it is not what the user meant. A standard
+   * opaque, so what lies behind it is not what the user meant. A point, curve
+   * or edge counts where it is in sight, as the view draws it: no face lies
+   * between the eye and the spot of it nearest the ray, so an edge on the
+   * outline of a body is taken from either side of it. Among points, or among
+   * curves and edges, the one nearest the ray on screen wins. A standard
    * plane is picked only where the ray meets no face: drawn large and
    * see-through across the model, it would otherwise take clicks meant for
    * the faces it spans; the browser picks it anywhere. A region behind an
@@ -885,8 +888,7 @@ export class ModelScene {
    * `threshold` is the line and point tolerance in scene units. With
    * `pixelAt` (the scene units per screen pixel at a point), a line or point
    * is taken only within `PICK_PIXELS` screen pixels of the ray where it
-   * lies (an edge within `EDGE_PICK_PIXELS`), however near or far it is, and
-   * `threshold` only bounds the search.
+   * lies, however near or far it is, and `threshold` only bounds the search.
    */
   pick(
     raycaster: THREE.Raycaster,
@@ -908,17 +910,13 @@ export class ModelScene {
         clipping.every((p) => p.distanceToPoint(h.point) >= -1e-6)
       );
     };
-    const near = (h: THREE.Intersection): boolean => {
-      if (!pixelAt) return true;
-      const kind = (h.object.userData.pick as PickTag).kind;
-      if (h.object instanceof THREE.Points) return (h.distanceToRay ?? 0) <= PICK_PIXELS * pixelAt(h.point);
-      if (h.object instanceof THREE.Line)
-        return (
-          raycaster.ray.distanceToPoint(h.point) <=
-          (kind === 'edge' ? EDGE_PICK_PIXELS : PICK_PIXELS) * pixelAt(h.point)
-        );
-      return true;
+    // How far off the ray a point or line lies, in screen pixels (in units of `threshold` without `pixelAt`).
+    const off = (h: THREE.Intersection): number => {
+      if (!(h.object instanceof THREE.Points || h.object instanceof THREE.Line)) return 0;
+      const away = h.object instanceof THREE.Points ? (h.distanceToRay ?? 0) : raycaster.ray.distanceToPoint(h.point);
+      return away / (pixelAt ? pixelAt(h.point) : threshold);
     };
+    const near = (h: THREE.Intersection): boolean => !pixelAt || off(h) <= PICK_PIXELS;
     const hits = raycaster.intersectObjects(targets, false).filter((h) => unclipped(h) && near(h));
     let nearestFace = Infinity;
     for (const h of hits) {
@@ -931,21 +929,48 @@ export class ModelScene {
     const regionLimit =
       this.regionsOccluded && !this.filter.has('face') ? this.nearestOpaqueFace(raycaster) : nearestFace;
     const regionSlack = Number.isFinite(regionLimit) ? Math.max(regionLimit * 1e-3, 1e-3) : 0;
-    let best: { item: SelectionItem; order: number; distance: number } | null = null;
+    const faces = targets.filter((o) => (o.userData.pick as PickTag).kind === 'face');
+    const candidates: { h: THREE.Intersection; item: SelectionItem; order: number; off: number; sighted: boolean }[] =
+      [];
     for (const h of hits) {
       const tag = h.object.userData.pick as PickTag;
       if (tag.kind === 'face' && !faceShown(h)) continue;
-      if (tag.kind !== 'face' && h.distance > nearestFace + slack) continue;
+      // A point or line is held to what hides it below; anything else lies on the ray, behind the nearest face or not.
+      const sighted = h.object instanceof THREE.Points || h.object instanceof THREE.Line;
+      if (!sighted && tag.kind !== 'face' && h.distance > nearestFace + slack) continue;
       if (tag.kind === 'region' && h.distance > regionLimit + regionSlack) continue;
       // A face under the ray wins over a standard plane, in front of it or not.
       if (tag.kind === 'standard' && Number.isFinite(nearestFace)) continue;
       const item = itemOf(tag, h);
       if (!item) continue;
-      const order = PICK_ORDER[tag.kind];
-      if (!best || order < best.order || (order === best.order && h.distance < best.distance))
-        best = { item, order, distance: h.distance };
+      candidates.push({ h, item, order: PICK_ORDER[tag.kind], off: off(h), sighted });
     }
-    return best?.item ?? null;
+    candidates.sort((a, b) => a.order - b.order || a.off - b.off || a.h.distance - b.h.distance);
+    for (const c of candidates)
+      if (!c.sighted || this.inSight(raycaster.ray.origin, sightPoint(c.h), faces)) return c.item;
+    return null;
+  }
+
+  /**
+   * True when no shown face of `faces`, on the side of a section that is
+   * kept, lies between `eye` and `point`: the point is drawn, not hidden.
+   */
+  private inSight(eye: THREE.Vector3, point: THREE.Vector3, faces: readonly THREE.Object3D[]): boolean {
+    if (faces.length === 0) return true;
+    const toPoint = point.clone().sub(eye);
+    const distance = toPoint.length();
+    if (distance === 0) return true;
+    const sight = new THREE.Raycaster(eye, toPoint.divideScalar(distance), 0, distance);
+    const slack = Math.max(distance * 1e-3, 1e-3);
+    const clipping = this.clipping;
+    return !sight
+      .intersectObjects(faces as THREE.Object3D[], false)
+      .some(
+        (h) =>
+          h.distance < distance - slack &&
+          faceShown(h) &&
+          (!clipping || clipping.every((p) => p.distanceToPoint(h.point) >= -1e-6)),
+      );
   }
 
   /** The distance along the ray to the nearest shown opaque body face, picked or not; Infinity for none. */
@@ -1270,7 +1295,6 @@ function shown(o: THREE.Object3D): boolean {
   return true;
 }
 
-/** False for a hit on a face whose look hides it. */
 /** Gives a highlight overlay's materials the section's clipping planes. */
 export function clipOverlay(overlay: THREE.Object3D, planes: THREE.Plane[] | null): void {
   const material = (overlay as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
@@ -1280,11 +1304,19 @@ export function clipOverlay(overlay: THREE.Object3D, planes: THREE.Plane[] | nul
   }
 }
 
+/** False for a hit on a face whose look hides it. */
 function faceShown(h: THREE.Intersection): boolean {
   const materials = (h.object as THREE.Mesh).material;
   if (!Array.isArray(materials)) return true;
   const index = h.face?.materialIndex ?? 0;
   return materials[index]?.visible !== false;
+}
+
+/** The spot of a point or line hit that is drawn: the point itself, or the spot of the line nearest the ray. */
+function sightPoint(h: THREE.Intersection): THREE.Vector3 {
+  if (!(h.object instanceof THREE.Points) || typeof h.index !== 'number') return h.point;
+  const position = h.object.geometry.getAttribute('position');
+  return new THREE.Vector3().fromBufferAttribute(position, h.index).applyMatrix4(h.object.matrixWorld);
 }
 
 function itemOf(tag: PickTag, h: THREE.Intersection): SelectionItem | null {

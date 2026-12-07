@@ -65,11 +65,8 @@ export const CONSTRUCTION_OPACITY = 0.12;
 export const STANDARD_PLANE_SIZE = 60;
 export const STANDARD_PLANE_OPACITY = 0.15;
 
-/** Pick tolerance for sketch curves, construction geometry and points, in screen pixels. */
+/** Pick tolerance for body edges and vertices, sketch curves and points and construction geometry, in screen pixels. */
 export const PICK_PIXELS = 5;
-
-/** Pick tolerance for body edges, in screen pixels: tighter, so a click inside a small face picks the face. */
-export const EDGE_PICK_PIXELS = 3;
 
 /** Width of a highlighted edge, sketch curve or construction outline, in screen pixels. */
 export const HIGHLIGHT_EDGE_PIXELS = 2;
