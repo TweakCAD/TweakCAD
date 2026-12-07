@@ -644,3 +644,40 @@ describe('external curves moving', () => {
     expect(t.session.getState().selection[0]).toMatch(/^region:/);
   });
 });
+
+describe('the banner', () => {
+  it('drops a Project refusal when another tool is chosen', () => {
+    const t = openTestSession(gcs);
+    t.session.setTool('project');
+    t.session.refuseWith('A projected curve takes one edge');
+    expect(t.session.getState().message).toBe('A projected curve takes one edge');
+    t.key('Escape');
+    t.session.setTool('ellipse');
+    expect(t.session.getState().message).toBeNull();
+    expect(t.session.getState().prompt).toBe('Click the centre');
+  });
+
+  it('keeps saying why the sketch does not solve through a tool change', () => {
+    const t = openTestSession(gcs);
+    line(t, [10, 10], [40, 30]);
+    t.session.setTool('dimension');
+    t.click(25, 20);
+    t.click(25, 50);
+    t.session.setTool('dimensionX');
+    t.click(25, 20);
+    t.click(25, 0);
+    const dx = rowsOf(t.inputs(), 'constraints').at(-1) as Json;
+    expect(dx.kind).toBe('distanceX');
+    // Wider than the line is long, written past the session (as the Parameters dialog would).
+    const set = t.editor.dispatch({
+      type: 'setValueDef',
+      value: (dx.value as Json).id as string,
+      def: { expr: { grammar: 1, refs: {}, text: '50 mm' } },
+    });
+    expect(set.ok).toBe(true);
+    const unsolved = t.session.getState().message;
+    expect(unsolved).toBe('The sketch does not solve with that');
+    t.session.setTool('circle');
+    expect(t.session.getState().message).toBe(unsolved);
+  });
+});

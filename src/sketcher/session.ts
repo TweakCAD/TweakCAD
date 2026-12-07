@@ -491,7 +491,10 @@ export class SketchSession {
   private editing: string | null = null;
   /** The last under-defined hint, for the rows and degrees of freedom it was written for. */
   private underDefined: { rows: Json; dof: number; text: string } | null = null;
+  /** What the banner says: the last refusal, or why the sketch as stored does not solve. */
   private open = true;
+  /** Why the sketch as stored does not solve; null when it solves. */
+  private unsolved: string | null = null;
   /** Set by `dispose`. */
   private disposed = false;
   private state: SketchSessionState;
@@ -549,6 +552,8 @@ export class SketchSession {
 
   setSettings(settings: Partial<ToolSettings>): void {
     const next = { ...this.settings, ...settings };
+    // A refusal belongs to the tool it answered.
+    this.message = this.unsolved;
     next.sides = Math.max(3, Math.min(64, Math.round(next.sides)));
     this.settings = next;
     this.changed();
@@ -1332,7 +1337,8 @@ export class SketchSession {
     this.dof = solved.ok ? this.liveDof(solved.dof) : null;
     this.baseDof = this.dof;
     // An outside change (undo, redo, another panel) replaces the last refusal; a sketch that no longer solves says why.
-    if (!this.committing) this.message = solved.ok ? null : solved.message;
+    this.unsolved = solved.ok ? null : solved.message;
+    if (!this.committing) this.message = this.unsolved;
     this.changed();
   }
 
