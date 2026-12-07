@@ -1122,6 +1122,60 @@ describe('shell', () => {
     expect(withRole(ev, d, 'rim')).toHaveLength(1);
   });
 
+  it('measures a shelled bowl with a curved wall, and joins a bead onto its rim', { timeout: 180_000 }, () => {
+    const turn = (d: DocBuilder, region: Json, op = 'new') =>
+      d.feature('core.revolve', {
+        profiles: makeSet([region]),
+        axis: { along: { ref: { standard: { name: 'y' } }, reversed: d.val('false') } },
+        sides: [{ full: {} }],
+        thin: { solid: {} },
+        operation: { op: d.val(`"${op}"`), targets: { all: {} }, keepTools: d.val('false') },
+      });
+    // A bowl 50 tall: a flat bottom of radius 30, an R34 wall bulging out to 64, a rim of radius 60.
+    const bowl = (d: DocBuilder) => {
+      const s = d.sketch('xy', (x) => {
+        const [o, foot, rim, top] = [x.point(0, 0), x.point(30, 0), x.point(60, 50), x.point(0, 50)];
+        x.line(o, foot);
+        x.curve('arc', { center: x.point(30, 34), start: foot, end: rim });
+        x.line(rim, top);
+        x.line(top, o);
+      });
+      turn(d, s.region([10, 10]));
+    };
+    const d0 = new DocBuilder();
+    bowl(d0);
+    const ev0 = build(d0);
+    const top = faces(ev0, d0).find((f) => Math.abs(centroid(ev0, f.key)[1] - 50) < 1e-6) as NamedEntity;
+    const shelled = (d: DocBuilder) => {
+      bowl(d);
+      adopt(d, ev0);
+      shell(d, [{ entity: pick(ev0, d0, body(ev0, d0)) }], [{ entity: pick(ev0, d0, top) }], '2.5 mm');
+    };
+    // The wall's offset in is the arc of R31.5 about the same centre, from the floor at 2.5 up to the rim.
+    const slices = 20000;
+    let exact = 0;
+    for (let i = 0; i < slices; i++) {
+      const y = ((i + 0.5) * 50) / slices;
+      const out = 30 + Math.sqrt(34 * 34 - (y - 34) ** 2);
+      const inner = y > 2.5 ? 30 + Math.sqrt(31.5 * 31.5 - (y - 34) ** 2) : 0;
+      exact += (Math.PI * (out * out - inner * inner) * 50) / slices;
+    }
+    const d1 = new DocBuilder();
+    shelled(d1);
+    // A coarse check only: the kernel builds that wall up to 0.03 mm off the arc, and its own tests
+    // measure the volume of what it built to 2e-6. Before, the volume came out 14% high.
+    expect(Math.abs(volume(build(d1), d1) / exact - 1)).toBeLessThan(1e-4);
+
+    // A Ø5 bead turned about the axis on the rim, joined: the union is larger than the bowl.
+    const d = new DocBuilder();
+    shelled(d);
+    const bead = d.sketch('xy', (x) => x.circle(59, 50, 2.5));
+    turn(d, bead.region([59, 50]), 'join');
+    const ev = build(d);
+    expect(volume(ev, d)).toBeGreaterThan(exact);
+    expect(volume(ev, d)).toBeLessThan(exact + 2 * Math.PI * 59 * Math.PI * 2.5 * 2.5);
+  });
+
   it('opens a drilled top: one rim per opening, apart by their neighbours', () => {
     const p = picks();
     const d = new DocBuilder();
