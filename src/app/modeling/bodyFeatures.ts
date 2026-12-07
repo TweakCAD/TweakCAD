@@ -593,7 +593,7 @@ export interface MirrorForm {
   operation: 'new' | 'join';
 }
 
-/** A new mirror: of bodies, in the XY plane, joined back to them. */
+/** A new mirror: of bodies, in the XY plane, each copy joined to the bodies mirrored. */
 export const newMirrorForm = (): MirrorForm => ({
   of: 'bodies',
   items: [],
@@ -615,7 +615,13 @@ export function buildMirror(_doc: Doc, target: FeatureTarget, form: MirrorForm, 
       ...(target.base ?? {}),
       of: { [form.of]: of.set },
       plane: form.plane.reference,
-      operation: operationInput(values, at(target.base, 'operation'), form.operation),
+      // A join welds each copy to the bodies mirrored, never to another body a copy meets.
+      operation: operationInput(
+        values,
+        at(target.base, 'operation'),
+        form.operation,
+        form.of === 'bodies' ? form.items : undefined,
+      ),
     },
     names: namesOf([...form.items, form.plane]),
   };

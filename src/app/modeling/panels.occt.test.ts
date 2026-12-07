@@ -1603,3 +1603,82 @@ describe('the sketch plane picker', { timeout: 60_000 }, () => {
     s.dispose();
   });
 });
+
+describe('a mirror of bodies joined', { timeout: 60_000 }, () => {
+  it('joins each copy to the bodies it was mirrored from, never to another body it meets', async () => {
+    const { s } = await boot();
+    // A plate across YZ, and a 5 mm block standing on it at x 5…10, a body of its own.
+    const d = new DocBuilder();
+    const plate = d.sketch('xy', (k) => k.rect(-20, 0, 40, 30));
+    d.extrude({ sketch: plate.feature, profiles: [plate.region([1, 1])], sides: [{ distance: '10 mm' }] });
+    const block = d.sketch('xy', (k) => k.rect(5, 5, 5, 5));
+    d.extrude({ sketch: block.feature, profiles: [block.region([6, 6])], sides: [{ distance: '15 mm' }] });
+    s.editor.store.replace(d.document());
+    let display = await settled(s);
+    const part = ((s.editor.document.root as Json).part as Json).id as string;
+    const bodies = () => display.definitions[display.parts[part] as number]!.bodies;
+    expect(bodies()).toHaveLength(2);
+    const plateVolume = (() => {
+      const m = service.measure('volume', [bodies()[0]!.key]);
+      return 'value' in m ? m.value : NaN;
+    })();
+    expect(plateVolume).toBeCloseTo(40 * 30 * 10, 3);
+
+    const mirror = newTarget(s.editor, part, 'Mirror');
+    const block2 = await pickBody(s, mirror, { key: bodies()[1]!.key });
+    if (!block2) throw new Error('not picked');
+    const form = {
+      ...newMirrorForm(),
+      items: [block2],
+      plane: { reference: { standard: { name: 'yz' } }, names: {}, label: 'YZ plane' },
+    };
+    expect(form.operation).toBe('join');
+    commit(
+      s,
+      mirror,
+      'core.mirror',
+      buildMirror(s.editor.document, mirror, form, new ValueSlots(() => s.editor.newId('val'))),
+    );
+    display = await settled(s);
+    expect(display.pauses).toEqual([]);
+    // The plate the copy stands on is not welded to it: it keeps its volume, and the copy is a body of its own.
+    const volumes = bodies().map((b) => {
+      const m = service.measure('volume', [b.key]);
+      return 'value' in m ? m.value : NaN;
+    });
+    expect(volumes).toHaveLength(3);
+    expect(volumes.filter((v) => Math.abs(v - plateVolume) < 1e-3)).toHaveLength(1);
+    s.dispose();
+  });
+
+  it('welds a half body to its own copy across the plane', async () => {
+    const { s } = await boot();
+    const d = new DocBuilder();
+    const half = d.sketch('xy', (k) => k.rect(0, 0, 20, 30));
+    d.extrude({ sketch: half.feature, profiles: [half.region([1, 1])], sides: [{ distance: '10 mm' }] });
+    s.editor.store.replace(d.document());
+    let display = await settled(s);
+    const part = ((s.editor.document.root as Json).part as Json).id as string;
+    const mirror = newTarget(s.editor, part, 'Mirror');
+    const body = await pickBody(s, mirror, {
+      key: display.definitions[display.parts[part] as number]!.bodies[0]!.key,
+    });
+    if (!body) throw new Error('not picked');
+    const form = {
+      ...newMirrorForm(),
+      items: [body],
+      plane: { reference: { standard: { name: 'yz' } }, names: {}, label: 'YZ plane' },
+    };
+    commit(
+      s,
+      mirror,
+      'core.mirror',
+      buildMirror(s.editor.document, mirror, form, new ValueSlots(() => s.editor.newId('val'))),
+    );
+    display = await settled(s);
+    expect(display.pauses).toEqual([]);
+    expect(display.definitions[display.parts[part] as number]!.bodies).toHaveLength(1);
+    expect(volume(display, part)).toBeCloseTo(2 * 20 * 30 * 10, 3);
+    s.dispose();
+  });
+});
