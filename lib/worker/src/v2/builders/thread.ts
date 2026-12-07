@@ -219,7 +219,7 @@ function grooveOutputs(
   let index = 0;
   let last: string | undefined;
   return adapter.topology(shape).faces.map((entity) => {
-    const { surface } = adapter.measures(entity);
+    const surface = adapter.surfaceKind(entity);
     if (surface === 'plane') return { entity, role: ends.shift() as string, src: [{ id: tag }] };
     if (surface !== last) {
       strip += 1;

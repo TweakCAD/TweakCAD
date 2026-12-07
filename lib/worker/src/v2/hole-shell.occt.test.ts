@@ -877,6 +877,33 @@ describe('shell', () => {
     return { d, p };
   };
 
+  it('names the seams of a shelled round body without integrating its faces', () => {
+    const cylinder = (d: DocBuilder) => {
+      const s = d.sketch('xy', (x) => x.circle(0, 0, 10));
+      d.extrude({ sketch: s.feature, profiles: [s.region([0, 0])], sides: [{ distance: '20 mm' }] });
+    };
+    const first = new DocBuilder();
+    cylinder(first);
+    const ev = build(first);
+    const top = withRole(ev, first, 'end').find((e) => centroid(ev, e.key)[2] > 19) as NamedEntity;
+    const d = new DocBuilder();
+    cylinder(d);
+    adopt(d, ev);
+    shell(d, [{ entity: pick(ev, first, body(ev, first)) }], [{ entity: pick(ev, first, top) }], '2 mm');
+    const integrals: string[] = [];
+    const [area, centre] = [k.getSurfaceArea.bind(k), k.getSurfaceCenterOfMass.bind(k)];
+    // Only a plane's centre is read on this path (a face's centre with its holes filled).
+    k.getSurfaceArea = (h) => (integrals.push(k.surfaceType(h)), area(h));
+    k.getSurfaceCenterOfMass = (h) => (integrals.push(k.surfaceType(h)), centre(h));
+    try {
+      const shelled = build(d);
+      expect(faces(shelled, d)).toHaveLength(5);
+    } finally {
+      [k.getSurfaceArea, k.getSurfaceCenterOfMass] = [area, centre];
+    }
+    expect(integrals.filter((kind) => kind !== 'plane')).toEqual([]);
+  });
+
   it("takes a click on an outside shell's preview, which shows only new faces, as the face before the shell it came from", () => {
     const { d, p } = shelled('2 mm', 20, 20, 'outside');
     const doc = d.document();
