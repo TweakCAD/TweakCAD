@@ -513,7 +513,7 @@ function ModelParameters({ editor, part, run }: { editor: Editor; part: string; 
   const doc = useDocument(editor);
   const groups = modelParametersOf(doc, part);
   const row = (p: ModelParameter) => (
-    <tr key={p.id}>
+    <tr key={p.field ? `${p.id}.${p.field}` : p.id}>
       <td style={styles.td}>
         <span style={p.name ? styles.modelName : styles.modelLabel} title={p.label}>
           {p.name ?? p.label}
