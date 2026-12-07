@@ -144,6 +144,25 @@ describe('Drive Joint', { timeout: 180_000 }, () => {
     }
   });
 
+  it("drives a crank-slider's piston out of the dead centre it opens at, and refuses one past its travel", async () => {
+    const { s, assembly, joint } = await opened('crank-slider.cadjson');
+    const crank = joint('revolute');
+    const slider = joint('slider');
+    // It opens at the dead centre: crank 0°, the piston at the end of its travel (−20 mm).
+    expect(stateOf(s, assembly, crank).rz).toBeCloseTo(0, 9);
+    const drive = driveOf(s, assembly, slider);
+    const written = await commitSolved(s, 'Drive', driveCommands(slider, { tz: -50 }), () => true, { drive });
+    expect(written).toEqual({ ok: true });
+    expect(stateOf(s, assembly, slider).tz).toBe(-50);
+    // 30 mm in from the end: 20 cos θ + √(60² − 20² sin² θ) = 50, the crank turned the positive way.
+    const theta = (stateOf(s, assembly, crank).rz * Math.PI) / 180;
+    expect(theta).toBeGreaterThan(0);
+    expect(20 * Math.cos(theta) + Math.sqrt(3600 - 400 * Math.sin(theta) ** 2)).toBeCloseTo(50, 6);
+    // Past the end of its travel, from the dead centre or from anywhere: out of reach.
+    const refusal = 'Slider 1 cannot reach 0 mm: the joints it moves cannot all hold there';
+    expect(await previewed(s, driveOf(s, assembly, slider), { tz: 0 })).toEqual({ refusal, note: null });
+  });
+
   it("stops the vise's screw where the jaw reaches its limit, and says so", async () => {
     const { s, assembly, joint } = await opened('bench-vise.cadjson');
     const screw = joint('revolute');

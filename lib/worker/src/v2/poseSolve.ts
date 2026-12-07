@@ -87,6 +87,58 @@ const ITERATIONS = 100;
 const STEP = 1e-7;
 /** The largest step a driven joint takes between two closings of its loop: degrees, and mm. */
 const DRIVE_STEP = { r: 5, t: 2 };
+/** How far a loop is nudged along its free direction out of a dead centre: degrees, or mm, at its largest. */
+const NUDGE = 1;
+/** A free direction is one the closing's Jacobian cannot see: its eigenvalue under this share of the largest. */
+const SINGULAR = 1e-10;
+
+/**
+ * The eigenvalues of a small symmetric matrix and their unit eigenvectors
+ * (`vectors[k]` belongs to `values[k]`), by Jacobi rotations.
+ */
+function eigen(m: readonly (readonly number[])[]): { values: number[]; vectors: number[][] } {
+  const n = m.length;
+  const a = m.map((row) => [...row]);
+  const v = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)));
+  const at = (r: number, c: number) => (a[r] as number[])[c] as number;
+  for (let sweep = 0; sweep < 60; sweep++) {
+    let off = 0;
+    for (let p = 0; p < n; p++) for (let r = p + 1; r < n; r++) off += at(p, r) ** 2;
+    if (off < 1e-30) break;
+    for (let p = 0; p < n; p++) {
+      for (let r = p + 1; r < n; r++) {
+        const apr = at(p, r);
+        if (Math.abs(apr) < 1e-300) continue;
+        const theta = (at(r, r) - at(p, p)) / (2 * apr);
+        const t = Math.sign(theta || 1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
+        const c = 1 / Math.sqrt(t * t + 1);
+        const sn = t * c;
+        for (let k = 0; k < n; k++) {
+          const akp = at(k, p);
+          const akr = at(k, r);
+          (a[k] as number[])[p] = c * akp - sn * akr;
+          (a[k] as number[])[r] = sn * akp + c * akr;
+        }
+        for (let k = 0; k < n; k++) {
+          const apk = at(p, k);
+          const ark = at(r, k);
+          (a[p] as number[])[k] = c * apk - sn * ark;
+          (a[r] as number[])[k] = sn * apk + c * ark;
+        }
+        for (let k = 0; k < n; k++) {
+          const vkp = (v[k] as number[])[p] as number;
+          const vkr = (v[k] as number[])[r] as number;
+          (v[k] as number[])[p] = c * vkp - sn * vkr;
+          (v[k] as number[])[r] = sn * vkp + c * vkr;
+        }
+      }
+    }
+  }
+  return {
+    values: a.map((row, i) => row[i] as number),
+    vectors: Array.from({ length: n }, (_, k) => v.map((row) => row[k] as number)),
+  };
+}
 
 /** A joint's motion (12.1): translations along the frame's axes, then turns about the moved axes, z, then y, then x. */
 export function jointMotion(dofs: readonly string[], q: readonly number[]): Rigid {
@@ -291,17 +343,19 @@ export function solvePose(input: SolveInput): SolveOutput {
   const norm = (r: readonly number[]) => Math.max(0, ...r.map(Math.abs));
   let current = residuals(q);
   // Gauss–Newton steps of least norm in the joints not held, until the mismatch vanishes or stops shrinking.
+  // The Jacobian at `q` by forward differences in each joint value not held: a column per value.
+  const jacobian = () =>
+    vars.map(({ joint, dof }) => {
+      const row = q[joint] as number[];
+      const saved = row[dof] as number;
+      row[dof] = saved + STEP;
+      const moved = residuals(q).r;
+      row[dof] = saved;
+      return moved.map((v, i) => (v - (current.r[i] as number)) / STEP);
+    });
   const close = () => {
     for (let iteration = 0; iteration < ITERATIONS && norm(current.r) > TOLERANCE && vars.length > 0; iteration++) {
-      // The Jacobian by forward differences in each joint value.
-      const columns = vars.map(({ joint, dof }) => {
-        const row = q[joint] as number[];
-        const saved = row[dof] as number;
-        row[dof] = saved + STEP;
-        const moved = residuals(q).r;
-        row[dof] = saved;
-        return moved.map((v, i) => (v - (current.r[i] as number)) / STEP);
-      });
+      const columns = jacobian();
       const m = current.r.length;
       const jjt = Array.from({ length: m }, (_, a) =>
         Array.from(
@@ -351,14 +405,58 @@ export function solvePose(input: SolveInput): SolveOutput {
       }),
     ),
   );
-  for (let step = 0; step <= steps; step++) {
+  /**
+   * The loop's free direction at `q` (closed there): the motion of the joints
+   * not held that the closing's Jacobian cannot see, as at a dead centre,
+   * scaled to `NUDGE` at its largest and turned so its first sizeable value
+   * grows; null where every motion shows.
+   */
+  const freeDirection = (): number[] | null => {
+    const columns = jacobian();
+    const gram = columns.map((a) => columns.map((b) => a.reduce((sum, x, i) => sum + x * (b[i] as number), 0)));
+    const { values, vectors } = eigen(gram);
+    const largest = Math.max(...values.map(Math.abs));
+    const k = values.indexOf(Math.min(...values));
+    if (k < 0 || largest === 0 || (values[k] as number) > SINGULAR * largest) return null;
+    const v = vectors[k] as number[];
+    const size = Math.max(...v.map(Math.abs));
+    const first = v.find((x) => Math.abs(x) > 1e-6 * size) ?? 1;
+    return v.map((x) => (Math.sign(first) * NUDGE * x) / size);
+  };
+  const setDriven = (step: number) => {
     for (const { joint, from, to } of driven) {
       const row = q[joint] as number[];
       from.forEach((f, k) => (row[k] = steps === 0 ? (to[k] as number) : f + (((to[k] as number) - f) * step) / steps));
     }
+  };
+  let closed: number[][] | null = null;
+  for (let step = 0; step <= steps; step++) {
+    setDriven(step);
     current = residuals(q);
     close();
+    if (norm(current.r) <= TOLERANCE) {
+      closed = q.map((row) => [...row]);
+      continue;
+    }
+    // A step the closing cannot make from a dead centre: nudged along the free direction, the positive way first.
+    const last = closed;
+    if (!last) break;
+    q.forEach((row, i) => row.splice(0, row.length, ...(last[i] as number[])));
+    current = residuals(q);
+    const free = freeDirection();
+    for (const sign of free ? [1, -1] : []) {
+      q.forEach((row, i) => row.splice(0, row.length, ...(last[i] as number[])));
+      vars.forEach(({ joint, dof }, k) => {
+        const row = q[joint] as number[];
+        row[dof] = within(joint, dof, (row[dof] as number) + sign * ((free as number[])[k] as number));
+      });
+      setDriven(step);
+      current = residuals(q);
+      close();
+      if (norm(current.r) <= TOLERANCE) break;
+    }
     if (norm(current.r) > TOLERANCE) break;
+    closed = q.map((row) => [...row]);
   }
 
   const unsatisfied = [
