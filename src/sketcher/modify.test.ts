@@ -169,6 +169,47 @@ describe('fillet', () => {
   });
 
   it.each([
+    ['Symmetric about the X axis', 'symmetric'],
+    ['Coincident with the origin', 'origin'],
+    ['on the Y axis', 'onAxis'],
+    ['at the middle of a line', 'midpoint'],
+  ] as const)('rounds corners whose points are held %s, the constraint kept on the sharp corner', (_, held) => {
+    const t = openTestSession(gcs);
+    t.session.setTool('rectangle');
+    t.click(-20, -12);
+    t.click(25, 12);
+    const corners = rowsOf(t.inputs(), 'points').map((p) => p.id as string);
+    const at = (id: string) => xy(t.inputs(), id);
+    const topRight = corners.find((id) => at(id)[0] > 0 && at(id)[1] > 0) as string;
+    const bottomRight = corners.find((id) => at(id)[0] > 0 && at(id)[1] < 0) as string;
+    const topLeft = corners.find((id) => at(id)[0] < 0 && at(id)[1] > 0) as string;
+    const constrain = (kind: Parameters<typeof t.session.applyConstraint>[0], ids: string[]) => {
+      t.session.select(ids);
+      const r = t.session.applyConstraint(kind);
+      expect(r.ok, r.ok ? '' : r.error.message).toBe(true);
+    };
+    if (held === 'symmetric') constrain('symmetric', [topRight, bottomRight, 'std:x']);
+    if (held === 'origin') constrain('coincident', [topLeft, 'std:origin']);
+    if (held === 'onAxis') constrain('coincident', [topLeft, 'std:y']);
+    if (held === 'midpoint') {
+      const guide = line(t, [-40, 30], [10, -45]);
+      constrain('midpoint', [topLeft, guide.id as string]);
+    }
+    const kinds = () => rowsOf(t.inputs(), 'constraints').map((c) => c.kind as string);
+    const before = kinds().filter((k) => k !== 'pointOnCurve');
+    const dof = t.session.getState().dof;
+    t.session.setSettings({ fillet: 2 });
+    for (const id of [topRight, bottomRight, topLeft]) {
+      const [x, y] = at(id);
+      use(t, 'fillet', [[x, y]]);
+    }
+    // The constraint stays, on the sharp corner, and the sketch is as defined as before.
+    expect(kinds().filter((k) => k !== 'pointOnCurve' && k !== 'tangent' && k !== 'radius')).toEqual(before);
+    expect(rowsOf(t.inputs(), 'curves').filter((c) => c.kind === 'arc')).toHaveLength(3);
+    expect(t.session.getState().dof).toBe(dof);
+  });
+
+  it.each([
     ['rectangle', [10, 10], [40, 30]],
     ['centerRectangle', [25, 20], [40, 30]],
   ] as const)(

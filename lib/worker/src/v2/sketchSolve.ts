@@ -352,9 +352,11 @@ const flat = (minor: number, major: number) => !(minor > 1e-4 * major);
  * lines they hold vertical (or horizontal): a pair held level is square to a
  * vertical line already, so `symmetric` about one adds only the condition on
  * the pair's middle, and planegcs counts no part of it redundant. A pair is
- * held level by `horizontal` on its two points or on a line between them,
- * or by both lying on the sketch's x axis; the sketch's y axis is vertical,
- * and so is a line held `vertical`. Plumb and horizontal likewise.
+ * held level by `horizontal` on its two points, or by both being held on one
+ * line held `horizontal` (as its ends or by `pointOnCurve`: a rounded
+ * corner's virtual sharp stays on its line) or on the sketch's x axis; the
+ * sketch's y axis is vertical, and so is a line held `vertical`. Plumb and
+ * horizontal likewise.
  */
 function heldSquare(
   active: readonly Json[],
@@ -377,8 +379,6 @@ function heldSquare(
   };
   const level = new Set<string>();
   const plumb = new Set<string>();
-  const onX = new Set<string>();
-  const onY = new Set<string>();
   const onLine = new Set<string>();
   const vertical = new Set<string>([axes.y]);
   const horizontal = new Set<string>([axes.x]);
@@ -389,7 +389,6 @@ function heldSquare(
       if ('curve' in of) {
         const line = curves.get(read(of)?.id ?? '');
         if (line?.kind !== 'line') continue;
-        (isLevel ? level : plumb).add(pairKey(line.row.start as string, line.row.end as string));
         (isLevel ? horizontal : vertical).add(line.id);
       } else {
         const pts = of.points as Json;
@@ -400,19 +399,19 @@ function heldSquare(
       const [p, on] = [read(c.point), read(c.curve)];
       if (p?.kind !== 'point' || on?.kind !== 'curve') continue;
       onLine.add(pairKey(p.id, on.id));
-      if (on.id === axes.x) onX.add(p.id);
-      if (on.id === axes.y) onY.add(p.id);
     }
   }
+  const on = (p: string, line: string) => {
+    const row = curves.get(line)?.row;
+    return row?.start === p || row?.end === p || onLine.has(pairKey(p, line));
+  };
+  const together = (a: string, b: string, lines: ReadonlySet<string>) => [...lines].some((l) => on(a, l) && on(b, l));
   return {
     square: (a, b, axis) =>
-      (vertical.has(axis) && (level.has(pairKey(a, b)) || (onX.has(a) && onX.has(b)))) ||
-      (horizontal.has(axis) && (plumb.has(pairKey(a, b)) || (onY.has(a) && onY.has(b)))),
+      (vertical.has(axis) && (level.has(pairKey(a, b)) || together(a, b, horizontal))) ||
+      (horizontal.has(axis) && (plumb.has(pairKey(a, b)) || together(a, b, vertical))),
     turn: (line) => (horizontal.has(line) ? 'h' : vertical.has(line) ? 'v' : null),
-    on: (p, line) => {
-      const row = curves.get(line)?.row;
-      return row?.start === p || row?.end === p || onLine.has(pairKey(p, line));
-    },
+    on,
   };
 }
 
