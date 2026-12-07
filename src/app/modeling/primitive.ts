@@ -29,6 +29,8 @@ import {
   type ValueSlots,
 } from './feature';
 import { readPlacement, placementText } from './bodyFeatures';
+import { nextFeatureName } from './common';
+import { findFeature } from '../features';
 
 export type PrimitiveShape = 'box' | 'cylinder' | 'sphere' | 'cone' | 'torus';
 
@@ -200,7 +202,38 @@ export function buildPrimitive(doc: Doc, target: FeatureTarget, form: PrimitiveF
       ),
     },
     names: namesOf([form.plane, ...form.targets]),
+    ...nameAfter(doc, target, form.shape),
   };
+}
+
+/**
+ * A primitive's name as the panel writes it, after the shape it ends up
+ * as. A new one opened as another shape takes the shape's next name
+ * ("Cone 1"). An edited one whose shape changed follows the new shape
+ * while its name still starts with the old shape's automatic name
+ * ("Cylinder 2 left" becomes "Cone 1 left"); a name of the user's own
+ * stays. Nothing when the name stays as it is.
+ */
+function nameAfter(doc: Doc, target: FeatureTarget, shape: PrimitiveShape): { name?: string } {
+  const stored = target.base ? findFeature(doc, target.feature)?.name : target.name;
+  const now = typeof stored === 'string' ? stored : undefined;
+  const before = target.base ? shapeOf(target.base) : shapeNamed(now);
+  if (now === undefined || !before || before === shape) return {};
+  const automatic = new RegExp(`^${SHAPE_NAMES[before]} \\d+`).exec(now);
+  if (!automatic) return {};
+  return { name: nextFeatureName(doc, target.part, SHAPE_NAMES[shape]) + now.slice(automatic[0].length) };
+}
+
+/** The shape stored inputs make. */
+function shapeOf(inputs: Json): PrimitiveShape | null {
+  const shape = isPlainObject(inputs.shape) ? Object.keys(inputs.shape)[0] : undefined;
+  return shape && shape in SHAPE_NAMES ? (shape as PrimitiveShape) : null;
+}
+
+/** The shape whose automatic name ("Cylinder 1") a new primitive's name is. */
+function shapeNamed(name: string | undefined): PrimitiveShape | null {
+  const found = Object.entries(SHAPE_NAMES).find(([, base]) => name?.startsWith(`${base} `));
+  return found ? (found[0] as PrimitiveShape) : null;
 }
 
 /** Whether a plane pick is the XY standard plane, the part's own frame. */
