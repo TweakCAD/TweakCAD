@@ -198,7 +198,22 @@ function endTouches(a: Curve, b: Curve, tol: number, swap: boolean, out: Contact
   }
 }
 
-/** Every place two distinct curves touch or cross, the ends of one lying on the other included. */
+/** Whether `a` and `b` stay within `tol` of each other from contact `c` to contact `e`: one place, not two. */
+function oneTouch(a: Curve, b: Curve, c: Contact, e: Contact, tol: number): boolean {
+  const stays = (curve: Curve, other: Curve, s: number, t: number): boolean => {
+    let d = t - s;
+    if (curve.closed) d = mod(d + curve.period / 2, curve.period) - curve.period / 2;
+    return [0.25, 0.5, 0.75].every((f) => other.closest(curve.point(s + d * f)).some((h) => h.distance <= tol));
+  };
+  return stays(a, b, c[0], e[0]) && stays(b, a, c[1], e[1]);
+}
+
+/**
+ * Every place two distinct curves touch or cross, the ends of one lying on the
+ * other included. Where a line or circle touches another along its tangent, the
+ * place found from the curves can lie further than `tol` from an end that lies
+ * on the other curve within `tol`; an end on the same stretch of contact is the place.
+ */
 export function contactsBetween(a: Curve, b: Curve, tol: number): Contact[] {
   if (!boundsOverlap(a.bounds, b.bounds, tol)) return [];
   const fa = a.form;
@@ -210,9 +225,14 @@ export function contactsBetween(a: Curve, b: Curve, tol: number): Contact[] {
     out = lineCircular(fb, fa, tol).map(([s, t]) => [t, s]);
   } else if (fa.kind === 'circular' && fb.kind === 'circular') out = circularCircular(fa, fb, tol);
   else out = generalContacts(a, b, tol);
-  endTouches(a, b, tol, false, out);
-  endTouches(b, a, tol, true, out);
-  return out;
+  const ends: Contact[] = [];
+  endTouches(a, b, tol, false, ends);
+  endTouches(b, a, tol, true, ends);
+  // General curves can run along each other, so the stretch between two places is not one touch.
+  if (fa.kind !== 'general' && fb.kind !== 'general') {
+    out = out.filter((c) => !ends.some((e) => oneTouch(a, b, c, e, tol)));
+  }
+  return [...out, ...ends];
 }
 
 /** Every place a general curve crosses or touches itself. */

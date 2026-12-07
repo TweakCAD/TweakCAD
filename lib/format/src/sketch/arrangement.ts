@@ -180,9 +180,15 @@ function settleIncidences(live: LiveCurve, tol: number): void {
   const { curve } = live;
   const sorted = [...live.incidences].sort((a, b) => a.t - b.t);
   const out: Incidence[] = [];
+  const atEnd = (inc: Incidence): boolean => !curve.closed && (inc.t === curve.tMin || inc.t === curve.tMax);
   const absorb = (into: Incidence, other: Incidence): void => {
     into.anchor ??= other.anchor;
     into.extremity ??= other.extremity;
+    // An open curve's own end is exact; a contact found next to it is only close.
+    if (atEnd(other) && !atEnd(into)) {
+      into.t = other.t;
+      into.s = other.s;
+    }
   };
   for (const inc of sorted) {
     const previous = out[out.length - 1];
