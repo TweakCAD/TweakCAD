@@ -61,35 +61,83 @@ const TOO_THICK = /with no result|nothing is left of the solid|the solid is too 
 const NOT_VALID = /the result is not a valid solid/;
 
 /**
- * A kernel call; a kernel failure pauses the feature. A result the kernel found not valid is too
- * thick only where the same call at half the thickness (`atHalf`) builds: the walls meet at the
- * full thickness. Otherwise the kernel cannot build this body's shell at any thickness tried.
+ * A kernel call; a kernel failure pauses the feature. It is too thick where the kernel found
+ * nothing left or the body unhollowed, or where a face offset bends tighter than the thickness
+ * (`tight`, named in the pause); otherwise the kernel could not build this shell.
  */
-function kernel(call: () => EvolutionData, atHalf?: () => void): EvolutionData {
+function kernel(call: () => EvolutionData, tight?: () => ShapeKey | undefined): EvolutionData {
   try {
     return call();
   } catch (e) {
     if (e instanceof OcctError) {
-      if (TOO_THICK.test(e.message)) throw new FeaturePause('the shell is too thick for this body');
-      if (NOT_VALID.test(e.message)) {
-        if (atHalf && builds(atHalf)) throw new FeaturePause('the shell is too thick for this body');
-        throw new FeaturePause('the kernel cannot build a valid shell of this body');
-      }
+      const face = tight?.();
+      if (TOO_THICK.test(e.message) || face !== undefined) throw tooThick(face);
+      if (NOT_VALID.test(e.message)) throw new FeaturePause(CANNOT);
       throw new FeaturePause('the kernel cannot shell this body at this thickness');
     }
     throw e;
   }
 }
 
-/** Whether a kernel call builds. */
-function builds(call: () => void): boolean {
-  try {
-    call();
-    return true;
-  } catch (e) {
-    if (e instanceof OcctError) return false;
-    throw e;
+const CANNOT = 'the kernel cannot build a valid shell of this body';
+
+/** The pause of a shell too thick for its body, naming the face too tight for it where one is. */
+function tooThick(face: ShapeKey | undefined): FeaturePause {
+  return new FeaturePause('the shell is too thick for this body', face === undefined ? [] : [face]);
+}
+
+/**
+ * The pause of a result the kernel returned but that is not valid or not hollowed: too thick where
+ * a face bends tighter than the thickness, otherwise one the kernel could not build.
+ */
+function refused(face: ShapeKey | undefined): FeaturePause {
+  return face === undefined ? new FeaturePause(CANNOT) : tooThick(face);
+}
+
+/** Points sampled each way over a face's parameter range, its bounds included. */
+const SAMPLES = 9;
+
+/**
+ * The first of `faces` that bends tighter than `depth` on the side its offset goes: offset into
+ * the body (`inward`), a face curving round the material with a radius of at most the depth;
+ * offset out, one curving away from it. The curvatures are sampled on a SAMPLES x SAMPLES grid of
+ * the face's parameter range, points off the face left out. That is exact for planes, cylinders,
+ * spheres and cones (the bounds hold a cone's tightest point) and for a torus's tube; on another
+ * surface a bend tighter than the depth between two samples goes unseen, and the shell then
+ * pauses as one the kernel could not build.
+ */
+function tightFace(
+  ctx: BuildContext,
+  faces: readonly ShapeKey[],
+  depth: number,
+  inward: boolean,
+): ShapeKey | undefined {
+  const { kernel: k, adapter } = ctx.ev;
+  for (const face of faces) {
+    const h = adapter.handleOf(face);
+    if (k.surfaceType(h) === 'plane') continue;
+    // Curvature follows the surface's own normal; a reversed face's outward normal is its opposite.
+    const flip = k.shapeOrientation(h) === 'reversed';
+    const b = k.uvBounds(h);
+    for (let i = 0; i < SAMPLES; i++) {
+      for (let j = 0; j < SAMPLES; j++) {
+        const u = b.uMin + ((b.uMax - b.uMin) * i) / (SAMPLES - 1);
+        const v = b.vMin + ((b.vMax - b.vMin) * j) / (SAMPLES - 1);
+        if (k.classifyPointOnFace(h, u, v) === 'out') continue;
+        let c;
+        try {
+          c = k.surfaceCurvature(h, u, v);
+        } catch (e) {
+          if (e instanceof OcctError) continue;
+          throw e;
+        }
+        // Against the outward normal, a negative curvature bends round the material.
+        const [low, high] = flip ? [-c.max, -c.min] : [c.min, c.max];
+        if (inward ? low * depth <= -1 : high * depth >= 1) return face;
+      }
+    }
   }
+  return undefined;
 }
 
 /**
@@ -104,8 +152,7 @@ function checkWalls(ctx: BuildContext, history: OperationHistory, thickness: num
   for (const [face, walls] of history.facesFromFace) {
     const from = adapter.handleOf(face);
     for (const wall of walls) {
-      if (Math.abs(k.distanceBetween(adapter.handleOf(wall), from) - thickness) > tolerance)
-        throw new FeaturePause('the shell is too thick for this body');
+      if (Math.abs(k.distanceBetween(adapter.handleOf(wall), from) - thickness) > tolerance) throw tooThick(face);
     }
   }
 }
@@ -181,19 +228,22 @@ function opened(ctx: BuildContext, namer: FeatureNamer, body: Live, faces: reado
       HASH_BOUND,
       JoinType.Intersection,
     );
-  const shell = (thickness: number) => kernel(call(thickness), () => k.release(call(thickness / 2)().result));
+  // The faces the shell offsets: all but the ones it removes.
+  const offsetFaces = adapter.topology(body.shape).faces.filter((f) => !faces.includes(f));
+  const shell = (thickness: number) =>
+    kernel(call(thickness), () => tightFace(ctx, offsetFaces, Math.abs(thickness), thickness > 0));
   const volume = volumeOf(ctx, body.handle);
   const rims = new Map<ShapeKey, ShapeKey>();
   let inside: EvolutionData | null = null;
   if (walls.inside > 0) {
     inside = shell(walls.inside);
-    // Walls that meet are not always reported: the result is then invalid, or the body comes back unhollowed.
+    // A result that is not valid, or the body unhollowed, is refused here too.
     if ((soundVolume(ctx, inside.result) ?? volume) >= volume)
-      throw new FeaturePause('the shell is too thick for this body');
+      throw refused(tightFace(ctx, offsetFaces, walls.inside, true));
   }
   const outside = walls.outside > 0 ? shell(-walls.outside) : null;
   if (outside && soundVolume(ctx, outside.result) === null)
-    throw new FeaturePause('the shell is too thick for this body');
+    throw refused(tightFace(ctx, offsetFaces, walls.outside, false));
   if (!outside || !inside) {
     const only = (inside ?? outside) as EvolutionData;
     return step(
@@ -286,12 +336,13 @@ function closed(ctx: BuildContext, namer: FeatureNamer, body: Live, walls: Walls
       HASH_BOUND,
       JoinType.Intersection,
     );
-  const offset = (distance: number) => kernel(call(distance), () => k.release(call(distance / 2)().result));
+  const offset = (distance: number) =>
+    kernel(call(distance), () => tightFace(ctx, adapter.topology(body.shape).faces, Math.abs(distance), distance < 0));
   const volume = volumeOf(ctx, body.handle);
   const check = (e: EvolutionData, grows: boolean) => {
     const v = soundVolume(ctx, e.result);
     if (v === null || v <= 0 || (grows ? v <= volume : v >= volume))
-      throw new FeaturePause('the shell is too thick for this body');
+      throw refused(tightFace(ctx, adapter.topology(body.shape).faces, grows ? walls.outside : walls.inside, !grows));
     return v;
   };
 

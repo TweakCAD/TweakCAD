@@ -1057,19 +1057,28 @@ describe('shell', () => {
       top: pick(ev0, d0, withRole(ev0, d0, 'end')[0] as NamedEntity),
       body: pick(ev0, d0, body(ev0, d0)),
     };
-    const shelled = (thickness: number) => {
+    const shelled = (thickness: number, open = true) => {
       const d = new DocBuilder();
       round(d);
       adopt(d, ev0);
-      shell(d, [{ entity: records.body }], [{ entity: records.top }], `${thickness} mm`);
+      shell(d, [{ entity: records.body }], open ? [{ entity: records.top }] : [], `${thickness} mm`);
       return d;
     };
     const thin = shelled(9.9);
     expect(volume(build(thin), thin)).toBeCloseTo(circleArea(10) * 20 - circleArea(0.1) * 10.1, 4);
-    for (const thickness of [10.01, 11, 15, 19])
-      expect(evaluate(shelled(thickness)).pauses.map((p) => p.message)).toEqual([
-        'the shell is too thick for this body',
-      ]);
+    const side = faces(ev0, d0).find((f) => Math.abs(area(ev0, f.key) - 2 * Math.PI * 10 * 20) < 1e-6) as NamedEntity;
+    // Open, the kernel builds the wall inside out; closed, it refuses. Either way the side is too tight.
+    for (const [thickness, open] of [
+      [10.01, true],
+      [11, true],
+      [15, true],
+      [19, true],
+      [12, false],
+    ] as const) {
+      const [pause] = evaluate(shelled(thickness, open)).pauses;
+      expect(pause?.message).toBe('the shell is too thick for this body');
+      expect(pause?.entities).toEqual([side.key]);
+    }
   });
 
   it(
