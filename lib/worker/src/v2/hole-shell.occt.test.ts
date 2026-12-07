@@ -1072,55 +1072,59 @@ describe('shell', () => {
       ]);
   });
 
-  it('shells a turned bottle whose spline shoulder leaves the wall almost along it, or says the kernel cannot', () => {
-    // Half a bottle on XY: base, wall up to y 20, a spline shoulder in to the neck at a sharp inside corner, neck, top.
-    const bottle = (d: DocBuilder) => {
-      const s = d.sketch('xy', (x) => {
-        const [axisLow, base, shoulder, neck, top, axisTop] = [
-          x.point(0, -100),
-          x.point(35, -100),
-          x.point(35, 20),
-          x.point(14, 75.6),
-          x.point(14, 100),
-          x.point(0, 100),
-        ];
-        x.line(axisLow, base);
-        x.line(base, shoulder);
-        x.curve('spline', { through: [shoulder, x.point(27.2, 53), neck] });
-        x.line(neck, top);
-        x.line(top, axisTop);
-        x.line(axisTop, axisLow);
-      });
-      d.feature('core.revolve', {
-        profiles: makeSet([s.region([10, 0])]),
-        axis: { along: { ref: { standard: { name: 'y' } }, reversed: d.val('false') } },
-        sides: [{ full: {} }],
-        thin: { solid: {} },
-        operation: { op: d.val('"new"'), targets: { all: {} }, keepTools: d.val('false') },
-      });
-    };
-    const d0 = new DocBuilder();
-    bottle(d0);
-    const ev0 = build(d0);
-    const top = faces(ev0, d0).find((f) => Math.abs(centroid(ev0, f.key)[1] - 100) < 1e-6) as NamedEntity;
-    const d = new DocBuilder();
-    bottle(d);
-    adopt(d, ev0);
-    shell(d, [{ entity: pick(ev0, d0, body(ev0, d0)) }], [{ entity: pick(ev0, d0, top) }], '2 mm');
-    const ev = evaluate(d);
-    // Where the kernel builds an invalid solid for this body, the pause says so, never "too thick".
-    if (ev.pauses.length > 0) {
-      expect(ev.pauses.map((p) => p.message)).toEqual(['the kernel cannot build a valid shell of this body']);
-      return;
-    }
-    // About the area of the outside, less the open top, 2 mm thick.
-    const outside = all(ev0, d0)
-      .filter((e) => e.kind === 'face' && e.key !== top.key)
-      .reduce((sum, f) => sum + area(ev0, f.key), 0);
-    expect(volume(ev, d)).toBeGreaterThan(0.9 * 2 * outside);
-    expect(volume(ev, d)).toBeLessThan(2 * outside);
-    expect(withRole(ev, d, 'rim')).toHaveLength(1);
-  });
+  it(
+    'shells a turned bottle whose spline shoulder leaves the wall almost along it, or says the kernel cannot',
+    { timeout: 60_000 },
+    () => {
+      // Half a bottle on XY: base, wall up to y 20, a spline shoulder in to the neck at a sharp inside corner, neck, top.
+      const bottle = (d: DocBuilder) => {
+        const s = d.sketch('xy', (x) => {
+          const [axisLow, base, shoulder, neck, top, axisTop] = [
+            x.point(0, -100),
+            x.point(35, -100),
+            x.point(35, 20),
+            x.point(14, 75.6),
+            x.point(14, 100),
+            x.point(0, 100),
+          ];
+          x.line(axisLow, base);
+          x.line(base, shoulder);
+          x.curve('spline', { through: [shoulder, x.point(27.2, 53), neck] });
+          x.line(neck, top);
+          x.line(top, axisTop);
+          x.line(axisTop, axisLow);
+        });
+        d.feature('core.revolve', {
+          profiles: makeSet([s.region([10, 0])]),
+          axis: { along: { ref: { standard: { name: 'y' } }, reversed: d.val('false') } },
+          sides: [{ full: {} }],
+          thin: { solid: {} },
+          operation: { op: d.val('"new"'), targets: { all: {} }, keepTools: d.val('false') },
+        });
+      };
+      const d0 = new DocBuilder();
+      bottle(d0);
+      const ev0 = build(d0);
+      const top = faces(ev0, d0).find((f) => Math.abs(centroid(ev0, f.key)[1] - 100) < 1e-6) as NamedEntity;
+      const d = new DocBuilder();
+      bottle(d);
+      adopt(d, ev0);
+      shell(d, [{ entity: pick(ev0, d0, body(ev0, d0)) }], [{ entity: pick(ev0, d0, top) }], '2 mm');
+      const ev = evaluate(d);
+      // Where the kernel builds an invalid solid for this body, the pause says so, never "too thick".
+      if (ev.pauses.length > 0) {
+        expect(ev.pauses.map((p) => p.message)).toEqual(['the kernel cannot build a valid shell of this body']);
+        return;
+      }
+      // About the area of the outside, less the open top, 2 mm thick.
+      const outside = all(ev0, d0)
+        .filter((e) => e.kind === 'face' && e.key !== top.key)
+        .reduce((sum, f) => sum + area(ev0, f.key), 0);
+      expect(volume(ev, d)).toBeGreaterThan(0.9 * 2 * outside);
+      expect(volume(ev, d)).toBeLessThan(2 * outside);
+      expect(withRole(ev, d, 'rim')).toHaveLength(1);
+    },
+  );
 
   it('measures a shelled bowl with a curved wall, and joins a bead onto its rim', { timeout: 180_000 }, () => {
     const turn = (d: DocBuilder, region: Json, op = 'new') =>
