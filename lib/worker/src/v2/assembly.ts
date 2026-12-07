@@ -40,6 +40,7 @@ import {
 import { circularTurns, sideIndices } from './layoutSlots';
 import { STANDARD, axisOf, directionOf, entityOf, frameOf, type Where } from './places';
 import { solvePose, type JointEnd, type SolveJoint, type SolveNode, type SolveRelation } from './poseSolve';
+import { linkConflicts } from './linkChains';
 import {
   IDENTITY,
   apply,
@@ -529,7 +530,22 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
     }
   }
 
-  const solved = solvePose({ bodies, nodes: solveNodes, joints, relations });
+  // A link a chain of earlier links already ties another way would leave its joints only 0: it pauses instead.
+  const conflicts = linkConflicts(
+    relations.map((r) => ({
+      id: r.id,
+      a: `${r.a.joint}:${r.a.dof}`,
+      b: `${r.b.joint}:${r.b.dof}`,
+      ratio: r.ratio,
+    })),
+  );
+  for (const [rid, chain] of conflicts)
+    ev.pauses.push({
+      feature: rid,
+      message: `the motion link conflicts with others: through them its second joint already moves ${Number(chain.ratio.toPrecision(6))} × its first`,
+    });
+  const kept = relations.filter((r) => !conflicts.has(r.id));
+  const solved = solvePose({ bodies, nodes: solveNodes, joints, relations: kept });
   for (const unsatisfied of solved.unsatisfied) {
     ev.pauses.push({
       feature: unsatisfied,

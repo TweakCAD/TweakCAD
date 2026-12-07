@@ -9,6 +9,7 @@
  */
 import { bindExpression, visibleNames, type Doc, type Editor, type EditorCommand, type Json } from '@tweakcad/editor';
 import { negateExpression } from '@tweakcad/format';
+import { linkConflicts, type LinkTie } from '@tweakcad/worker/src/v2/linkChains';
 import { exprText } from '../modeling/feature';
 import { flagReader } from '../features';
 import {
@@ -160,6 +161,30 @@ export function negatedRatio(doc: Doc, assembly: string, ratio: string): string 
   }
 }
 
+/** A link as a tie between motions (`b = ratio × a`), in the order the format reads its joints. */
+function tieOf(id: string, link: Extract<Link, { ok: true }>, ratio: number): LinkTie {
+  const [a, b] = link.joints as [string, string | undefined];
+  if (link.kind === 'gear') return { id, a: `${a}:r`, b: `${b}:r`, ratio };
+  if (link.kind === 'rackPinion') return { id, a: `${a}:r`, b: `${b}:t`, ratio };
+  return { id, a: `${a}:r`, b: `${a}:t`, ratio };
+}
+
+/** The assembly's links but `except`, as ties between motions, their ratios as they evaluate now. */
+function linkTies(doc: Doc, assembly: string, except?: string): LinkTie[] {
+  return rowsOf(assemblyOf(doc, assembly), 'relations').flatMap((row) => {
+    const id = String(row.id);
+    const form = id === except ? null : readRelation(doc, assembly, id);
+    const link = form ? linkOf(doc, assembly, form.first, form.second) : null;
+    if (!form || !link?.ok) return [];
+    const { bound } = boundRatio(doc, assembly, link.kind, form);
+    return bound.ok && typeof bound.stored === 'number' ? [tieOf(id, link, bound.stored)] : [];
+  });
+}
+
+const number = (n: number) => String(Number(n.toPrecision(6)));
+const listed = (names: string[]) =>
+  names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] as string}`;
+
 export type RelationBuilt =
   { ok: true; commands: EditorCommand[]; label: string } | { ok: false; message: string; quiet?: boolean };
 
@@ -171,6 +196,21 @@ export function relationCommands(editor: Editor, assembly: string, form: Relatio
   const { bound, row, value } = boundRatio(doc, assembly, link.kind, form);
   if (!bound.ok) return { ok: false, message: form.ratio.trim() === '' ? 'Type the ratio' : bound.message };
   if (bound.stored === 0) return { ok: false, message: 'The ratio is a number other than 0' };
+  // A link a chain of the others already ties another way leaves the joints only 0: refused, the chain named.
+  if (typeof bound.stored === 'number') {
+    const tie = tieOf('', link, bound.stored);
+    const conflict = linkConflicts([...linkTies(doc, assembly, form.editing), tie]).get('');
+    const asm = assemblyOf(doc, assembly);
+    if (conflict && asm) {
+      const [a, b] = [tie.a, tie.b].map((key) => jointLabel(asm, key.slice(0, key.lastIndexOf(':'))));
+      const by = listed(conflict.through.map((id) => relationLabel(asm, id)));
+      const ratio = number(conflict.ratio);
+      return {
+        ok: false,
+        message: `This link conflicts with ${by}: through them, ${b} already moves ${ratio} × ${a} (a ratio of ${ratio} agrees with them)`,
+      };
+    }
+  }
   if (row && value) {
     const asm = assemblyOf(doc, assembly);
     return {

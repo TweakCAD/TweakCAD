@@ -254,6 +254,38 @@ describe('insertion overrides', () => {
 });
 
 describe('relations, loops and pauses', () => {
+  it('pauses a link that a chain of earlier links contradicts, rather than locking the train at 0', () => {
+    const d = new Docs();
+    const base = d.part('Base');
+    const baseBox = base.box('100 mm', '40 mm', '10 mm');
+    const gear = d.part('Gear');
+    const gearBox = gear.box('20 mm', '4 mm', '4 mm', [10, 0, 0]);
+    const a = d.assembly('Gears');
+    const b = a.instance({ part: { id: base.id } }, { grounded: true });
+    const joints = [-30, 0, 30].map((x, i) => {
+      const g = a.instance({ part: { id: gear.id } });
+      const at = a.origin(d.planeFrame(d.faceThrough(b, baseBox, '+z'), { at: [x, 0, 0] }));
+      const end = { frame: d.planeFrame(d.faceThrough(g, gearBox, '-z'), { flip: true }) };
+      return a.joint('revolute', at, end, { state: { rz: i === 0 ? 30 : 0 } });
+    });
+    const [j1, j2, j3] = joints as [string, string, string];
+    a.relation('gear', [j1, j2], '-2');
+    a.relation('gear', [j2, j3], '-1');
+    // Through the two links the third gear turns 2 × the first: −1 contradicts them.
+    const wrong = a.relation('gear', [j1, j3], '-1');
+    const ev = evaluate(d.document({ assembly: { id: a.id } }));
+    expect(ev.pauses).toEqual([
+      {
+        feature: wrong,
+        message: 'the motion link conflicts with others: through them its second joint already moves 2 × its first',
+      },
+    ]);
+    const asm = ev.assemblies.get(a.id) as AssemblyResult;
+    expect(asm.joints.get(j1)?.rz).toBeCloseTo(30, 9);
+    expect(asm.joints.get(j2)?.rz).toBeCloseTo(-60, 9);
+    expect(asm.joints.get(j3)?.rz).toBeCloseTo(60, 9);
+  });
+
   it('drives a second joint by a gear relation', () => {
     const d = new Docs();
     const base = d.part('Base');
