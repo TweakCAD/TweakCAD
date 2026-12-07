@@ -36,8 +36,8 @@ import { jointCommands, jointEnd, newJointForm, jointsOf, readJoint } from './jo
 import { writeMultiHole } from './multiHole';
 import { jointValues } from './pose';
 import { jointTimelineRows } from './jointActions';
-import { activePartOf, openedPartOf, partsBeside, shownOf } from './focus';
-import { activatePart, open } from './commands';
+import { activePartOf, assemblyDisplay, inContextOf, instanceIndex, openedPartOf, partsBeside, shownOf } from './focus';
+import { activatePart, newPart, open } from './commands';
 import { planeProblem, sketchOn } from '../modeling/commands';
 import { sketchesOf } from '../modeling/profiles';
 import { embedDocument, insertComponentCommands, overridesFrom, publicParameters } from './library';
@@ -456,6 +456,26 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     activatePart(s, arm);
     expect(activePartOf(s.editor.document, focus())).toBe(arm);
     expect(shownOf(s.editor.document, focus())).toEqual({ assembly });
+  });
+
+  it('draws a new part edited in place before it has a body, so its first sketch opens', async () => {
+    const { s, base, arm } = await boot();
+    const { assembly } = await hinged(s, base, arm);
+    expect(await newPart(s)).toEqual({ ok: true });
+    const context = inContextOf(s.editor.document, s.app.getState().focus);
+    const part = activePartOf(s.editor.document, s.app.getState().focus);
+    if (!context || !part) throw new Error('not editing in place');
+    expect(await sketchOn(s, { standard: 'xz' })).toEqual({ ok: true });
+    const mode = s.app.getState().mode;
+    if (mode.kind !== 'sketch') throw new Error('no sketch opened');
+    const d = await settled(s);
+    // The edited instance is drawn, with its sketch, so sketch mode finds the sketch's frame.
+    const shownAssembly = assemblyDisplay(d, assembly);
+    const index = instanceIndex(shownAssembly, context.at);
+    expect(index).toBeGreaterThanOrEqual(0);
+    const definition = d.definitions[shownAssembly?.instances[index]?.definition ?? -1];
+    expect(definition?.sketches.map((sk) => sk.feature)).toEqual([mode.feature]);
+    s.app.setState({ mode: { kind: 'model' } });
   });
 
   it('shows every part of a document whose root is a part, and makes one active with the rest faded around it', async () => {
