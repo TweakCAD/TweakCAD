@@ -30,6 +30,7 @@ import {
   rowsOf,
 } from './assembly';
 import { commitSolved } from './commit';
+import { addParameter, parametersOf, setParameterText } from '../parameters';
 import { followContextUpdates, inContextPick, contextsOf } from './contexts';
 import { buildDerive, newDeriveForm } from './derive';
 import { jointCommands, jointEnd, newJointForm, jointsOf, readJoint } from './joints';
@@ -726,6 +727,29 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     expect(origins()).toBe(2);
     const again = readJoint(s.editor.document, d, assembly, joint);
     expect(again).toMatchObject({ kind: 'slider', offset: '5', flip: true });
+
+    // The offset and the angle are expressions over the document's parameters; a number with no unit takes the field's.
+    expect(addParameter(s.editor, { document: true }, 'lift', 'length', '3 mm').ok).toBe(true);
+    const driven = jointCommands(s.editor, assembly, { ...again!, offset: 'lift * 2 + 1', angle: '90 / 2' });
+    if (!driven.ok) throw new Error(driven.message);
+    expect(await commitSolved(s, 'Edit Joint', driven.commands)).toEqual({ ok: true });
+    d = await settled(s);
+    expect(near(stored(s, armInstance).position, [0, 0, 17])).toBe(true);
+    const drivenRead = readJoint(s.editor.document, d, assembly, joint);
+    expect(drivenRead).toMatchObject({ offset: 'lift * 2 + 1 mm', angle: '90 deg / 2' });
+    const lift = parametersOf(s.editor.document, { document: true }).find((p) => p.name === 'lift');
+    expect(setParameterText(s.editor, { document: true }, lift!, '4 mm').ok).toBe(true);
+    const [, followed] = placements(await settled(s), assembly);
+    expect(near(followed?.position ?? [], [0, 0, 19])).toBe(true);
+    expect(jointCommands(s.editor, assembly, { ...drivenRead!, offset: '5 deg' })).toEqual({
+      ok: false,
+      message: 'Offset: a length is needed here, not an angle',
+    });
+    // Back to the plain 5 mm offset for what follows.
+    const plain = jointCommands(s.editor, assembly, { ...drivenRead!, offset: '5', angle: '0' });
+    if (!plain.ok) throw new Error(plain.message);
+    expect(await commitSolved(s, 'Edit Joint', plain.commands)).toEqual({ ok: true });
+    d = await settled(s);
 
     // A new second end, the arm's top: the arm turns over, its top face 5 mm over the base's top, facing it.
     const top = faceOf(d, arm, [5, 2, 50], [0, 0, -1]);

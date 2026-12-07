@@ -19,13 +19,22 @@
  * changed.
  */
 import type { EditorCommand, Json } from '@tweakcad/editor';
-import { withDefaultUnit } from '@tweakcad/editor';
-import { GRAMMAR, isPlainObject } from '@tweakcad/format';
+import { bindExpression } from '@tweakcad/editor';
+import {
+  GRAMMAR,
+  compileExpression,
+  isPlainObject,
+  numberNode,
+  printExpression,
+  printTreeOf,
+  type CompiledExpression,
+  type ExprRef,
+  type PrintNode,
+} from '@tweakcad/format';
 import type { Editor } from '@tweakcad/editor';
 import type { SelectionItem } from '../selection';
 import type { AppServices } from '../services';
 import { planarFrame } from '../modeling/picks';
-import { literal } from '../modeling/common';
 import { exprText, fieldReader, fieldText, optionOf } from '../modeling/feature';
 import type { Display } from '@tweakcad/worker/src/v2/service/types';
 import {
@@ -164,20 +173,56 @@ const ATTACH_MODES: Record<JointEnd['mode'], string> = {
   standard: '"plane"',
 };
 
-/** The attached frame of a joint end, moved along its z by `offset` mm and turned about it by `angle` deg. */
+/** A field's expression as bound and stored: its text and the names it refers to. */
+export interface BoundField {
+  text: string;
+  refs: Json;
+}
+
+const call = (name: string, ...args: PrintNode[]): PrintNode => ({ kind: 'call', name, args });
+
+/** A number in `unit` as a literal, a negative one written with its minus. */
+const signed = (n: number, unit?: string): PrintNode =>
+  n < 0 ? { kind: 'unary', op: '-', operand: numberNode(String(-n), unit) } : numberNode(String(n), unit);
+
+type Node = CompiledExpression['ast'];
+
+const astOf = (text: string, refs: Json): Node =>
+  compileExpression({ text, grammar: GRAMMAR, refs: refs as Record<string, ExprRef> }).ast;
+
+const treeOf = (field: BoundField): PrintNode => printTreeOf(astOf(field.text, field.refs), field.text);
+
+const value = (editor: Editor, text: string, refs: Json = {}): Json => ({
+  id: editor.newId('val'),
+  def: { expr: { text, grammar: GRAMMAR, refs } },
+});
+
+/**
+ * The attached frame of a joint end, moved along its z by the `offset`
+ * expression and turned about it by the `angle` expression: the offset is a
+ * placement whose translation and turn are those expressions.
+ */
 export function endFrame(
   editor: Editor,
   end: JointEnd,
-  o: { flip?: boolean; offset?: number; angle?: number } = {},
+  o: { flip?: boolean; offset?: BoundField; angle?: BoundField } = {},
 ): Json {
   const [u, v] = end.mode === 'face' ? (end.centre ?? [0, 0]) : [0, 0];
-  const text = `placement(vector(${u} mm, ${v} mm, ${o.offset ?? 0} mm), rotate(vector(0, 0, 1), ${o.angle ?? 0} deg))`;
+  const placement = call(
+    'placement',
+    call('vector', signed(u, 'mm'), signed(v, 'mm'), o.offset ? treeOf(o.offset) : numberNode('0', 'mm')),
+    call(
+      'rotate',
+      call('vector', numberNode('0'), numberNode('0'), numberNode('1')),
+      o.angle ? treeOf(o.angle) : numberNode('0', 'deg'),
+    ),
+  );
   return {
     attach: {
       support: end.supports,
-      mode: literal(editor, ATTACH_MODES[end.mode]),
-      offset: { id: editor.newId('val'), def: { expr: { text, grammar: GRAMMAR, refs: {} } } },
-      flip: literal(editor, o.flip ? 'true' : 'false'),
+      mode: value(editor, ATTACH_MODES[end.mode]),
+      offset: value(editor, printExpression(placement), { ...o.offset?.refs, ...o.angle?.refs }),
+      flip: value(editor, o.flip ? 'true' : 'false'),
     },
   };
 }
@@ -190,7 +235,7 @@ export interface JointForm {
   flip: boolean;
   offset: string;
   angle: string;
-  /** Limits per degree of freedom, as number texts; both empty: free. */
+  /** Limits per degree of freedom, as expressions; both empty: free. */
   limits: Record<string, { min: string; max: string }>;
   /** The joint the form edits, as it read back; absent for a new joint. */
   editing?: JointEditing;
@@ -212,10 +257,44 @@ export interface JointEditing {
   };
 }
 
-const NUMBER = '(-?\\d+(?:\\.\\d+)?(?:e[-+]?\\d+)?)';
-const OFFSET = new RegExp(
-  `^placement\\(vector\\(${NUMBER} mm, ${NUMBER} mm, ${NUMBER} mm\\), rotate\\(vector\\(0, 0, 1\\), ${NUMBER} deg\\)\\)$`,
-);
+/** The number a literal in `unit` (or a negated one) states; null for anything else. */
+function literalIn(node: Node, source: string, unit: string | undefined): number | null {
+  if (node.kind === 'unary' && node.op === '-') {
+    const n = literalIn(node.operand, source, unit);
+    return n === null ? null : -n;
+  }
+  if (node.kind !== 'number') return null;
+  const tree = printTreeOf(node, source);
+  return tree.kind === 'number' && tree.unit === unit ? Number(tree.digits) : null;
+}
+
+const callOf = (node: Node | undefined, name: string, arity: number) =>
+  node?.kind === 'call' && node.name === name && node.args.length === arity ? node.args : null;
+
+/**
+ * A joint origin's offset as `endFrame` writes it, read from its expression
+ * tree: the centre on the face, and the offset and angle expressions; null
+ * for an offset written another way.
+ */
+function readOffset(offset: unknown): { u: number; v: number; offset: Node; angle: Node; text: string } | null {
+  const text = exprText(offset);
+  const expr = isPlainObject(offset) && isPlainObject(offset.def) ? offset.def.expr : undefined;
+  const refs = isPlainObject(expr) && isPlainObject(expr.refs) ? expr.refs : {};
+  let root: Node;
+  try {
+    root = astOf(text, refs);
+  } catch {
+    return null;
+  }
+  const [at, turn] = callOf(root, 'placement', 2) ?? [];
+  const [x, y, z] = callOf(at, 'vector', 3) ?? [];
+  const [axis, angle] = callOf(turn, 'rotate', 2) ?? [];
+  const direction = callOf(axis, 'vector', 3)?.map((n) => literalIn(n, text, undefined));
+  const u = x ? literalIn(x, text, 'mm') : null;
+  const v = y ? literalIn(y, text, 'mm') : null;
+  if (!z || !angle || u === null || v === null || direction?.join() !== '0,0,1') return null;
+  return { u, v, offset: z, angle, text };
+}
 
 /**
  * The end, offset, angle and flip a joint origin's frame was written with
@@ -227,7 +306,7 @@ function readEnd(
   display: Display | null,
   assembly: string,
   frame: unknown,
-): { end: JointEnd; flip: boolean; offset: number; angle: number; flipBound?: string } | null {
+): { end: JointEnd; flip: boolean; offset: string; angle: string; moved: boolean; flipBound?: string } | null {
   if (!isPlainObject(frame) || !isPlainObject(frame.attach)) return null;
   const attach = frame.attach;
   const supports = Array.isArray(attach.support) ? (attach.support as Json[]) : [];
@@ -236,9 +315,10 @@ function readEnd(
   const mode = read.choice(attach.mode);
   const bound = read.bound(attach.flip);
   const flip = bound ? optionOf(bound.value) : read.choice(attach.flip);
-  const m = OFFSET.exec(exprText(attach.offset).trim());
-  if (!m || (flip !== 'true' && flip !== 'false')) return null;
-  const [u, v, offset, angle] = m.slice(1).map(Number) as [number, number, number, number];
+  const placed = readOffset(attach.offset);
+  if (!placed || (flip !== 'true' && flip !== 'false')) return null;
+  const { u, v, text } = placed;
+  const printed = (node: Node) => printExpression(printTreeOf(node, text));
   const asm = assemblyOf(doc, assembly);
   const instances = rowsOf(asm, 'instances').map((r) => r.id as string);
   const id = endInstance(doc, assembly, frame, instances);
@@ -248,8 +328,10 @@ function readEnd(
     supports,
     names: {},
     flip: flip === 'true',
-    offset,
-    angle,
+    offset: fieldText(printed(placed.offset), 'mm'),
+    angle: fieldText(printed(placed.angle), 'deg'),
+    // Whether the frame is moved off its pick: anything but a zero offset and angle.
+    moved: literalIn(placed.offset, text, 'mm') !== 0 || literalIn(placed.angle, text, 'deg') !== 0,
     ...(bound ? { flipBound: bound.text } : {}),
   };
   if (supports.length === 1 && isPlainObject(supports[0]?.standard) && mode === 'plane' && u === 0 && v === 0) {
@@ -272,9 +354,6 @@ function readEnd(
   return null;
 }
 
-/** A number as a field shows it. */
-const shown = (n: number) => String(Math.round(n * 1e6) / 1e6 + 0);
-
 /**
  * The form an existing joint reads back as, for editing; null when its
  * frames were not written the way the panel writes them.
@@ -294,7 +373,7 @@ export function readJoint(doc: Json, display: Display | null, assembly: string, 
   const a = readEnd(doc, display, assembly, aRow.frame);
   const b = readEnd(doc, display, assembly, bRow.frame);
   // The first end carries the offset and angle; the second only the flip.
-  if (!a || !b || a.flip || b.offset !== 0 || b.angle !== 0) return null;
+  if (!a || !b || a.flip || b.moved) return null;
   const limits: JointForm['limits'] = {};
   const stored = isPlainObject(row.limits) ? row.limits : {};
   for (const dof of JOINT_KINDS[kind].dofs) {
@@ -303,8 +382,7 @@ export function readJoint(doc: Json, display: Display | null, assembly: string, 
     const unit = dof.startsWith('t') ? 'mm' : 'deg';
     limits[dof] = { min: fieldText(exprText(between.min), unit), max: fieldText(exprText(between.max), unit) };
   }
-  const offset = shown(a.offset);
-  const angle = shown(a.angle);
+  const { offset, angle } = a;
   return {
     kind,
     a: a.end,
@@ -343,23 +421,38 @@ export function jointCommands(
   if (!form.b) return { ok: false, message: 'Click where the second instance joins' };
   if (form.a.index !== null && form.a.index === form.b.index)
     return { ok: false, message: 'The two ends lie on the same instance' };
-  const offset = numberOf(form.offset);
-  const angle = numberOf(form.angle);
-  if (offset === null) return { ok: false, message: 'The offset is a number of mm' };
-  if (angle === null) return { ok: false, message: 'The angle is a number of degrees' };
+  // Each field is an expression over the parameters in scope; one with no unit takes the field's.
+  const bind = (label: string, text: string, quantity: 'length' | 'angle') => {
+    const scope = { part: assembly, feature: '' };
+    const target = { type: 'number', quantity } as const;
+    const bound = bindExpression(editor.document, scope, text.trim() === '' ? '0' : text, target);
+    if (!bound.ok) return { ok: false as const, message: `${label}: ${bound.message}` };
+    const expr = bound.def.expr as Json;
+    const field: BoundField = { text: String(expr.text), refs: (expr.refs as Json | undefined) ?? {} };
+    return { ok: true as const, field, stored: bound.stored };
+  };
+  const boundOffset = bind('Offset', form.offset, 'length');
+  if (!boundOffset.ok) return boundOffset;
+  const boundAngle = bind('Angle', form.angle, 'angle');
+  if (!boundAngle.ok) return boundAngle;
+  const offset = boundOffset.field;
+  const angle = boundAngle.field;
   const limits: Record<string, { min: Json; max: Json }> = {};
   for (const dof of JOINT_KINDS[form.kind].dofs) {
     const l = form.limits[dof];
     if (!l || (l.min.trim() === '' && l.max.trim() === '')) continue;
-    const min = Number(l.min);
-    const max = Number(l.max);
-    if (l.min.trim() === '' || l.max.trim() === '' || !Number.isFinite(min) || !Number.isFinite(max))
-      return { ok: false, message: 'A limit has a lowest and a highest number' };
-    if (min > max) return { ok: false, message: "A limit's lowest value is above its highest" };
-    const unit = dof.startsWith('t') ? 'mm' : 'deg';
+    if (l.min.trim() === '' || l.max.trim() === '')
+      return { ok: false, message: 'A limit has a lowest and a highest value' };
+    const quantity = dof.startsWith('t') ? 'length' : 'angle';
+    const min = bind('Limit', l.min, quantity);
+    if (!min.ok) return min;
+    const max = bind('Limit', l.max, quantity);
+    if (!max.ok) return max;
+    if (typeof min.stored === 'number' && typeof max.stored === 'number' && min.stored > max.stored)
+      return { ok: false, message: "A limit's lowest value is above its highest" };
     limits[dof] = {
-      min: literal(editor, withDefaultUnit(String(min), unit)),
-      max: literal(editor, withDefaultUnit(String(max), unit)),
+      min: value(editor, min.field.text, min.field.refs),
+      max: value(editor, max.field.text, max.field.refs),
     };
   }
   if (form.editing)
@@ -396,8 +489,8 @@ function editCommands(
   editor: Editor,
   assembly: string,
   form: JointForm & { a: JointEnd; b: JointEnd; editing: JointEditing },
-  offset: number,
-  angle: number,
+  offset: BoundField,
+  angle: BoundField,
   limits: Record<string, { min: Json; max: Json }>,
 ): { ok: true; commands: EditorCommand[]; joint: string } {
   const { editing } = form;
