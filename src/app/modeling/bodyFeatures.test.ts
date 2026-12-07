@@ -188,10 +188,18 @@ describe('the Pattern panel', () => {
     expect(readPattern(editor.document, ids.part, built.inputs).suppress).toBe('-2, 2');
   });
 
+  it('starts a circular pattern with no axis chosen and asks for one', () => {
+    expect(newPatternForm().circular.axis).toBeNull();
+    expect(build({ layout: 'circular' })).toMatchObject({ ok: false, field: 'axis', quiet: true });
+    expect(build({ layout: 'circular', circular: { ...newPatternForm().circular, axis: { standard: 'y' } } }).ok).toBe(
+      true,
+    );
+  });
+
   it('offers Full, Partial and Symmetric for a circular pattern, and writes each', () => {
     expect(CIRCULAR_DISTRIBUTIONS.map((d) => d.label)).toEqual(['Full', 'Partial', 'Symmetric']);
     const circular = (patch: Partial<ReturnType<typeof newPatternForm>['circular']>) =>
-      build({ layout: 'circular', circular: { ...newPatternForm().circular, ...patch } });
+      build({ layout: 'circular', circular: { ...newPatternForm().circular, axis: { standard: 'y' }, ...patch } });
     const layout = (built: ReturnType<typeof build>) => {
       if (!built.ok) throw new Error(built.message);
       const c = (built.inputs.layout as { circular: Record<string, { def: { expr: { text: string } } }> }).circular;

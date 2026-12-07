@@ -469,7 +469,8 @@ export const newPatternForm = (): PatternForm => ({
   items: [],
   layout: 'linear',
   directions: [newDirection('x')],
-  circular: { axis: { standard: 'z' }, reversed: false, count: '6', angle: '360', distribution: 'full' },
+  // A circular pattern starts with no axis: it is picked, or a part axis chosen.
+  circular: { axis: null, reversed: false, count: '6', angle: '360', distribution: 'full' },
   operation: 'new',
   distance: 'spacing',
   suppress: '',
