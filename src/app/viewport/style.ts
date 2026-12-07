@@ -40,6 +40,16 @@ export const SELECTION: HighlightStyle = {
   planeOpacity: 0.45,
 };
 
+/** Where a feature could not build (a fillet's or chamfer's failing edges): red. */
+export const FAULT: HighlightStyle = {
+  faceColor: 0xef4444,
+  faceOpacity: 0.35,
+  lineColor: 0xdc2626,
+  regionColor: 0xef4444,
+  regionOpacity: 0.25,
+  planeOpacity: 0.45,
+};
+
 /** Hovered edges, curves and points are orange: they stand out on a picked (yellow) face and on a body. */
 export const PRESELECTION: HighlightStyle = {
   faceColor: 0xfef08a,

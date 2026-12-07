@@ -46,6 +46,16 @@ describe('the Combine panel', () => {
     expect(form).toEqual({ target: body(3), tools: [] });
   });
 
+  it('only adds tools for a range of browser rows, leaving picked ones and the target as they are', () => {
+    const form = { target: body(1), tools: [body(2)] };
+    const ranged = [1, 2, 3].reduce<typeof form>((f, n) => {
+      const next = clickBooleanBody(f, body(n), 'tools', true);
+      return typeof next === 'string' ? f : next;
+    }, form);
+    expect(ranged.target).toEqual(body(1));
+    expect(ranged.tools.map((t) => t.label)).toEqual(['Body 2', 'Body 3']);
+  });
+
   it('offers Join, Cut and Intersect as one Operation', () => {
     expect(BOOLEAN_OPS.map((o) => o.label)).toEqual(['Join', 'Cut', 'Intersect']);
   });
@@ -188,10 +198,18 @@ describe('the Pattern panel', () => {
     expect(readPattern(editor.document, ids.part, built.inputs).suppress).toBe('-2, 2');
   });
 
+  it('starts a circular pattern with no axis chosen and asks for one', () => {
+    expect(newPatternForm().circular.axis).toBeNull();
+    expect(build({ layout: 'circular' })).toMatchObject({ ok: false, field: 'axis', quiet: true });
+    expect(build({ layout: 'circular', circular: { ...newPatternForm().circular, axis: { standard: 'y' } } }).ok).toBe(
+      true,
+    );
+  });
+
   it('offers Full, Partial and Symmetric for a circular pattern, and writes each', () => {
     expect(CIRCULAR_DISTRIBUTIONS.map((d) => d.label)).toEqual(['Full', 'Partial', 'Symmetric']);
     const circular = (patch: Partial<ReturnType<typeof newPatternForm>['circular']>) =>
-      build({ layout: 'circular', circular: { ...newPatternForm().circular, ...patch } });
+      build({ layout: 'circular', circular: { ...newPatternForm().circular, axis: { standard: 'y' }, ...patch } });
     const layout = (built: ReturnType<typeof build>) => {
       if (!built.ok) throw new Error(built.message);
       const c = (built.inputs.layout as { circular: Record<string, { def: { expr: { text: string } } }> }).circular;

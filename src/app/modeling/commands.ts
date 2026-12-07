@@ -13,7 +13,7 @@ import { isFrozen } from './freeze';
 import { clearSelection, type SelectionItem } from '../selection';
 import type { AppServices } from '../services';
 import { isPickedRegion, type PickedReference } from '../picking';
-import { regionAt, sketchesOf } from './profiles';
+import { regionAt } from './profiles';
 import { PANEL_OF_TYPE } from './panelTypes';
 import { addSketch } from './sketch';
 
@@ -116,21 +116,19 @@ export async function startSketch(services: AppServices): Promise<void> {
   app.setState({ panel: { kind: 'sketchPlane' } });
 }
 
-/** The sketches of a part, in timeline order up to its rollback, that show at least one region. */
-function sketchesWithRegions(services: AppServices, part: string): string[] {
-  const display = services.display.getState().display;
-  const shown = new Map(sketchesOf(display, part).map((s) => [s.feature, s.regions.length]));
+/** True when the part's timeline holds a sketch. */
+function hasSketch(services: AppServices, part: string): boolean {
   const timeline = partOf(services.editor.document, part)?.timeline;
-  return (Array.isArray(timeline) ? (timeline as { id: string; type: string }[]) : [])
-    .filter((f) => f.type === 'core.sketch' && (shown.get(f.id) ?? 0) > 0)
-    .map((f) => f.id);
+  return Array.isArray(timeline) && timeline.some((f) => (f as { type?: unknown }).type === 'core.sketch');
 }
 
 /**
  * Starts a tool that takes sketch profiles (Extrude, Revolve): on the
  * sketch being edited (which finishes first), else the selected sketch
- * or the sketch of selected regions, else the last sketch with a closed
- * region. With `guess` false (Sweep, Loft) there is no last-sketch guess:
+ * or the sketch of selected regions. With nothing chosen the panel opens
+ * with `guess` set and makes its own guess once the display shows the
+ * editor's newest document (`panelStart`): a build started by Finish Sketch
+ * may still be running. With `guess` false (Sweep, Loft) there is no guess:
  * with nothing chosen the panel opens with no profile.
  */
 export function startProfileFeature(
@@ -159,12 +157,15 @@ export function startProfileFeature(
       if (sketch) break;
     }
   }
-  if (guess) sketch ??= sketchesWithRegions(services, part).at(-1);
-  if (!sketch && guess)
+  if (!sketch && guess && !hasSketch(services, part))
     return warn(label, `No sketch available to ${label.toLowerCase()}. Create a sketch first.`, kind);
   if (mode.kind === 'sketch') app.setState({ mode: { kind: 'model' } });
   app.setState({
-    panel: { kind, ...(sketch ? { from: sketch } : {}), ...(regions && regions.length > 0 ? { regions } : {}) },
+    panel: {
+      kind,
+      ...(sketch ? { from: sketch } : guess ? { guess: true } : {}),
+      ...(regions && regions.length > 0 ? { regions } : {}),
+    },
   });
   return { ok: true };
 }

@@ -6,7 +6,7 @@
  * pick model geometry here and hand the session its curves. Leaving sketch
  * mode, by Finish Sketch or otherwise, finishes and disposes the session.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type WheelEvent as ReactWheelEvent } from 'react';
 import * as THREE from 'three';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { enqueueToast } from '../../components/toastStore.ts';
@@ -181,6 +181,8 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
     // and is abandoned when the window loses focus mid-gesture.
     let held: { uv: [number, number]; pixel: number; shift: boolean; ctrl: boolean; alt: boolean } | null = null;
     viewport.setPointerHandler((e) => {
+      // Select Other is not offered while a sketch is open.
+      if (e.type === 'choose') return false;
       const tool = session.tool;
       if ((tool === 'project' || tool === 'intersect') && e.type === 'down' && e.button === 0) {
         const item = viewport.pickAt(e.clientX, e.clientY);
@@ -305,14 +307,36 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
 
   if (!session || !viewport) return null;
   const project = (at: [number, number, number]) => viewport.toScreen(at);
+  const onWheel = (e: ReactWheelEvent) => forwardWheel(e.nativeEvent, viewport.getCanvas());
   return (
     <>
-      <ConstraintGlyphs session={session} project={project} />
-      <DimensionLabels session={session} project={project} />
+      <ConstraintGlyphs session={session} project={project} onWheel={onWheel} />
+      <DimensionLabels session={session} project={project} onWheel={onWheel} />
       <SketchBrowser session={session} />
       <ToolOptions session={session} />
       <SketchPalette session={session} onFinish={() => services.app.setState({ mode: { kind: 'model' } })} />
     </>
+  );
+}
+
+/** A wheel turned over a label or badge, sent on to the view under it so it zooms as over bare canvas. */
+export function forwardWheel(e: WheelEvent, canvas: EventTarget): void {
+  const { clientX, clientY, deltaX, deltaY, deltaZ, deltaMode, ctrlKey, shiftKey, altKey, metaKey } = e;
+  canvas.dispatchEvent(
+    new WheelEvent('wheel', {
+      clientX,
+      clientY,
+      deltaX,
+      deltaY,
+      deltaZ,
+      deltaMode,
+      ctrlKey,
+      shiftKey,
+      altKey,
+      metaKey,
+      bubbles: true,
+      cancelable: true,
+    }),
   );
 }
 

@@ -25,6 +25,8 @@ export interface PanelRequest {
   feature?: string;
   /** A feature the new one starts from: the sketch an extrude takes its profiles from. */
   from?: string;
+  /** A new extrude or revolve with no sketch chosen: the panel guesses one once the newest document is shown (`panelStart`). */
+  guess?: true;
   /** Region keys of the shown display a new extrude or revolve starts with, in place of the selection. */
   regions?: readonly number[];
   /** A new move starts with Copy on: Duplicate. */
@@ -74,7 +76,7 @@ export interface AppState {
    * Set by a panel that takes features, bodies or standard planes clicked in
    * the browser or the timeline: those clicks go to it instead of selecting.
    */
-  treeClicks: ((item: SelectionItem) => void) | null;
+  treeClicks: ((item: SelectionItem, add?: boolean) => void) | null;
   sidebarCollapsed: boolean;
   /** The origin planes, axes and point drawn: the active part's, as its document keeps them. */
   originShown: ReadonlySet<OriginItem>;

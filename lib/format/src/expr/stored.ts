@@ -8,8 +8,8 @@ import { isFormatInteger } from '../collections';
 import type { JsonValue } from '../canonical';
 import type { Quaternion } from '../rotation';
 import { ExprError } from './errors';
-import { quantityNamed, RATIO, type Quantity } from './units';
-import { describeType, sameType, typeOfValue, type ExprType, type ExprValue, type Vector3 } from './values';
+import { quantityNamed, quantityOf, RATIO, type Dimension, type Quantity } from './units';
+import { sameType, typeOfValue, type ExprType, type ExprValue, type Vector3 } from './values';
 
 export type ValueType =
   'number' | 'integer' | 'boolean' | 'text' | 'choice' | 'vector' | 'placement' | 'date' | 'library';
@@ -34,8 +34,62 @@ function targetQuantity(target: ValueTarget): Quantity {
   return quantity;
 }
 
-function describeTarget(target: ValueTarget): string {
-  return target.quantity === undefined ? target.type : `${target.type} of ${target.quantity}`;
+/** A quantity in words, with its article. */
+const QUANTITY_WORDS: Readonly<Record<string, string>> = {
+  ratio: 'a number with no unit',
+  length: 'a length',
+  angle: 'an angle',
+  area: 'an area',
+  volume: 'a volume',
+  mass: 'a mass',
+  density: 'a density',
+  force: 'a force',
+  torque: 'a torque',
+  pressure: 'a pressure',
+  time: 'a time',
+  lead: 'a length per angle (mm/deg)',
+};
+
+/** A dimension in words: its quantity's name, else its base dimensions ("a value in length·time"). */
+function dimensionWords(dim: Dimension): string {
+  const quantity = quantityOf(dim);
+  if (quantity !== undefined) return QUANTITY_WORDS[quantity.name] ?? `a ${quantity.name}`;
+  const names = ['length', 'mass', 'time', 'angle'];
+  const factors = dim.flatMap((exponent, i) =>
+    exponent === 0 ? [] : [exponent === 1 ? (names[i] as string) : `${names[i]}^${exponent}`],
+  );
+  return `a value in ${factors.join('·')}`;
+}
+
+/** What a value of `type` is, in words. */
+function typeWords(type: ExprType): string {
+  switch (type.kind) {
+    case 'scalar':
+      return dimensionWords(type.dim);
+    case 'vector': {
+      const one = dimensionWords(type.dim);
+      return `a vector of ${one.slice(one.indexOf(' ') + 1)}s`;
+    }
+    case 'boolean':
+      return 'true or false';
+    case 'text':
+      return 'a text';
+    default:
+      return `a ${type.kind}`;
+  }
+}
+
+/** What a target needs, in words. */
+function targetWords(target: ValueTarget): string {
+  if (target.type === 'integer') return 'a whole number';
+  if (target.type === 'choice') return 'one of the options';
+  if (target.type === 'date') return 'a date';
+  return typeWords(typeOfTarget(target));
+}
+
+/** The refusal of a value of `type` where `target` is needed. */
+function mismatch(target: ValueTarget, type: ExprType): string {
+  return `${targetWords(target)} is needed here, not ${typeWords(type)}`;
 }
 
 function checkRange(stored: number, range: ValueTarget['range']): void {
@@ -47,7 +101,7 @@ function checkRange(stored: number, range: ValueTarget['range']): void {
 /** The whole-expression check of a result type against what the value must be. */
 export function checkTargetType(type: ExprType, target: ValueTarget): void {
   if (type.kind !== 'unknown' && !sameType(type, typeOfTarget(target))) {
-    throw new ExprError('type', `a value of type ${describeTarget(target)} cannot be ${describeType(type)}`);
+    throw new ExprError('type', mismatch(target, type));
   }
 }
 
@@ -59,7 +113,7 @@ export function checkTargetType(type: ExprType, target: ValueTarget): void {
 export function toStored(value: ExprValue, target: ValueTarget): JsonValue {
   const type = typeOfValue(value);
   if (!sameType(type, typeOfTarget(target))) {
-    throw new ExprError('value', `a value of type ${describeTarget(target)} cannot be ${describeType(type)}`);
+    throw new ExprError('value', mismatch(target, type));
   }
   switch (value.kind) {
     case 'scalar':

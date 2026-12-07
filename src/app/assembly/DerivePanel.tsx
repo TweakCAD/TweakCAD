@@ -141,7 +141,7 @@ export function DerivePanel(props: PanelProps) {
     panel?.update({ x: dragged(at[0]), y: dragged(at[1]), z: dragged(at[2]), angles: turned });
   });
   useClicks(services, viewport, onClick, dragging);
-  useTreeClicks(services, onClick);
+  useTreeClicks(services, (item) => onClick(item));
   const doc = services.editor.document;
   const source = panel?.form.source ?? null;
   const values = panel?.form.values;

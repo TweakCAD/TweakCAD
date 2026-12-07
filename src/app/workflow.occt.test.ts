@@ -36,6 +36,7 @@ import { dirname, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { TEST_SCENE, knobDocument } from '../sketcher/testKit';
+import { PLACEMENT_TEXT, TestDoc } from '../../lib/editor/src/testDocs';
 import { make_gcs_wrapper, type GcsWrapper } from '@salusoft89/planegcs';
 import { OcctKernel } from 'occt-wasm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -411,6 +412,82 @@ describe('a parameter edit keeps a sketch as drawn', () => {
     expect(y(knob.points.outerTop)).toBeCloseTo(12, 6);
     expect(y(knob.points.innerTop)).toBeCloseTo(10, 6);
     expect(sketch?.regions).toHaveLength(1);
+  });
+
+  it('moves an ellipse free to turn up with its centre, unturned and as wide', () => {
+    // As drawn: centre on the y axis at height - 20, major end 6 from it, turn and minor radius left free.
+    const t = new TestDoc();
+    const part = t.part('Part 1');
+    const height = t.parameter('height', '95 mm');
+    (part.parameters as Json[]).push(t.table('Part 1', [height]));
+    const [center, major] = [t.point(0, 75), t.point(5.9910156071718506, 75.32822552402777)];
+    const ellipse = {
+      id: t.id('crv'),
+      kind: 'ellipse',
+      construction: t.flag(false),
+      origin: { drawn: {} },
+      center: center.id,
+      majorEnd: major.id,
+      minorRadius: 3.5958270233769296,
+    };
+    const dimension = (b: Json, text: string, refs: Record<string, string>, solved: number) => ({
+      id: t.id('con'),
+      kind: 'distance',
+      active: t.flag(true),
+      a: { point: { id: center.id } },
+      b,
+      value: t.val(text, refs),
+      solved,
+      label: { auto: {} },
+    });
+    const inputs: Json = {
+      frame: {
+        attach: {
+          support: [{ standard: { name: 'xy' } }],
+          mode: t.val('"plane"'),
+          offset: t.val(PLACEMENT_TEXT),
+          flip: t.flag(false),
+        },
+      },
+      points: [center, major],
+      curves: [ellipse],
+      constraints: [
+        {
+          id: t.id('con'),
+          kind: 'pointOnCurve',
+          active: t.flag(true),
+          point: { point: { id: center.id } },
+          curve: { sketchStandard: { name: 'y' } },
+        },
+        dimension({ sketchStandard: { name: 'x' } }, 'height - 20 mm', { height: height.id as string }, 75),
+        dimension({ point: { id: major.id } }, '6 mm', {}, 6),
+      ],
+      regions: [],
+      retired: [],
+      text: [],
+    };
+    const feature = t.feature('core.sketch', inputs, 'Sketch 1');
+    (part.timeline as Json[]).push(feature);
+    const editor = new Editor(t.document());
+    const scope = { part: part.id as string };
+    const h = parametersOf(editor.document, scope).find((p) => p.name === 'height');
+    if (!h) throw new Error('no parameter height');
+    expect(setParameterText(editor, scope, h, '110 mm').ok).toBe(true);
+    const display = service.evaluate(editor.document as Json);
+    expect(display.pauses).toEqual([]);
+    const sketch = sketchesOf(display, part.id as string).find((x) => x.feature === feature.id);
+    const at = (id: unknown) => sketch?.points.find((p) => p.id === id)?.at as number[];
+    expect(at(center.id)[1]).toBeCloseTo(90, 6);
+    expect(at(major.id)[0]).toBeCloseTo(5.9910156071718506, 6);
+    expect(at(major.id)[1]).toBeCloseTo(90.32822552402777, 6);
+    // Its region is still the drawn oval: π · 6 · 3.596 mm².
+    const loop = sketch?.regions[0]?.loops[0] as Float32Array;
+    let area = 0;
+    for (let i = 0; i < loop.length; i += 3) {
+      const j = (i + 3) % loop.length;
+      area += (loop[i] as number) * (loop[j + 1] as number) - (loop[j] as number) * (loop[i + 1] as number);
+    }
+    expect(Math.abs(area / 2)).toBeCloseTo(Math.PI * 6 * 3.5958270233769296, 0);
   });
 });
 

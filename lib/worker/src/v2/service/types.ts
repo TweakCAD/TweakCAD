@@ -232,6 +232,8 @@ export interface AssemblyDisplay {
 export interface Pause {
   feature: string;
   message: string;
+  /** The shown entities the feature could not build at (a fillet's or chamfer's failing edges), by key. */
+  entities?: Key[];
   through?: string[];
 }
 

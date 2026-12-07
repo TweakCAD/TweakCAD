@@ -20,7 +20,7 @@ import {
 import { Actions, Check, ErrorLine, ExprField, Note, PanelCard, PickList, Row, ToggleRow, Toggles } from './panelKit';
 import { pickFor } from './picks';
 import { ProfileRow } from './ProfileRow';
-import { profileReferences, profilesSketch, startingProfiles, toggleProfile } from './profiles';
+import { panelStart, profileReferences, profilesSketch, toggleProfile } from './profiles';
 import { useProfileSketches } from './profileSketches';
 import { TARGET_PICKING, TargetBodies, toggleTarget } from './TargetBodies';
 import { useClicks, useFeaturePanel, usePicking, useShownPicks, useTreeClicks, type PanelSpec } from './usePanel';
@@ -62,13 +62,15 @@ export function RevolvePanel(props: PanelProps) {
   const part = panel?.target.part ?? null;
   const form = panel?.form;
   const chooseAxis = (axis: AxisChoice) => panel?.update({ axis });
+  // The sketch a new revolve starts from: the one it was started on, or the one guessed once the model is shown.
+  const [from, setFrom] = useState(request.from);
   // The profiles' sketch shows while the panel is open; with every profile lost, the sketch the axis line comes from.
   const pickedAxis = form?.axis && 'picked' in form.axis ? form.axis.picked : null;
   useProfileSketches(services, part, {
     profiles: form?.profiles ?? [],
     references: [pickedAxis?.reference],
     names: pickedAxis?.names,
-    from: request.from,
+    from,
   });
 
   // A new revolve starts with the selected regions, or the only region of its sketch; with them, the next
@@ -76,8 +78,11 @@ export function RevolvePanel(props: PanelProps) {
   useEffect(() => {
     if (!panel || request.feature || !part) return;
     let cancelled = false;
-    void startingProfiles(services, part, request.from, request.regions).then((found) => {
-      if (cancelled || found.length === 0) return;
+    void panelStart(services, part, request).then((start) => {
+      if (cancelled) return;
+      setFrom(start.from);
+      const found = start.profiles;
+      if (found.length === 0) return;
       panel.update((f) => (f.profiles.length === 0 ? { profiles: found } : {}));
       setArmed((a) => (a === 'profiles' ? 'axis' : a));
     });
@@ -144,7 +149,7 @@ export function RevolvePanel(props: PanelProps) {
   });
 
   if (!panel || !form) return null;
-  const sketch = profilesSketch(form.profiles) ?? request.from;
+  const sketch = profilesSketch(form.profiles) ?? from;
   const sketchName = sketch ? String(findFeature(services.editor.document, sketch)?.name ?? 'Sketch') : 'Sketch';
   const axisLabel = !form.axis
     ? null

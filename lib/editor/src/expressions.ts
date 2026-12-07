@@ -13,6 +13,9 @@ import {
   checkTypes,
   compileExpression,
   isPlainObject,
+  numberNode,
+  printExpression,
+  printTreeOf,
   quantityOf,
   toStored,
   type CompiledExpression,
@@ -116,7 +119,7 @@ export function bindExpression(doc: Doc, scope: ExpressionScope, text: string, t
     }
   }
   const evaluator = new ValueEvaluator(doc);
-  const written = withOperandUnits(trimmed, refs, evaluator);
+  const written = withOperandUnits(trimmed, refs, evaluator, target);
   if (!written.ok) return written;
   const def: Json = { expr: { text: written.text, grammar: GRAMMAR, refs } };
   try {
@@ -251,22 +254,76 @@ function refType(evaluator: ValueEvaluator, ref: ExprRef): ExprType | undefined 
     : { kind: value.kind };
 }
 
+/** The unit a field of each quantity reads a whole expression with no unit in. */
+const FIELD_UNITS: Readonly<Record<string, string>> = { length: 'mm', angle: 'deg', lead: '[mm/deg]' };
+
 /**
- * `text` with the unit written after each bare number that the grammar would
- * refuse beside a length or an angle (`width - 0.2` becomes `width - 0.2 mm`):
- * one operand of `+ - %`, a comparison, `?:`'s branches, min, max, atan2 or
- * vector. A bare number in `* / ^` stays a ratio. Where a bare number sits
- * beside another quantity, a refusal names the unit to write. `refs` binds
- * every name in `text`; text that does not compile is returned as it is.
+ * The bare numbers of `node`, a number with no unit, that carry `unit` for
+ * the whole of it: its leading number, through each term of a sum or `%`,
+ * each branch of `?:` and each argument of min and max. Undefined where some
+ * part has no such number.
+ */
+function leadingNumbers(node: Node, isRatio: (node: Node) => boolean): Node[] | undefined {
+  const number = bareNumber(node);
+  if (number) return [number];
+  const all = (nodes: readonly Node[]) => {
+    const found = nodes.map((n) => leadingNumbers(n, isRatio));
+    return found.every((f) => f !== undefined) ? found.flat() : undefined;
+  };
+  const ifRatio = (n: Node) => (isRatio(n) ? leadingNumbers(n, isRatio) : undefined);
+  switch (node.kind) {
+    case 'unary':
+      return node.op === '-' ? leadingNumbers(node.operand, isRatio) : undefined;
+    case 'binary':
+      if (node.op === '+' || node.op === '-' || node.op === '%') return all([node.left, node.right]);
+      if (node.op === '/') return ifRatio(node.left);
+      if (node.op === '*') return ifRatio(node.left) ?? ifRatio(node.right);
+      return undefined;
+    case 'conditional':
+      return all([node.then, node.otherwise]);
+    case 'call':
+      return node.name === 'min' || node.name === 'max' ? all(node.args) : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/** `compiled`, read from `text`, printed with `unit` after each of `numbers`. */
+function printedWithUnits(compiled: CompiledExpression, text: string, numbers: readonly Node[], unit: string): string {
+  const given = new Set(numbers);
+  return printExpression(
+    printTreeOf(compiled.ast, text, (n) =>
+      given.has(n) && n.kind === 'number' ? numberNode(text.slice(n.start, n.end).trim(), unit) : undefined,
+    ),
+  );
+}
+
+/**
+ * `text` written explicit in its units, normalised on its expression tree
+ * and printed from it when anything changed:
+ *
+ * - the unit goes after each bare number the grammar would refuse beside a
+ *   length or an angle (`width - 0.2` becomes `width - 0.2 mm`): one operand
+ *   of `+ - %`, a comparison, `?:`'s branches, min, max, atan2 or vector. A
+ *   bare number in `* / ^` stays a ratio. Where a bare number sits beside
+ *   another quantity, a refusal names the unit to write;
+ * - with `target` a length, angle or lead, a whole expression whose result
+ *   has no unit takes the field's unit, as a bare number does: after its
+ *   leading number (`16.2/sqrt(3)` becomes `16.2 mm / sqrt(3)`), else as a
+ *   factor of one of the unit (`teeth / 2 * 1 mm`).
+ *
+ * `refs` binds every name in `text`; text that does not compile, or whose
+ * type the evaluator cannot tell, is returned as it is.
  */
 export function withOperandUnits(
   text: string,
   refs: Record<string, ExprRef>,
   evaluator: ValueEvaluator,
+  target?: ValueTarget,
 ): { ok: true; text: string } | { ok: false; message: string } {
   const environment = { typeOf: (_name: string, ref: ExprRef) => refType(evaluator, ref) };
   let written = text;
-  // Each pass writes one unit, so the passes end when no bare number is left to fix.
+  // Each pass gives one bare number its unit, so the passes end when no bare number is left to fix.
   for (;;) {
     let compiled: CompiledExpression;
     try {
@@ -274,13 +331,6 @@ export function withOperandUnits(
     } catch (e) {
       if (e instanceof ExprError) return { ok: true, text: written };
       throw e;
-    }
-    try {
-      checkTypes(compiled, environment);
-      return { ok: true, text: written };
-    } catch (e) {
-      if (!(e instanceof ExprError)) throw e;
-      if (e.kind !== 'type') return { ok: true, text: written };
     }
     const bound = compiled.refs;
     const typeOf = (node: Node): ExprType | undefined => {
@@ -290,14 +340,35 @@ export function withOperandUnits(
         return undefined;
       }
     };
-    const fix = bareBeside(compiled.ast, typeOf, OPERAND_UNITS);
-    if (fix) {
-      written = `${written.slice(0, fix.number.end)} ${fix.unit}${written.slice(fix.number.end)}`;
-      continue;
+    let whole: ExprType;
+    try {
+      whole = checkTypes(compiled, environment);
+    } catch (e) {
+      if (!(e instanceof ExprError)) throw e;
+      if (e.kind !== 'type') return { ok: true, text: written };
+      const fix = bareBeside(compiled.ast, typeOf, OPERAND_UNITS);
+      if (fix) {
+        written = printedWithUnits(compiled, written, [fix.number], fix.unit);
+        continue;
+      }
+      const hint = bareBeside(compiled.ast, typeOf, SUGGESTED_UNITS);
+      if (!hint) return { ok: true, text: written };
+      const number = written.slice(hint.number.start, hint.number.end);
+      return { ok: false, message: `${number} has no unit: use ${number} ${hint.unit}?` };
     }
-    const hint = bareBeside(compiled.ast, typeOf, SUGGESTED_UNITS);
-    if (!hint) return { ok: true, text: written };
-    const number = written.slice(hint.number.start, hint.number.end);
-    return { ok: false, message: `${number} has no unit: use ${number} ${hint.unit}?` };
+    const unit = target?.type === 'number' && target.quantity !== undefined ? FIELD_UNITS[target.quantity] : undefined;
+    const isRatio = (node: Node) => {
+      const type = typeOf(node);
+      return type?.kind === 'scalar' && quantityOf(type.dim)?.name === 'ratio';
+    };
+    if (unit === undefined || whole.kind !== 'scalar' || quantityOf(whole.dim)?.name !== 'ratio')
+      return { ok: true, text: written };
+    const leading = leadingNumbers(compiled.ast, isRatio);
+    if (leading && leading.length > 0) return { ok: true, text: printedWithUnits(compiled, written, leading, unit) };
+    const tree = printTreeOf(compiled.ast, written);
+    return {
+      ok: true,
+      text: printExpression({ kind: 'binary', op: '*', left: tree, right: numberNode('1', unit) }),
+    };
   }
 }
