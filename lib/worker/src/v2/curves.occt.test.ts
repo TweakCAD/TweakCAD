@@ -373,6 +373,34 @@ describe('solved curve kinds in profiles', () => {
     for (const spline of splines) expect(sidesOf(ev, d, spline)).toHaveLength(1);
   });
 
+  it('extrudes each disc and the web of a lever of two circles and the lines tangent to both', () => {
+    // As solved: where a line ends on the small circle, the tangent point found from the curves lies 3e-5 mm along.
+    const d = new DocBuilder();
+    const sketch = d.sketch('xz', (s) => {
+      // The lines first: their keys sort before the circles', as in the lever that showed it.
+      s.line(s.point(2.000007804281592, 19.89974795777259), s.point(81.2000280602042, 11.93984642512281));
+      s.line(s.point(2.0000078093025606, -19.89974795726796), s.point(81.20002806105013, -11.939846425037786));
+      s.circle(0, 0, 20);
+      s.circle(80, 0, 12);
+    });
+    const extrude = (at: [number, number], distance: string, op?: 'join') =>
+      d.extrude({
+        sketch: sketch.feature,
+        profiles: [sketch.region(at)],
+        sides: [{ distance }],
+        ...(op ? { op } : {}),
+      });
+    extrude([0, 0], '20 mm');
+    extrude([40, 0], '8 mm', 'join');
+    extrude([80, 0], '14 mm', 'join');
+    const ev = build(d);
+    expect(entities(ev, d).filter((e) => e.kind === 'body')).toHaveLength(1);
+    const detection = ev.parts.get(d.partId)!.sketches.get(sketch.feature)!.detection;
+    expect(detection.regions.map((r) => Math.round(r.area * 1000) / 1000).sort((a, b) => a - b)).toEqual([
+      452.389, 1256.637, 1718.297,
+    ]);
+  });
+
   /** A plate with a spline-sided boss joined on top and an elliptical hole cut through both. */
   function bossed(
     lift: number,

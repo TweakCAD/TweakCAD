@@ -37,3 +37,21 @@ describe('curve ends', () => {
     }
   });
 });
+
+describe('tangent contacts', () => {
+  it('meets a tangent line at its own end, not at a tangent point found beside it', () => {
+    // A lever: two circles and the lines tangent to both, as solved. Where a line ends
+    // on the small circle, the tangent point found from the curves lies 3e-5 mm along.
+    const sketch = new SketchBuilder()
+      .circle('big', 0, 0, 20)
+      .circle('small', 80, 0, 12)
+      .segment('upper', [2.000007804281592, 19.89974795777259], [81.2000280602042, 11.93984642512281])
+      .segment('lower', [2.0000078093025606, -19.89974795726796], [81.20002806105013, -11.939846425037786]);
+    const arrangement = buildArrangement(sketch.build());
+    expect(arrangement.vertices).toHaveLength(4);
+    for (const live of arrangement.curves) {
+      expect(live.edges).toHaveLength(live.source.shape.kind === 'line' ? 1 : 2);
+      for (const e of live.edges) expect(live.curve.spanLength(e.t0, e.t1)).toBeGreaterThan(1);
+    }
+  });
+});
