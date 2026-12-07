@@ -463,7 +463,8 @@ function solveAt(
 /**
  * One planegcs solve. `holding` adds each ellipse's turn and minor radius at
  * their stored values as temporary constraints, which the solver meets only as
- * far as the others let it; such a solve is a starting point, not a result.
+ * far as the others let it; such a solve is a starting point, not a result,
+ * and is refused unless it meets every constraint.
  */
 function solveOnce(
   inputs: Json,
@@ -1157,9 +1158,9 @@ function solveOnce(
   }
 
   if (holding) {
-    // Held wishes the others outweigh leave the solve converged rather than met; the solve proper decides.
-    const status = gcs.solve(Algorithm.DogLeg);
-    if (status !== SolveStatus.Success && status !== SolveStatus.Converged) throw new SketchSolvePause('no held start');
+    // Only a start that meets every constraint is taken: one held wishes left unmet (the solve merely converged)
+    // would carry its unmet values into the solve proper, a blocked curve's among them.
+    if (gcs.solve(Algorithm.DogLeg) !== SolveStatus.Success) throw new SketchSolvePause('no held start');
     gcs.apply_solution();
   } else {
     // A sketch DogLeg does not solve is tried again with Levenberg-Marquardt, then BFGS;
