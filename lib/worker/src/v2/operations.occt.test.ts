@@ -82,7 +82,7 @@ describe('after a paused feature', () => {
     builds.push(first);
     const body = writeRecord(bodies(first, d)[0] as NamedEntity, first.parts.get(d.partId)!.state, first.adapter);
     for (const name of Object.values(first.names.toJson())) d.names.intern(name);
-    // A shell whose walls meet across the body pauses as too thick once it has the body on its own.
+    // A shell whose walls meet everywhere across the body, leaving no void, pauses as too thick once it has the body on its own.
     d.feature('core.shell', {
       bodies: makeSet([{ entity: body }]),
       remove: makeSet([]),

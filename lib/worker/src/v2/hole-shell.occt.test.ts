@@ -1082,6 +1082,60 @@ describe('shell', () => {
   });
 
   it(
+    'shells a grip with a ring thinner than twice the wall, or names the ring where the kernel cannot fill it',
+    { timeout: 120_000 },
+    () => {
+      // A cylinder 30 across and 60 tall, and a ring 1 proud and 1.5 high joined round it at z 20.
+      const grip = (d: DocBuilder) => {
+        const s = d.sketch('xy', (x) => x.circle(0, 0, 15));
+        d.extrude({ sketch: s.feature, profiles: [s.region([0, 0])], sides: [{ distance: '60 mm' }] });
+        const r = d.sketch(
+          'xy',
+          (x) => {
+            x.circle(0, 0, 16);
+            x.circle(0, 0, 15);
+          },
+          20,
+        );
+        d.extrude({ sketch: r.feature, profiles: [r.region([15.5, 0])], sides: [{ distance: '1.5 mm' }], op: 'join' });
+      };
+      const d0 = new DocBuilder();
+      grip(d0);
+      const ev0 = build(d0);
+      const bottom = faces(ev0, d0).find((f) => Math.abs(centroid(ev0, f.key)[2]) < 1e-6) as NamedEntity;
+      const shelled = (thickness: string) => {
+        const d = new DocBuilder();
+        grip(d);
+        adopt(d, ev0);
+        shell(d, [{ entity: pick(ev0, d0, body(ev0, d0)) }], [{ entity: pick(ev0, d0, bottom) }], thickness);
+        return { d, ev: evaluate(d) };
+      };
+      // Walls that fit inside the ring: a tube with the ring hollow too.
+      const thin = shelled('0.5 mm');
+      expect(thin.ev.pauses).toEqual([]);
+      expect(all(thin.ev, thin.d).filter((e) => e.kind === 'body')).toHaveLength(1);
+      // Walls that meet inside the ring: the kernel cannot fill it, and the pause names a face of the ring.
+      const thick = shelled('2 mm');
+      if (thick.ev.pauses.length > 0) {
+        const [pause] = thick.ev.pauses;
+        expect(pause?.message).toBe(
+          'the kernel cannot shell this body where its walls meet, in a part thinner than twice the thickness',
+        );
+        expect(pause?.entities).toHaveLength(1);
+        const z = centroid(ev0, pause?.entities?.[0] as ShapeKey)[2];
+        expect(z).toBeGreaterThanOrEqual(20 - 1e-6);
+        expect(z).toBeLessThanOrEqual(21.5 + 1e-6);
+        return;
+      }
+      // Filled where the walls meet: at least the tube's wall, at most that and the whole ring.
+      const tube = Math.PI * (15 ** 2 - 13 ** 2) * 60 + Math.PI * 13 ** 2 * 2;
+      const ring = Math.PI * (16 ** 2 - 15 ** 2) * 1.5;
+      expect(volume(thick.ev, thick.d)).toBeGreaterThan(tube);
+      expect(volume(thick.ev, thick.d)).toBeLessThan(tube + ring + 1e-6);
+    },
+  );
+
+  it(
     'shells a turned bauble with a pointed pole: out, though the kernel approximates its wall; in, or says the kernel cannot',
     { timeout: 120_000 },
     () => {
@@ -1327,10 +1381,12 @@ describe('shell', () => {
     const pauses = (thickness: string, direction = 'inside') =>
       evaluate(shelled(thickness, 20, 20, direction).d).pauses;
     const messages = (thickness: string, direction = 'inside') => pauses(thickness, direction).map((p) => p.message);
-    // Walls that meet across the box: too thick, at a face they grow from.
+    // Walls that meet across the box: the kernel cannot fill them, at a face they grow from.
     for (const thickness of ['10 mm', '15 mm']) {
       const [pause] = pauses(thickness);
-      expect(pause?.message).toBe('the shell is too thick for this body');
+      expect(pause?.message).toBe(
+        'the kernel cannot shell this body where its walls meet, in a part thinner than twice the thickness',
+      );
       expect(pause?.entities).toHaveLength(1);
     }
     expect(messages('2 mm', 'both')).toEqual(['a shell on both sides needs an outside thickness']);
