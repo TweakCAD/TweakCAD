@@ -1,6 +1,7 @@
 import type { GcsWrapper } from '@salusoft89/planegcs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { shellAction } from '../app/shellKeys';
+import { closeOnEscape, escapeBehind } from '../components/escape';
 import { SKETCH_KEYS, sketchKeyFor } from './session';
 import { openTestSession } from './testKit';
 import { loadTestSolver } from './testSetup';
@@ -53,5 +54,40 @@ describe('sketch keys', () => {
     // Nothing left for the sketch to step back from: the shell's Escape leaves the sketch open.
     expect(t.key('Escape')).toBe(false);
     expect(shellAction(escape, sketching)).toBeNull();
+  });
+
+  it('Escape that closes a menu goes no further: the tool and the sketch stay', () => {
+    const t = openTestSession(gcs);
+    t.session.setTool('line');
+    t.click(10, 10);
+    const press = () => Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' }) as KeyboardEvent;
+    // In the order the keydown reaches them: the menu on the document, then the sketch and the shell on the window.
+    let menuOpen = true;
+    const listeners = [
+      (e: KeyboardEvent) => {
+        if (menuOpen) closeOnEscape(e, () => (menuOpen = false));
+      },
+      (e: KeyboardEvent) => escapeBehind(e, () => t.session.key(e)),
+    ];
+    const dispatch = (e: KeyboardEvent) => {
+      for (const listen of listeners) listen(e);
+      return e.defaultPrevented ? null : shellAction(e, { panel: false, section: false, sketching: true });
+    };
+
+    expect(dispatch(press())).toBeNull();
+    expect(menuOpen).toBe(false);
+    expect(t.session.tool).toBe('line');
+    // The line's first click still holds: the next click draws it.
+    t.click(30, 10);
+    expect(t.inputs().curves).toHaveLength(1);
+    // The next Escapes step back through the line and the tool, then reach nothing.
+    const first = press();
+    dispatch(first);
+    expect(first.defaultPrevented).toBe(true);
+    dispatch(press());
+    expect(t.session.tool).toBe('select');
+    const spare = press();
+    expect(dispatch(spare)).toBeNull();
+    expect(spare.defaultPrevented).toBe(false);
   });
 });

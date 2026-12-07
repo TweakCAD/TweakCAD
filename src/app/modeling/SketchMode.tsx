@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { enqueueToast } from '../../components/toastStore.ts';
+import { escapeBehind } from '../../components/escape';
 import { isEditableTarget } from '../../components/toolShortcuts.ts';
 import {
   ConstraintGlyphs,
@@ -248,11 +249,12 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
     };
   }, [viewport, session]);
 
-  // Keys go to the session before the shell's own (so Escape first cancels the tool in progress).
+  // Keys go to the session before the shell's own. Escape goes to it last, after a menu, popover
+  // or field it closes has consumed it (`closeOnEscape`), so one Escape steps back one thing.
   useEffect(() => {
     if (!session) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
+      if (e.defaultPrevented || e.key === 'Escape') return;
       if (session.key(e)) {
         e.preventDefault();
         viewport?.requestRender();
@@ -267,8 +269,15 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
         void selectRegions(services, part, feature, points).then((keys) => startExtrude(services, feature, keys));
       }
     };
+    const onEscape = (e: KeyboardEvent) => {
+      if (escapeBehind(e, () => session.key(e))) viewport?.requestRender();
+    };
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    window.addEventListener('keydown', onEscape);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('keydown', onEscape);
+    };
   }, [session, viewport, services, part, feature]);
 
   // The sketch went away (an undo removed it): back to modelling.

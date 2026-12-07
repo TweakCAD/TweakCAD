@@ -35,6 +35,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import { FinishSketchIcon } from '../icons/cadIcons.tsx';
+import { closeOnEscape } from './escape';
 // Logo as a Vite asset → content-hashed + base-prefixed (`/cad/assets/…` in the
 // embedded build, `/assets/…` standalone). Not a root-absolute `/500.png`,
 // which would 404 under /cad and couldn't cache-bust.
@@ -553,7 +554,7 @@ function AccountChip({
       }
     }
     function onEscape(e: KeyboardEvent) {
-      if (e.key === 'Escape') setOpen(false);
+      closeOnEscape(e, () => setOpen(false));
     }
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onEscape);
@@ -1369,7 +1370,7 @@ function ImportButton({
       }
     }
     function onEscape(e: KeyboardEvent) {
-      if (e.key === 'Escape') setOpen(false);
+      closeOnEscape(e, () => setOpen(false));
     }
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onEscape);
@@ -1520,7 +1521,7 @@ function ExportButton({
       }
     }
     function onEscape(e: KeyboardEvent) {
-      if (e.key === 'Escape') setOpen(false);
+      closeOnEscape(e, () => setOpen(false));
     }
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onEscape);

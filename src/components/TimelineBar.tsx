@@ -21,6 +21,7 @@ import { SkipBack, ChevronLeft, ChevronRight, SkipForward, Play, Folder, FolderO
 import { getFeatureIcon, featureTypeColors } from '../icons/cadIcons.tsx';
 import { T, tint } from '../app/theme/tokens';
 import { H } from '../app/theme/hues';
+import { closeOnEscape } from './escape';
 
 // ---- Types ----
 
@@ -203,11 +204,11 @@ export function TimelineBar({
         setGroupMenu(null);
       }
     };
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      setContextMenu(null);
-      setGroupMenu(null);
-    };
+    const key = (e: KeyboardEvent) =>
+      closeOnEscape(e, () => {
+        setContextMenu(null);
+        setGroupMenu(null);
+      });
     document.addEventListener('mousedown', handler);
     document.addEventListener('keydown', key);
     return () => {
