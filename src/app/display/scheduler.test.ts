@@ -3,6 +3,7 @@ import { Editor, randomIds, type Doc, type Json } from '@tweakcad/editor';
 import type { BeforeScope, Display, EvaluateServiceOptions, Progress } from '@tweakcad/worker/src/v2/service/types';
 import { setVisible } from '../attributes';
 import { newDocument } from '../document';
+import { pauseWarnings } from '../pauseNames';
 import { RebuildScheduler, rolledBefore, rolledThrough, type Evaluator } from './scheduler';
 import { statusText } from './status';
 
@@ -502,5 +503,43 @@ describe('the part a panel works in', () => {
     scheduler.setBefore(null);
     await scheduler.whenIdle();
     expect(evaluator.calls).toHaveLength(1);
+  });
+});
+
+describe('the pauses of a display', () => {
+  it("name a panel's new feature as its preview document names it, not by its id", async () => {
+    const editor = new Editor(docNamed('a'));
+    const pausedIn = (doc: Doc) => (JSON.stringify(doc).includes('feat_revolve') ? ['feat_revolve'] : []);
+    const evaluator: Evaluator = {
+      evaluate: (doc) =>
+        Promise.resolve({
+          ...display(1),
+          pauses: pausedIn(doc as Doc).map((feature) => ({
+            feature,
+            message: 'only an axis in the plane of the profile is built yet',
+          })),
+        }),
+    };
+    const scheduler = new RebuildScheduler(evaluator);
+    scheduler.attach(editor.store);
+    await scheduler.whenIdle();
+    const committed = scheduler.store.getState();
+    // The panel's candidate: the editor's document with the new feature, which the editor's document lacks.
+    const candidate = structuredClone(editor.document) as Json;
+    candidate.parts = [{ id: 'part_1', timeline: [{ id: 'feat_revolve', type: 'core.revolve', name: 'Revolve 1' }] }];
+    scheduler.setPreview(candidate as Doc);
+    await scheduler.whenIdle();
+    const shown = scheduler.store.getState();
+    expect(shown.candidate).toBe(true);
+    expect(pauseWarnings(committed.display, shown.display!, shown.document!)).toEqual([
+      'Revolve 1: only an axis in the plane of the profile is built yet',
+    ]);
+  });
+
+  it('are told once: a display with the same pause again adds nothing', () => {
+    const doc = docNamed('a');
+    const paused = { ...display(2), pauses: [{ feature: 'feat_x', message: 'broken' }] };
+    expect(pauseWarnings(paused, { ...paused, generation: 3 }, doc)).toEqual([]);
+    expect(pauseWarnings(null, paused, doc)).toEqual(['feat_x: broken']);
   });
 });

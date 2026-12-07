@@ -24,6 +24,7 @@ import {
   formatRefusals,
   visibleNames,
   withDefaultUnit,
+  withOperandUnits,
   type CommandResult,
   type Doc,
   type ExpressionScope,
@@ -318,7 +319,8 @@ export function bindValue(
 
 /**
  * `text` as a value definition with the names it uses bound in `scope`, not
- * evaluated: what it comes to is checked where the definition is written.
+ * evaluated: what it comes to is checked where the definition is written. A
+ * bare number beside a length or an angle takes its unit (`withOperandUnits`).
  * A name the scope does not have stays unbound, for that check to refuse.
  */
 export function namesBound(doc: Doc, scope: ExpressionScope, text: string): Json {
@@ -336,7 +338,9 @@ export function namesBound(doc: Doc, scope: ExpressionScope, text: string): Json
       refs[name] = ref;
     }
   }
-  return { expr: { text, grammar: GRAMMAR, refs } } as unknown as Json;
+  const evaluator = evaluatorOf(doc);
+  const written = evaluator ? withOperandUnits(text, refs, evaluator) : null;
+  return { expr: { text: written?.ok ? written.text : text, grammar: GRAMMAR, refs } } as unknown as Json;
 }
 
 /** True when a bound value reads a measured value, so its number is known only to an evaluation of the geometry. */

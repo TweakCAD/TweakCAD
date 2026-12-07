@@ -295,6 +295,19 @@ describe('editing dimensions', () => {
     expect(readsClean(t.editor)).toBe(true);
   });
 
+  it('writes the unit after a bare number added to a length, and leaves a factor a ratio', () => {
+    const t = openTestSession(gcs);
+    const a = line(t, [10, 10], [40, 10]);
+    t.session.setTool('dimension');
+    t.click(25, 10);
+    t.click(25, 0);
+    const dim = lastConstraint(t);
+    expect(t.session.setDimension(dim.id as string, 'width*2-0.2').ok).toBe(true);
+    expect(length(t.inputs(), a)).toBeCloseTo(79.8, 9);
+    expect(((lastConstraint(t).value as Json).def as Json).expr).toMatchObject({ text: 'width*2-0.2 mm' });
+    expect(readsClean(t.editor)).toBe(true);
+  });
+
   it('refuses text it cannot bind, a length of nothing, and a value the sketch cannot meet, changing nothing', () => {
     const t = openTestSession(gcs);
     t.session.setTool('line');

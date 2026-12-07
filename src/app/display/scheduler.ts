@@ -69,6 +69,8 @@ export interface DisplayState {
   display: Display | null;
   /** The document revision the display shows (for a preview, the revision it was made from). */
   revision: number;
+  /** The document the display was built from: the editor's, rolled back or not, or a panel's preview; null before the first. */
+  document: Doc | null;
   /** True while an evaluate is in flight or waiting. */
   evaluating: boolean;
   /** While evaluating: what the worker (or an import holding it) reports it is doing; null before it says. */
@@ -102,6 +104,7 @@ export function createDisplayStore(): DisplayStore {
   return createStore<DisplayState>(() => ({
     display: null,
     revision: -1,
+    document: null,
     evaluating: false,
     status: null,
     busySince: null,
@@ -463,7 +466,7 @@ export class RebuildScheduler {
         if (id !== undefined && !candidate && display.timing?.times) this.times.set(id, display.timing.times);
         this.kept = { document, generation: display.generation };
         if (this.disposed || this.pending) continue;
-        const shown = { display, revision, error: null, preview, candidate: candidate === true };
+        const shown = { display, revision, document, error: null, preview, candidate: candidate === true };
         this.store.setState(preview ? { ...shown, early: null } : { ...shown, committed: display, early: null });
       } catch (e) {
         if (this.disposed || this.pending) continue;

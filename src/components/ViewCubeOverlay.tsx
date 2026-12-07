@@ -115,12 +115,28 @@ function applyPalette(state: CubeState, palette: ViewCubePalette): void {
   state.needsRender = true;
 }
 
+/**
+ * Leaves the canvas's context with the default unpacking: the face labels
+ * are uploaded flipped, and a renderer made later on the same canvas (a new
+ * size) would otherwise upload its 3D placeholder textures with the flag on,
+ * which WebGL refuses.
+ */
+export function resetUnpacking(
+  gl: Pick<WebGL2RenderingContext, 'pixelStorei' | 'UNPACK_FLIP_Y_WEBGL' | 'UNPACK_PREMULTIPLY_ALPHA_WEBGL'>,
+): void {
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+}
+
 export function ViewCubeOverlay({ onViewChange, getMainCameraQuaternion, palette, size = 112 }: ViewCubeOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stateRef = useRef<CubeState | null>(null);
   const paletteRef = useRef(palette);
+  // Read at each frame, so a caller's new function does not build the cube again.
+  const quaternionRef = useRef(getMainCameraQuaternion);
   useEffect(() => {
     paletteRef.current = palette;
+    quaternionRef.current = getMainCameraQuaternion;
   });
 
   useEffect(() => {
@@ -304,7 +320,7 @@ export function ViewCubeOverlay({ onViewChange, getMainCameraQuaternion, palette
       if (state.disposed) return;
       frameId = requestAnimationFrame(animate);
 
-      const quat = getMainCameraQuaternion();
+      const quat = quaternionRef.current();
       if (
         quat &&
         (quat.x !== camera.quaternion.x ||
@@ -327,6 +343,7 @@ export function ViewCubeOverlay({ onViewChange, getMainCameraQuaternion, palette
     return () => {
       state.disposed = true;
       cancelAnimationFrame(frameId);
+      resetUnpacking(renderer.getContext());
       renderer.dispose();
       edgeGeo.dispose();
       cornerGeo.dispose();
@@ -351,7 +368,7 @@ export function ViewCubeOverlay({ onViewChange, getMainCameraQuaternion, palette
         }
       }
     };
-  }, [size, getMainCameraQuaternion]);
+  }, [size]);
 
   useEffect(() => {
     if (stateRef.current) applyPalette(stateRef.current, palette);

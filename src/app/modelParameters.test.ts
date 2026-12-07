@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { Editor, type Json } from '@tweakcad/editor';
+import { Editor, seededIds, type Json } from '@tweakcad/editor';
 import { DocBuilder } from '@tweakcad/worker/src/v2/docBuilder';
-import { modelParametersOf, setModelParameter, valueLabel } from './modelParameters';
+import { newDocument } from './document';
+import { findFeature } from './features';
+import { buildConstruction, newConstructionForm, readConstruction } from './modeling/construction';
+import { ValueSlots, writeFeature } from './modeling/feature';
+import { modelParametersOf, setModelParameter, valueLabel, type ModelParameter } from './modelParameters';
+import { addParameter } from './parameters';
 import { initialParametersTab } from './ParametersDialog';
 
 /** A 60 × 40 sketch dimensioned along x, extruded 10 mm. */
@@ -47,6 +52,54 @@ describe('model parameters', () => {
     expect(setModelParameter(editor, part, distance()!, 'nope').ok).toBe(false);
     editor.undo();
     expect(distance()?.text).toBe('10 mm');
+  });
+
+  it("lists an offset plane's offset, and an edit rewrites it as the plane's panel would", () => {
+    const ids = seededIds(17);
+    const editor = new Editor(newDocument({ ids, name: 'p' }), { ids });
+    const part = ((editor.document.parts as Json[])[0] as Json).id as string;
+    const ok = (r: { ok: boolean; error?: { message: string } }) => {
+      if (!r.ok) throw new Error(r.error?.message);
+    };
+    ok(addParameter(editor, { part }, 'handle_root', 'length', '36'));
+    // The plane as its panel writes it: 36 mm below XY, then shifted 5 mm along x.
+    const feature = editor.newId('feat');
+    const target = { part, feature, name: 'Plane 1' };
+    const form = {
+      ...newConstructionForm('plane'),
+      supports: [{ reference: { standard: { name: 'xy' } }, names: {}, label: 'XY plane' }],
+      offset: '-36',
+      shiftX: '5',
+    };
+    const built = buildConstruction(editor.document, target, form, new ValueSlots(() => editor.newId('val')));
+    if (!built.ok) throw new Error(built.message);
+    ok(writeFeature(editor, target, 'core.constructionPlane', built, 'Plane'));
+
+    const plane = () => modelParametersOf(editor.document, part).find((g) => g.feature === feature);
+    expect(plane()?.name).toBe('Plane 1');
+    // The offset always, the shift because it is set; the shift along y and the angle are zero, so left out.
+    expect(plane()?.parameters.map((p) => [p.label, p.text, p.value, p.quantity])).toEqual([
+      ['Offset', '-36 mm', '-36 mm', 'length'],
+      ['Shift X', '5 mm', '5 mm', 'length'],
+    ]);
+
+    const offset = plane()?.parameters[0] as ModelParameter;
+    ok(setModelParameter(editor, part, offset, '-handle_root'));
+    expect(plane()?.parameters[0]).toMatchObject({ text: '-handle_root', value: '-36 mm' });
+    const base = (findFeature(editor.document, feature) as Json).inputs as Json;
+    expect(readConstruction('plane')(editor.document, part, base)).toMatchObject({
+      offset: '-handle_root',
+      shiftX: '5',
+      shiftY: '0',
+      angle: '0',
+    });
+    // A bare number takes the field's unit; text that is no length is refused and changes nothing.
+    ok(setModelParameter(editor, part, plane()?.parameters[1] as ModelParameter, '7'));
+    expect(plane()?.parameters[1]).toMatchObject({ text: '7 mm', value: '7 mm' });
+    expect(setModelParameter(editor, part, plane()?.parameters[1] as ModelParameter, '30 deg').ok).toBe(false);
+    editor.undo();
+    editor.undo();
+    expect(plane()?.parameters.map((p) => p.text)).toEqual(['-36 mm', '5 mm']);
   });
 
   it('labels a value by its innermost telling key', () => {
