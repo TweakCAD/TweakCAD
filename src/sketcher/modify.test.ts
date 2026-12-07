@@ -12,6 +12,8 @@ beforeAll(async () => {
 
 const kinds = (inputs: Json, table: string) => rowsOf(inputs, table).map((r) => r.kind as string);
 const xy = (inputs: Json, id: unknown) => pointXY(inputs, id as string);
+const near2 = (p: readonly number[], q: readonly number[]) =>
+  Math.hypot((p[0] as number) - (q[0] as number), (p[1] as number) - (q[1] as number)) < 1e-6;
 
 function line(t: TestSession, a: [number, number], b: [number, number]): Json {
   t.session.setTool('line');
@@ -165,6 +167,64 @@ describe('fillet', () => {
     expect(end[1]).toBeCloseTo(30, 6);
     expect(t.session.getState().dof).toBe(dof);
   });
+
+  it.each([
+    ['rectangle', [10, 10], [40, 30]],
+    ['centerRectangle', [25, 20], [40, 30]],
+  ] as const)(
+    "keeps a %s's edge dimensions when its four corners are rounded, measured to the sharp corners",
+    (tool, a, b) => {
+      const t = openTestSession(gcs);
+      t.session.setTool(tool);
+      t.click(...a);
+      t.click(...b);
+      for (const [edge, label] of [
+        [
+          [25, 30],
+          [25, 36],
+        ],
+        [
+          [40, 20],
+          [46, 20],
+        ],
+      ] as const) {
+        t.session.setTool('dimension');
+        t.click(...edge);
+        t.click(...label);
+        t.key('Escape');
+      }
+      const dimensions = () => rowsOf(t.inputs(), 'constraints').filter((c) => c.kind === 'distance');
+      const before = dimensions();
+      expect(before).toHaveLength(2);
+      const dof = t.session.getState().dof;
+      t.session.setSettings({ fillet: 4 });
+      const corners = [
+        [40, 30],
+        [10, 30],
+        [10, 10],
+        [40, 10],
+      ] as const;
+      let inputs = t.inputs();
+      for (const corner of corners) inputs = use(t, 'fillet', [[...corner]]);
+      // Both dimensions stay on their points, and the sketch is as defined as before.
+      expect(dimensions()).toEqual(before);
+      expect(t.session.getState().dof).toBe(dof);
+      expect(rowsOf(inputs, 'curves').filter((c) => c.kind === 'arc')).toHaveLength(4);
+      // Each corner a dimension measures to is a sharp corner where it was, held on both lines' extensions.
+      const measured = new Set(before.flatMap((d) => [d.a, d.b].map((o) => ((o as Json).point as Json).id)));
+      expect(measured.size).toBe(3);
+      for (const id of measured) {
+        expect(corners.some((corner) => near2(xy(inputs, id), corner))).toBe(true);
+        const held = rowsOf(inputs, 'constraints').filter(
+          (c) => c.kind === 'pointOnCurve' && ((c.point as Json).point as Json).id === id,
+        );
+        expect(held).toHaveLength(2);
+      }
+      // A corner nothing holds goes, as before.
+      if (tool === 'rectangle')
+        expect(rowsOf(inputs, 'points').some((p) => near2(xy(inputs, p.id), [10, 10]))).toBe(false);
+    },
+  );
 
   it('takes two lines in turn', () => {
     const t = openTestSession(gcs);
