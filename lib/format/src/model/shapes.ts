@@ -103,6 +103,7 @@ export const ATTACHMENT_MODES = [
   'midplane',
   'faceAxis',
   'center',
+  'faceCenter',
 ];
 
 /** Attached frame (7.3). */

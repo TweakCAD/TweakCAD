@@ -43,7 +43,7 @@ import { planeProblem, sketchOn } from '../modeling/commands';
 import { sketchesOf } from '../modeling/profiles';
 import { embedDocument, insertComponentCommands, overridesFrom, publicParameters } from './library';
 import { Editor, saveDocument } from '@tweakcad/editor';
-import { partView } from '../features';
+import { partOf, partView } from '../features';
 import { setPartsVisible } from '../attributes';
 import {
   addConfiguration,
@@ -645,7 +645,9 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     expect(Math.hypot(areaCentre[0] as number, areaCentre[1] as number)).toBeGreaterThan(0.01);
     const a = await jointEnd(s, { key: nutTop, instance: { assembly, index: 1 } }, 'Nut:1');
     if ('problem' in a) throw new Error(a.problem);
-    expect(a).toMatchObject({ mode: 'face', centre: [expect.closeTo(0, 6), expect.closeTo(0, 6)] });
+    // Attached at the face's centre, found again at each build: no point of the plane is stored.
+    expect(a).toMatchObject({ mode: 'face' });
+    expect(a.centre).toBeUndefined();
 
     // The block's bore: a round face, whose end lies on its axis.
     const bore = faceOf(shown, block.id, [0, 0, 5], [1, 0, 0]);
@@ -722,6 +724,52 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     const drive = [{ type: 'editAssemblyRow' as const, row: joint, set: { state: { tz: 10 } } }];
     expect(await commitSolved(s, 'Drive', drive)).toEqual({ ok: true });
     expect(near(stored(s, row.id as string).position, [100, 20, 40])).toBe(true);
+    s.dispose();
+  });
+
+  it("keeps a part joined to a pin's top face on the pin when an edit moves the pin", async () => {
+    const d = new Docs(11);
+    const plate = d.part('Plate');
+    plate.box('60 mm', '40 mm', '10 mm', [0, 0, 5]);
+    const pinFeature = plate.box('6 mm', '6 mm', '10 mm', [20, 5, 15], 'join');
+    const arm = d.part('Arm');
+    arm.box('10 mm', '10 mm', '4 mm', [0, 0, 2]);
+    const { s } = await boot();
+    s.editor.store.replace(d.document({ part: { id: plate.id } }));
+    await settled(s);
+    const made = newAssemblyCommands(s.editor, 'Assembly 1', [plate.id]);
+    expect(await commitSolved(s, 'New Assembly', made.commands)).toEqual({ ok: true });
+    const assembly = made.assembly;
+    const row = instanceRow(
+      s.editor,
+      { part: { id: arm.id } },
+      { placement: { position: [80, 0, 0], rotation: [0, 0, 0, 1] } },
+    );
+    const insert = [{ type: 'addAssemblyRow' as const, assembly, table: 'instances', row }];
+    expect(await commitSolved(s, 'Insert Arm', insert)).toEqual({ ok: true });
+    let shown = await settled(s);
+    const pinTop = faceOf(shown, plate.id, [20, 5, 50], [0, 0, -1]);
+    const under = faceOf(shown, arm.id, [0, 0, -50], [0, 0, 1]);
+    const a = await jointEnd(s, { key: pinTop, instance: { assembly, index: 0 } }, 'Plate:1');
+    const b = await jointEnd(s, { key: under, instance: { assembly, index: 1 } }, 'Arm:1');
+    if ('problem' in a || 'problem' in b) throw new Error('no joint end');
+    const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'revolute', a, b });
+    if (!built.ok) throw new Error(built.message);
+    expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
+    expect(near(stored(s, row.id as string).position, [20, 5, 20])).toBe(true);
+
+    // The pin moves: the arm stays on its top face's centre.
+    const feature = rowsOf(partOf(s.editor.document, plate.id), 'timeline').find((f) => f.id === pinFeature) as Json;
+    const moved = (((feature.inputs as Json).frame as Json).fixed as Json).placement as Json;
+    const def = {
+      expr: { grammar: 1, refs: {}, text: 'placement(vector(-15 mm, 8 mm, 15 mm), rotate(vector(0, 0, 1), 0 deg))' },
+    };
+    expect(await commitSolved(s, 'Move pin', [{ type: 'setValueDef', value: moved.id as string, def }])).toEqual({
+      ok: true,
+    });
+    shown = await settled(s);
+    expect(shown.pauses).toEqual([]);
+    expect(near(stored(s, row.id as string).position, [-15, 8, 20])).toBe(true);
     s.dispose();
   });
 

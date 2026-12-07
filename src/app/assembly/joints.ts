@@ -34,7 +34,6 @@ import {
 import type { Editor } from '@tweakcad/editor';
 import type { SelectionItem } from '../selection';
 import type { AppServices } from '../services';
-import { planarFrame } from '../modeling/picks';
 import { exprText, fieldReader, fieldText, optionOf } from '../modeling/feature';
 import type { Display } from '@tweakcad/worker/src/v2/service/types';
 import { compose, inverse, qaxis, type Rigid } from '@tweakcad/worker/src/v2/rigid';
@@ -59,7 +58,11 @@ export interface JointEnd {
   /** The supports to write, in order, with the names they need. */
   supports: Json[];
   names: Json;
-  /** For a face: the centre in the face's placement frame (mm). */
+  /**
+   * For a face read from a joint written on its plane at a fixed point (mm,
+   * in the face's placement frame): kept so, until the face is picked again.
+   * A face picked now has none: it is attached at the face's centre.
+   */
   centre?: [number, number];
   /** The display index of the instance it lies on; null for the assembly's own default geometry. */
   index: number | null;
@@ -106,21 +109,12 @@ export async function jointEnd(
         label: `Axis of ${label}`,
       };
     }
-    const frame = await planarFrame(services, item.key);
-    const centre = properties?.outerCentroid;
-    if (!frame || !centre)
+    if (properties?.measures.surface !== 'plane')
       return { problem: 'This face is neither flat nor round; click a flat or round face, or a round edge' };
     const picked = await services.pick(item);
     if (!picked || 'region' in picked) return { problem: 'That face is no longer shown; click it again' };
-    const d = sub(centre, frame.origin);
-    return {
-      mode: 'face',
-      supports: [picked.reference],
-      names: picked.names,
-      centre: [round(dot(d, frame.x)), round(dot(d, frame.y))],
-      index,
-      label: `Face of ${label}`,
-    };
+    // Attached to the face's centre, which the build finds again wherever the face goes.
+    return { mode: 'face', supports: [picked.reference], names: picked.names, index, label: `Face of ${label}` };
   }
   if (info?.kind === 'edge') {
     const m = (await services.client.properties(item.key))?.measures;
@@ -156,8 +150,6 @@ export async function jointEnd(
   return { problem: 'Click a face or a round edge of an instance' };
 }
 
-const round = (n: number) => Math.round(n * 1e6) / 1e6 + 0;
-
 /** A number field's text as a number, or null. */
 export function numberOf(text: string): number | null {
   const t = text.trim();
@@ -168,7 +160,7 @@ export function numberOf(text: string): number | null {
 
 /** The attachment mode (7.3) each kind of joint end is written with. */
 const ATTACH_MODES: Record<JointEnd['mode'], string> = {
-  face: '"plane"',
+  face: '"faceCenter"',
   axis: '"faceAxis"',
   circle: '"planeAtPoint"',
   standard: '"plane"',
@@ -244,7 +236,7 @@ export function endFrame(
   return {
     attach: {
       support: end.supports,
-      mode: value(editor, ATTACH_MODES[end.mode]),
+      mode: value(editor, end.mode === 'face' && end.centre ? '"plane"' : ATTACH_MODES[end.mode]),
       offset: value(editor, printExpression(placement), { ...o.offset?.refs, ...o.angle?.refs }),
       flip: value(editor, o.flip ? 'true' : 'false'),
     },
@@ -429,6 +421,10 @@ function readEnd(
     };
   }
   if (index < 0) return null;
+  if (supports.length === 1 && isPlainObject(supports[0]?.entity) && mode === 'faceCenter' && u === 0 && v === 0) {
+    return { ...base, end: { mode: 'face', supports, names: {}, index, label: `Face of ${label}` } };
+  }
+  // A face end written on the face's plane at a fixed point keeps it.
   if (supports.length === 1 && isPlainObject(supports[0]?.entity) && mode === 'plane') {
     return { ...base, end: { mode: 'face', supports, names: {}, centre: [u, v], index, label: `Face of ${label}` } };
   }
@@ -513,7 +509,7 @@ export async function asBuiltOffset(
   const editor = services.editor;
   const frames = await services.client.assemblyFrames?.(assembly, [
     endFrame(editor, a),
-    endFrame(editor, b.mode === 'face' ? { ...b, centre: [0, 0] } : b),
+    endFrame(editor, b.centre ? { ...b, centre: [0, 0] } : b),
   ]);
   const [fa, fb] = frames ?? [];
   if (!fa || !fb) return { ok: false, message: 'Where the two picks stand cannot be worked out; pick them again' };

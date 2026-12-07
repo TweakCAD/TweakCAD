@@ -297,6 +297,36 @@ describe('the midplane, faceAxis and center modes', () => {
     expect(frame.normal).toEqual(close([0, 0, 1]));
   });
 
+  it('puts a faceCenter frame at the centre of a flat face, wherever the face is, and pauses on a curved one', () => {
+    const at = (x: number, y: number) => {
+      const d = new DocBuilder();
+      box(d, 20, 20, 10);
+      cylinder(d, 5, 20, { at: [x, y, 1] });
+      const top = recordOf(d, faceAt(2, 11));
+      const side = recordOf(d, faceAt(0, 10));
+      const wall = recordOf(d, (e, ev) => e.kind === 'face' && ev.adapter.measures(e.key).surface === 'cylinder');
+      const pin = frameFeature(d, attach(d, 'faceCenter', [top]));
+      const wide = frameFeature(d, attach(d, 'faceCenter', [side]));
+      const curved = frameFeature(d, attach(d, 'faceCenter', [wall]));
+      const ev = run(d);
+      const frames = ev.parts.get(d.partId)?.construction;
+      return { ev, pin: frames?.get(pin)?.frame, wide: frames?.get(wide)?.frame, curved };
+    };
+    // A pin's top face: its centre, z its outward normal; moved, the frame moves with it.
+    for (const [x, y] of [
+      [3, 4],
+      [24, -7],
+    ] as const) {
+      const { pin } = at(x, y);
+      expect(pin?.origin).toEqual(close([x, y, 11]));
+      expect(pin?.normal).toEqual(close([0, 0, 1]));
+    }
+    const { ev, wide, curved } = at(3, 4);
+    expect(wide?.origin).toEqual(close([10, 0, 0]));
+    expect(wide?.normal).toEqual(close([1, 0, 0]));
+    expect(ev.pauses).toEqual([{ feature: curved, message: expect.stringMatching(/not flat/) }]);
+  });
+
   it('puts a center point at the centre of a circular edge or a sphere, and pauses on a flat face', () => {
     const d = new DocBuilder();
     cylinder(d, 5, 20, { at: [3, 4, 1] });

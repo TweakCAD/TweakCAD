@@ -302,6 +302,18 @@ function centerOf(w: Where, ref: Json): V3 {
   throw new FeaturePause('a centre names something that is not a circular edge, a sphere or a torus');
 }
 
+/**
+ * The `faceCenter` frame of a flat face: as `plane`'s, with the origin at the
+ * centre of the area the face's outer loop bounds, its holes filled, so it
+ * stays at the face's centre wherever the face goes.
+ */
+function faceCenterOf(w: Where, ref: Json): Frame {
+  const face = entityOf(w, ref, 'a face');
+  if (face.kind !== 'face' || w.ev.adapter.measures(face.key).surface !== 'plane')
+    throw new FeaturePause('the face is not flat: a face centre is on a flat face');
+  return { ...planeFrameOf(w, ref), origin: w.ev.adapter.outerCentroid(face.key) as V3 };
+}
+
 /** The frame an attachment mode (7.3) makes from its supports, before `xAxis`, `offset` and `flip`. */
 function modeFrame(w: Where, mode: unknown, supports: readonly Json[]): Frame {
   const count = (n: number) => {
@@ -354,6 +366,9 @@ function modeFrame(w: Where, mode: unknown, supports: readonly Json[]): Frame {
     case 'center':
       count(1);
       return { origin: centerOf(w, supports[0] as Json), x: [1, 0, 0], y: [0, 1, 0], normal: [0, 0, 1] };
+    case 'faceCenter':
+      count(1);
+      return faceCenterOf(w, supports[0] as Json);
     default:
       throw new FeaturePause(`the ${String(mode)} attachment mode is not built yet`);
   }
