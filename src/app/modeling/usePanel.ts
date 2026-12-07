@@ -432,7 +432,8 @@ export function usePickOutlines(
   }, [viewport, target, key, client, displayStore]);
   return useCallback(
     (e: ViewportPointer) => {
-      if (!viewport || drawn.current.objects.length === 0) return null;
+      // An item chosen from the Select Other list names what it is.
+      if (!viewport || e.type === 'choose' || drawn.current.objects.length === 0) return null;
       const ray = rayThrough(viewport.getCanvas(), viewport.getCamera(), e.clientX, e.clientY);
       if (!ray) return null;
       viewport.getScene().updateMatrixWorld();

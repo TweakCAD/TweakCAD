@@ -1,7 +1,8 @@
 /**
  * The viewport in the layout: mounts a `Viewport` on its canvas and keeps it
  * in step with the display, the document's root, the selection and the
- * app's mode. Clicks select (Shift or Ctrl adds), hovering highlights.
+ * app's mode. Clicks select (Shift or Ctrl adds), hovering highlights; a
+ * press held still lists everything under it (Select Other).
  */
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -15,7 +16,9 @@ import { STANDARD_PLANES, clearSelection, select, setHover } from '../selection'
 import type { OriginItem } from '../attributes';
 import { ALL_PICKS } from './ModelScene';
 import { panelFaults } from './faults';
-import { Viewport, viewAlong } from './Viewport';
+import { Viewport, viewAlong, type HeldPick } from './Viewport';
+import { SelectOther } from './SelectOther';
+import { labelOf } from '../modeling/picks';
 import { sectionCut, sectionDistance } from './sectionCut';
 import { earlyDisplay } from '../display/earlyDisplay';
 import { getAppSettings, subscribeAppSettings } from '../../storage/appSettings';
@@ -38,6 +41,8 @@ export function ViewportView({ services, onViewport, children }: ViewportViewPro
   const [viewport, setViewport] = useState<Viewport | null>(null);
   const mode = useSlice(services.app, (s) => s.mode);
   const theme = useTheme();
+  // The Select Other list, while a held press has it open.
+  const [held, setHeld] = useState<HeldPick | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -170,6 +175,18 @@ export function ViewportView({ services, onViewport, children }: ViewportViewPro
     };
   }, [viewport, services]);
 
+  // A press held still opens Select Other; a new hold replaces an open list.
+  useEffect(() => {
+    if (!viewport) return;
+    viewport.onHold(setHeld);
+    return () => viewport.onHold(null);
+  }, [viewport]);
+  const closeHeld = () => {
+    setHeld(null);
+    setHover(services.selection, null);
+    viewport?.endHold();
+  };
+
   // Where the feature a panel previews could not build (a fillet's failing edges) is drawn red.
   useEffect(() => {
     if (!viewport) return;
@@ -286,6 +303,19 @@ export function ViewportView({ services, onViewport, children }: ViewportViewPro
         onHome={mode.kind === 'sketch' && viewport ? () => lookAtSketch(viewport, mode.feature) : undefined}
       />
       {children}
+      {held && viewport && (
+        <SelectOther
+          rows={held.items.map((item) => ({ item, label: labelOf(services, item) }))}
+          at={{ x: held.clientX, y: held.clientY }}
+          onHover={(item) => setHover(services.selection, item)}
+          onChoose={(item) => {
+            const { clientX, clientY, modifiers } = held;
+            closeHeld();
+            viewport.choose(item, { clientX, clientY }, modifiers);
+          }}
+          onClose={closeHeld}
+        />
+      )}
     </div>
   );
 }

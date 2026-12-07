@@ -254,6 +254,10 @@ export function MoveBodiesPanel(props: PanelProps) {
     let down: { x: number; y: number } | null = null;
     let dragging = false;
     viewport.setPointerHandler((e) => {
+      if (e.type === 'choose') {
+        onClick(e.item ?? null);
+        return true;
+      }
       if (e.type === 'move') {
         viewport.requestRender();
         return dragging;

@@ -38,13 +38,36 @@ export function pickInView(
   height: number,
   target: THREE.Vector3,
 ): SelectionItem | null {
-  // The search reaches the farthest shown geometry; each hit is then held to its own on-screen tolerance.
+  return model.pick(raycaster, reach(model, camera, raycaster, height, target), (p) => pixelSizeAt(camera, height, p));
+}
+
+/** Everything `model` holds under the ray, hidden or not, nearest first: the Select Other list. */
+export function pickAllInView(
+  model: ModelScene,
+  camera: THREE.PerspectiveCamera,
+  raycaster: THREE.Raycaster,
+  height: number,
+  target: THREE.Vector3,
+): SelectionItem[] {
+  return model.pickAll(raycaster, reach(model, camera, raycaster, height, target), (p) =>
+    pixelSizeAt(camera, height, p),
+  );
+}
+
+/** How far off the ray the search for lines and points reaches, in scene units: their tolerance at the farthest shown geometry. */
+function reach(
+  model: ModelScene,
+  camera: THREE.PerspectiveCamera,
+  raycaster: THREE.Raycaster,
+  height: number,
+  target: THREE.Vector3,
+): number {
+  // Each hit is then held to its own on-screen tolerance.
   const sphere = new THREE.Box3().setFromObject(model.root).getBoundingSphere(new THREE.Sphere());
   const far = sphere.isEmpty()
     ? target
     : camera.position
         .clone()
         .add(raycaster.ray.direction.clone().multiplyScalar(camera.position.distanceTo(sphere.center) + sphere.radius));
-  const reach = Math.max(pixelSizeAt(camera, height, target), pixelSizeAt(camera, height, far));
-  return model.pick(raycaster, reach * PICK_PIXELS, (p) => pixelSizeAt(camera, height, p));
+  return Math.max(pixelSizeAt(camera, height, target), pixelSizeAt(camera, height, far)) * PICK_PIXELS;
 }

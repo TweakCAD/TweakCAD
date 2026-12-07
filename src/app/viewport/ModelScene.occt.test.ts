@@ -118,6 +118,22 @@ describe('ModelScene', { timeout: 60_000 }, () => {
     expect(through && 'key' in through && kindOf(through.key)).toBe('region');
   });
 
+  it('lists everything under the ray the filter takes, hidden or not, nearest first', () => {
+    const all = scene.pickAll(ray([10, 10, 100], [0, 0, -1]), 0.01);
+    const kinds = all.map((i) => ('key' in i ? kindOf(i.key) : 'standard' in i ? 'standard' : '?'));
+    // The top face, then what the plate hides: its bottom face, the profile under it, the XY plane.
+    expect(kinds[0]).toBe('face');
+    expect(kinds.filter((k) => k === 'face')).toHaveLength(2);
+    expect(kinds).toContain('region');
+    expect(kinds).toContain('standard');
+    expect(new Set(all.map((i) => JSON.stringify(i))).size).toBe(all.length);
+    scene.setPickFilter(new Set(['region']));
+    const regions = scene.pickAll(ray([10, 10, 100], [0, 0, -1]), 0.01);
+    scene.setPickFilter(new Set(['face', 'edge', 'sketchCurve', 'sketchPoint', 'region', 'construction', 'standard']));
+    expect(regions.length).toBeGreaterThan(0);
+    expect(regions.every((i) => 'key' in i && kindOf(i.key) === 'region')).toBe(true);
+  });
+
   it('holds an edge to five screen pixels where it lies, so a click inside a face away from it picks the face', () => {
     // The ray runs 0.4 mm below the plate's top front edge (z = 10) into the front face.
     const at = ray([30, -50, 9.6], [0, 1, 0]);

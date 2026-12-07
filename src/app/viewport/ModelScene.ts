@@ -958,6 +958,63 @@ export class ModelScene {
   }
 
   /**
+   * Everything under `raycaster`'s ray the pick filter takes, hidden or
+   * not, nearest first, each once and at most `limit`: what Select Other
+   * lists. Faces behind faces, edges out of sight, regions under a body
+   * and standard planes behind faces all count; points and lines are held
+   * to the same screen tolerance as a click, and a section's cut-away side
+   * is left out.
+   */
+  pickAll(
+    raycaster: THREE.Raycaster,
+    threshold: number,
+    pixelAt?: (point: THREE.Vector3) => number,
+    limit = 12,
+  ): SelectionItem[] {
+    raycaster.params.Line = { threshold };
+    raycaster.params.Points = { threshold };
+    const targets = [...this.pickables, ...this.standardMeshes.values()].filter((o) => {
+      const tag = o.userData.pick as PickTag;
+      return this.filter.has(tag.kind) && shown(o);
+    });
+    const clipping = this.clipping;
+    // A face turned away from the eye (the far side of a body) is under the ray too.
+    const faceMaterials = new Map<THREE.Material, THREE.Side>();
+    for (const o of targets) {
+      if ((o.userData.pick as PickTag).kind !== 'face') continue;
+      const m = (o as THREE.Mesh).material;
+      for (const material of Array.isArray(m) ? m : [m]) faceMaterials.set(material, material.side);
+    }
+    for (const material of faceMaterials.keys()) material.side = THREE.DoubleSide;
+    let hits: THREE.Intersection[];
+    try {
+      hits = raycaster.intersectObjects(targets, false);
+    } finally {
+      for (const [material, side] of faceMaterials) material.side = side;
+    }
+    const out: SelectionItem[] = [];
+    for (const h of hits) {
+      const tag = h.object.userData.pick as PickTag;
+      if (tag.kind === 'face' && !faceShown(h)) continue;
+      if (
+        clipping &&
+        (tag.kind === 'face' || tag.kind === 'edge' || tag.kind === 'vertex') &&
+        !clipping.every((p) => p.distanceToPoint(h.point) >= -1e-6)
+      )
+        continue;
+      if (h.object instanceof THREE.Points || h.object instanceof THREE.Line) {
+        const away = h.object instanceof THREE.Points ? (h.distanceToRay ?? 0) : raycaster.ray.distanceToPoint(h.point);
+        if (pixelAt && away / pixelAt(h.point) > PICK_PIXELS) continue;
+      }
+      const item = itemOf(tag, h);
+      if (!item || out.some((o) => sameItem(o, item))) continue;
+      out.push(item);
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  /**
    * True when no shown face of `faces`, on the side of a section that is
    * kept, lies between `eye` and `point`: the point is drawn, not hidden.
    */
