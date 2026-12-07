@@ -56,9 +56,10 @@ export function ToolOptions({ session }: ToolOptionsProps) {
   if (text) return <TextPanel session={session} state={state} />;
   if (state.tool === 'offset') return <OffsetPanel session={session} state={state} />;
   if (state.mirror) return <MirrorPanel session={session} state={state} mirror={state.mirror} />;
+  // The prompt and message are words over the view: clicks and the wheel go through them to it; only a field takes them.
   return (
     <div
-      style={styles.wrap}
+      style={{ ...styles.wrap, pointerEvents: 'none' }}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}
@@ -259,7 +260,7 @@ function NumberField({ session, state, field }: { session: SketchSession; state:
   const parsed = positiveNumber(value);
   const valid = parsed !== null && (!field.integer || (Number.isInteger(parsed) && parsed >= 3));
   return (
-    <label style={styles.row}>
+    <label style={{ ...styles.row, pointerEvents: 'auto' }}>
       <span style={styles.label}>{field.label}</span>
       <input
         aria-label={field.label}

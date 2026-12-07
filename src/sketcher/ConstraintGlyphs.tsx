@@ -1,9 +1,17 @@
 /**
  * The sketch's constraint glyphs as HTML badges over the viewport, placed
- * every frame through `project`, beside the geometry they hold. A click selects the constraint (Shift adds to the
- * selection); Delete then removes it, as for any selection.
+ * every frame through `project`, beside the geometry they hold. With the Select tool a click selects the constraint
+ * (Shift adds to the selection); Delete then removes it, as for any selection. With any other tool the badges take
+ * no clicks, so a click lands on the geometry under them; the wheel always goes on to the view (`onWheel`).
  */
-import { useLayoutEffect, useRef, useSyncExternalStore, type CSSProperties, type ReactElement } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+  type CSSProperties,
+  type ReactElement,
+  type WheelEvent,
+} from 'react';
 import {
   CoincidentConstraintIcon,
   CollinearConstraintIcon,
@@ -53,10 +61,13 @@ const STEP = 18;
 export interface ConstraintGlyphsProps {
   session: SketchSession;
   project: Projection;
+  /** A wheel turned over a badge, for the view to zoom. */
+  onWheel?: (e: WheelEvent) => void;
 }
 
-export function ConstraintGlyphs({ session, project }: ConstraintGlyphsProps) {
+export function ConstraintGlyphs({ session, project, onWheel }: ConstraintGlyphsProps) {
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
+  const picking = state.tool === null || state.tool === 'select';
   const glyphs = state.open ? session.glyphs() : [];
   const nodes = useRef(new Map<string, HTMLButtonElement>());
   const latest = useRef({ glyphs, project });
@@ -113,7 +124,8 @@ export function ConstraintGlyphs({ session, project }: ConstraintGlyphsProps) {
               if (node) nodes.current.set(key, node);
               else nodes.current.delete(key);
             }}
-            style={{ ...styles.glyph, ...(selected ? styles.selected : {}) }}
+            style={{ ...styles.glyph, ...(selected ? styles.selected : {}), pointerEvents: picking ? 'auto' : 'none' }}
+            onWheel={onWheel}
             onPointerEnter={() => session.highlight(g.id)}
             onPointerLeave={() => {
               if (session.getState().hover === g.id) session.highlight(null);

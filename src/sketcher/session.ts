@@ -379,9 +379,9 @@ type ToolState =
    * A chain of lines; `press` while the button is held where the next segment starts, so a drag from there makes a
    * tangent arc. `first` is the point the chain started from once it has a segment: closing back on it ends the chain.
    */
-  | { kind: 'line'; start: Snap; press?: P2; first?: string }
+  | { kind: 'line'; start: Snap; press?: P2; first?: string | undefined }
   /** A tangent arc dragged from the end of a line or arc with the line tool. */
-  | { kind: 'lineArc'; start: Snap & { kind: 'point' }; first?: string }
+  | { kind: 'lineArc'; start: Snap & { kind: 'point' }; first?: string | undefined }
   | { kind: 'rectangle'; first: Snap }
   | { kind: 'circle'; center: Snap }
   | { kind: 'arc'; start: Snap; end?: Snap }
