@@ -82,8 +82,7 @@ describe('after a paused feature', () => {
     builds.push(first);
     const body = writeRecord(bodies(first, d)[0] as NamedEntity, first.parts.get(d.partId)!.state, first.adapter);
     for (const name of Object.values(first.names.toJson())) d.names.intern(name);
-    // A shell whose walls meet across the body pauses once it has the body on its own: the kernel
-    // finds its result not valid, and no face bends tighter than the thickness.
+    // A shell whose walls meet across the body pauses as too thick once it has the body on its own.
     d.feature('core.shell', {
       bodies: makeSet([{ entity: body }]),
       remove: makeSet([]),
@@ -94,7 +93,8 @@ describe('after a paused feature', () => {
     d.extrude({ sketch: top.feature, profiles: [top.region([5, 5])], sides: [{ distance: '5 mm' }], op: 'join' });
     const ev = evaluateDocument(d.document(), k);
     builds.push(ev);
-    expect(ev.pauses.map((p) => p.message)).toEqual(['the kernel cannot build a valid shell of this body']);
+    expect(ev.pauses.map((p) => p.message)).toEqual(['the shell is too thick for this body']);
+    expect(ev.pauses[0]?.entities).toHaveLength(1);
     expect(bodies(ev, d)).toHaveLength(2);
   });
 });

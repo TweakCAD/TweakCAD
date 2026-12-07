@@ -1082,6 +1082,57 @@ describe('shell', () => {
   });
 
   it(
+    'shells a turned bauble with a pointed pole: out, though the kernel approximates its wall; in, or says the kernel cannot',
+    { timeout: 120_000 },
+    () => {
+      // Half a bauble on XY: the axis up to a neck 5 wide and 14 long, then a spline out to 25 and back to a point on the axis.
+      const bauble = (d: DocBuilder) => {
+        const s = d.sketch('xy', (x) => {
+          const [low, high, lip, neck] = [x.point(0, 0), x.point(0, 70), x.point(5, 70), x.point(5, 56)];
+          x.line(low, high);
+          x.line(high, lip);
+          x.line(lip, neck);
+          x.curve('spline', { through: [neck, x.point(19.5, 37.9), x.point(25, 25), x.point(16.7, 7.6), low] });
+        });
+        d.feature('core.revolve', {
+          profiles: makeSet([s.region([10, 25])]),
+          axis: { along: { ref: { standard: { name: 'y' } }, reversed: d.val('false') } },
+          sides: [{ full: {} }],
+          thin: { solid: {} },
+          operation: { op: d.val('"new"'), targets: { all: {} }, keepTools: d.val('false') },
+        });
+      };
+      const d0 = new DocBuilder();
+      bauble(d0);
+      const ev0 = build(d0);
+      const top = faces(ev0, d0).find((f) => Math.abs(centroid(ev0, f.key)[1] - 70) < 1e-6) as NamedEntity;
+      const skin = all(ev0, d0)
+        .filter((e) => e.kind === 'face' && e.key !== top.key)
+        .reduce((sum, f) => sum + area(ev0, f.key), 0);
+      const shelled = (direction: string) => {
+        const d = new DocBuilder();
+        bauble(d);
+        adopt(d, ev0);
+        shell(d, [{ entity: pick(ev0, d0, body(ev0, d0)) }], [{ entity: pick(ev0, d0, top) }], '1.2 mm', direction);
+        return { d, ev: evaluate(d) };
+      };
+      // The kernel's wall outside is an approximation, a hundredth of a millimetre short of 1.2 at the bulge.
+      const out = shelled('outside');
+      expect(out.ev.pauses).toEqual([]);
+      expect(volume(out.ev, out.d) / (1.2 * skin)).toBeGreaterThan(1);
+      expect(volume(out.ev, out.d) / (1.2 * skin)).toBeLessThan(1.1);
+      // Inside, the kernel fails at the pointed pole, at any thickness.
+      const into = shelled('inside');
+      if (into.ev.pauses.length > 0) {
+        expect(into.ev.pauses.map((p) => p.message)).toEqual(['the kernel cannot shell this body at this thickness']);
+        return;
+      }
+      expect(volume(into.ev, into.d) / (1.2 * skin)).toBeGreaterThan(0.9);
+      expect(volume(into.ev, into.d) / (1.2 * skin)).toBeLessThan(1);
+    },
+  );
+
+  it(
     'shells a turned bottle whose spline shoulder leaves the wall almost along it, or says the kernel cannot',
     { timeout: 60_000 },
     () => {
@@ -1273,10 +1324,15 @@ describe('shell', () => {
   });
 
   it('pauses rather than return a body it did not hollow, and for what is not built', () => {
-    const messages = (thickness: string, direction = 'inside') =>
-      evaluate(shelled(thickness, 20, 20, direction).d).pauses.map((p) => p.message);
-    expect(messages('10 mm')).toEqual(['the shell is too thick for this body']);
-    expect(messages('15 mm')).toEqual(['the kernel cannot shell this body at this thickness']);
+    const pauses = (thickness: string, direction = 'inside') =>
+      evaluate(shelled(thickness, 20, 20, direction).d).pauses;
+    const messages = (thickness: string, direction = 'inside') => pauses(thickness, direction).map((p) => p.message);
+    // Walls that meet across the box: too thick, at a face they grow from.
+    for (const thickness of ['10 mm', '15 mm']) {
+      const [pause] = pauses(thickness);
+      expect(pause?.message).toBe('the shell is too thick for this body');
+      expect(pause?.entities).toHaveLength(1);
+    }
     expect(messages('2 mm', 'both')).toEqual(['a shell on both sides needs an outside thickness']);
     expect(messages('0 mm')).toEqual(['the shell has no thickness']);
 

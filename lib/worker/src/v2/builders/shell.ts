@@ -11,7 +11,7 @@
  * faces. A closed body is its offset solid less the solid offset the other
  * way: its own faces, or the outside offset, and the void inside it.
  */
-import { BooleanOp, JoinType, OcctError, type EvolutionData } from 'occt-wasm';
+import { BooleanOp, JoinType, OcctError, type EvolutionData, type Ray } from 'occt-wasm';
 import {
   startFeature,
   type BodyOutcome,
@@ -50,20 +50,13 @@ function resolvedSet(ctx: BuildContext, set: Json, what: string): NamedEntity[] 
   });
 }
 
-/**
- * The kernel's reasons for refusing a shell or offset that came back empty or unhollowed: the
- * walls do not fit the body. The checks below catch the same results from a kernel that returns
- * them.
- */
-const TOO_THICK = /with no result|nothing is left of the solid|the solid is too thin for this depth/;
-
 /** The kernel's refusal of a result it built but found not to be a valid solid. */
 const NOT_VALID = /the result is not a valid solid/;
 
 /**
- * A kernel call; a kernel failure pauses the feature. It is too thick where the kernel found
- * nothing left or the body unhollowed, or where a face offset bends tighter than the thickness
- * (`tight`, named in the pause); otherwise the kernel could not build this shell.
+ * A kernel call; a kernel failure pauses the feature. It is too thick where a face offset bends
+ * tighter than the thickness (`tight`, named in the pause); otherwise the kernel could not build
+ * this shell, whatever its message says of the depth.
  */
 function kernel(call: () => EvolutionData, tight?: () => ShapeKey | undefined): EvolutionData {
   try {
@@ -71,7 +64,7 @@ function kernel(call: () => EvolutionData, tight?: () => ShapeKey | undefined): 
   } catch (e) {
     if (e instanceof OcctError) {
       const face = tight?.();
-      if (TOO_THICK.test(e.message) || face !== undefined) throw tooThick(face);
+      if (face !== undefined) throw tooThick(face);
       if (NOT_VALID.test(e.message)) throw new FeaturePause(CANNOT);
       throw new FeaturePause('the kernel cannot shell this body at this thickness');
     }
@@ -81,9 +74,9 @@ function kernel(call: () => EvolutionData, tight?: () => ShapeKey | undefined): 
 
 const CANNOT = 'the kernel cannot build a valid shell of this body';
 
-/** The pause of a shell too thick for its body, naming the face too tight for it where one is. */
-function tooThick(face: ShapeKey | undefined): FeaturePause {
-  return new FeaturePause('the shell is too thick for this body', face === undefined ? [] : [face]);
+/** The pause of a shell too thick for its body, naming the face too tight for it. */
+function tooThick(face: ShapeKey): FeaturePause {
+  return new FeaturePause('the shell is too thick for this body', [face]);
 }
 
 /**
@@ -141,19 +134,90 @@ function tightFace(
 }
 
 /**
- * Pauses unless each wall offset from a face lies `thickness` from that face. Where a convex
- * curve of the body is tighter than the thickness, the kernel turns the wall inside out (a
- * cylinder of radius 10 offset in by 15 comes back as one of radius 5, facing the wrong way) or
- * leaves it hair-thin, and the solid still checks valid.
+ * The first of `faces` whose wall meets another within `depth`: a ray from the face along its
+ * normal, into the body when the walls go in (`inward`) and out of it when they go out, reaches
+ * another face of `body` within twice the depth, or one of the faces removed (`opened`) within
+ * the depth, as no wall grows from those. A face reaching itself is left to `tightFace`: across a
+ * round wall that is its curvature, and towards a point (a cone's tip) its walls close up as they
+ * should. Rays start at the centres of a SAMPLES x SAMPLES grid of each face's parameter range,
+ * points off the face left out.
  */
-function checkWalls(ctx: BuildContext, history: OperationHistory, thickness: number): void {
+function meetingFace(
+  ctx: BuildContext,
+  body: Live,
+  faces: readonly ShapeKey[],
+  opened: readonly ShapeKey[],
+  depth: number,
+  inward: boolean,
+): ShapeKey | undefined {
   const { kernel: k, adapter } = ctx.ev;
-  const tolerance = 2 * TOLERANCE + 1e-6 * thickness;
+  const open = new Set(opened.flatMap((f) => k.subShapesIndexed(body.handle, adapter.handleOf(f), 'face')));
+  const reach = 2 * depth + 2 * TOLERANCE;
+  const sense = inward ? -1 : 1;
+  const rays: Ray[] = [];
+  const from: { face: ShapeKey; index: number }[] = [];
+  for (const face of faces) {
+    const h = adapter.handleOf(face);
+    const index = k.subShapesIndexed(body.handle, h, 'face')[0] ?? -1;
+    const b = k.uvBounds(h);
+    for (let i = 0; i < SAMPLES; i++) {
+      for (let j = 0; j < SAMPLES; j++) {
+        const u = b.uMin + ((b.uMax - b.uMin) * (i + 0.5)) / SAMPLES;
+        const v = b.vMin + ((b.vMax - b.vMin) * (j + 0.5)) / SAMPLES;
+        if (k.classifyPointOnFace(h, u, v) === 'out') continue;
+        const p = k.pointOnSurface(h, u, v);
+        // The normal of a face of a solid points out of it.
+        const n = k.surfaceNormal(h, u, v);
+        // Each ray starts a tolerance off its face, so the face itself is not the first one it crosses.
+        rays.push({
+          origin: {
+            x: p.x + sense * TOLERANCE * n.x,
+            y: p.y + sense * TOLERANCE * n.y,
+            z: p.z + sense * TOLERANCE * n.z,
+          },
+          direction: { x: sense * reach * n.x, y: sense * reach * n.y, z: sense * reach * n.z },
+        });
+        from.push({ face, index });
+      }
+    }
+  }
+  const hits = rays.length === 0 ? [] : k.castRays(body.handle, rays, TOLERANCE);
+  const meets = hits.findIndex(
+    (hit, i) =>
+      hit !== null &&
+      hit.face !== from[i]?.index &&
+      hit.distance + TOLERANCE <= (open.has(hit.face) ? depth + 2 * TOLERANCE : reach),
+  );
+  return from[meets]?.face;
+}
+
+/** The face of `faces` a shell `depth` deep is too thick at: one too tight for it, or one whose walls meet. */
+function thickAt(
+  ctx: BuildContext,
+  body: Live,
+  faces: readonly ShapeKey[],
+  opened: readonly ShapeKey[],
+  depth: number,
+  inward: boolean,
+): ShapeKey | undefined {
+  return tightFace(ctx, faces, depth, inward) ?? meetingFace(ctx, body, faces, opened, depth, inward);
+}
+
+/**
+ * Pauses where a wall offset from a face does not lie `depth` from it and that face bends tighter
+ * than the depth on the side the walls move to (`tightFace`): there the kernel turns the wall
+ * inside out (a cylinder of radius 10 offset in by 15 comes back as one of radius 5, facing the
+ * wrong way) or leaves it hair-thin, and the solid still checks valid. Elsewhere a wall off the
+ * depth is the kernel's approximation of the offset surface, a few hundredths of a millimetre on
+ * a freeform face, and stands.
+ */
+function checkWalls(ctx: BuildContext, history: OperationHistory, depth: number, inward: boolean): void {
+  const { kernel: k, adapter } = ctx.ev;
+  const tolerance = 2 * TOLERANCE + 1e-6 * depth;
   for (const [face, walls] of history.facesFromFace) {
     const from = adapter.handleOf(face);
-    for (const wall of walls) {
-      if (Math.abs(k.distanceBetween(adapter.handleOf(wall), from) - thickness) > tolerance) throw tooThick(face);
-    }
+    const off = walls.some((wall) => Math.abs(k.distanceBetween(adapter.handleOf(wall), from) - depth) > tolerance);
+    if (off && tightFace(ctx, [face], depth, inward) !== undefined) throw tooThick(face);
   }
 }
 
@@ -194,7 +258,7 @@ type Continued = { entity: ShapeKey; from: ShapeKey };
 
 /**
  * One kernel step, named; the shell's body stays in the names until a step takes it as its
- * target. A step that offsets faces by `thickness` has its walls checked first (`checkWalls`).
+ * target. A step that offsets faces (`walls`: how deep, and which way) has its walls checked first (`checkWalls`).
  */
 function step(
   ctx: BuildContext,
@@ -203,10 +267,10 @@ function step(
   inputs: OperationHistory['inputs'],
   outputs: (h: OperationHistory) => Output[],
   continued?: (h: OperationHistory) => Continued[],
-  thickness?: number,
+  walls?: { depth: number; inward: boolean },
 ): Live {
   const history = ctx.ev.adapter.history(evolution, inputs);
-  if (thickness !== undefined) checkWalls(ctx, history, thickness);
+  if (walls) checkWalls(ctx, history, walls.depth, walls.inward);
   namer.step(history, {
     outputs: outputs(history),
     dividers: [],
@@ -231,7 +295,7 @@ function opened(ctx: BuildContext, namer: FeatureNamer, body: Live, faces: reado
   // The faces the shell offsets: all but the ones it removes.
   const offsetFaces = adapter.topology(body.shape).faces.filter((f) => !faces.includes(f));
   const shell = (thickness: number) =>
-    kernel(call(thickness), () => tightFace(ctx, offsetFaces, Math.abs(thickness), thickness > 0));
+    kernel(call(thickness), () => thickAt(ctx, body, offsetFaces, faces, Math.abs(thickness), thickness > 0));
   const volume = volumeOf(ctx, body.handle);
   const rims = new Map<ShapeKey, ShapeKey>();
   let inside: EvolutionData | null = null;
@@ -239,11 +303,11 @@ function opened(ctx: BuildContext, namer: FeatureNamer, body: Live, faces: reado
     inside = shell(walls.inside);
     // A result that is not valid, or the body unhollowed, is refused here too.
     if ((soundVolume(ctx, inside.result) ?? volume) >= volume)
-      throw refused(tightFace(ctx, offsetFaces, walls.inside, true));
+      throw refused(thickAt(ctx, body, offsetFaces, faces, walls.inside, true));
   }
   const outside = walls.outside > 0 ? shell(-walls.outside) : null;
   if (outside && soundVolume(ctx, outside.result) === null)
-    throw refused(tightFace(ctx, offsetFaces, walls.outside, false));
+    throw refused(thickAt(ctx, body, offsetFaces, faces, walls.outside, false));
   if (!outside || !inside) {
     const only = (inside ?? outside) as EvolutionData;
     return step(
@@ -253,7 +317,7 @@ function opened(ctx: BuildContext, namer: FeatureNamer, body: Live, faces: reado
       [{ shape: body.shape, use: 'target' }],
       (h) => [...offsetWalls(h, 'inner'), ...rimsOf(h, faces, rims)],
       undefined,
-      inside ? walls.inside : walls.outside,
+      inside ? { depth: walls.inside, inward: true } : { depth: walls.outside, inward: false },
     );
   }
 
@@ -264,7 +328,7 @@ function opened(ctx: BuildContext, namer: FeatureNamer, body: Live, faces: reado
     [{ shape: body.shape, use: 'tool' }],
     (h) => [...offsetWalls(h, 'inner'), ...rimsOf(h, faces, rims)],
     undefined,
-    walls.inside,
+    { depth: walls.inside, inward: true },
   );
   // The walls offset out are left unnamed here: once the fuse takes the original faces away, each carries on the one it was offset from.
   const outerWalls: { original: ShapeKey; walls: readonly ShapeKey[] }[] = [];
@@ -282,7 +346,7 @@ function opened(ctx: BuildContext, namer: FeatureNamer, body: Live, faces: reado
       return rimsOf(h, faces, rims);
     },
     undefined,
-    walls.outside,
+    { depth: walls.outside, inward: false },
   );
   const fused = kernel(() =>
     k.booleanOp(BooleanOp.Fuse, [a.handle], [b.handle], {
@@ -337,12 +401,16 @@ function closed(ctx: BuildContext, namer: FeatureNamer, body: Live, walls: Walls
       JoinType.Intersection,
     );
   const offset = (distance: number) =>
-    kernel(call(distance), () => tightFace(ctx, adapter.topology(body.shape).faces, Math.abs(distance), distance < 0));
+    kernel(call(distance), () =>
+      thickAt(ctx, body, adapter.topology(body.shape).faces, [], Math.abs(distance), distance < 0),
+    );
   const volume = volumeOf(ctx, body.handle);
   const check = (e: EvolutionData, grows: boolean) => {
     const v = soundVolume(ctx, e.result);
     if (v === null || v <= 0 || (grows ? v <= volume : v >= volume))
-      throw refused(tightFace(ctx, adapter.topology(body.shape).faces, grows ? walls.outside : walls.inside, !grows));
+      throw refused(
+        thickAt(ctx, body, adapter.topology(body.shape).faces, [], grows ? walls.outside : walls.inside, !grows),
+      );
     return v;
   };
 
@@ -360,7 +428,7 @@ function closed(ctx: BuildContext, namer: FeatureNamer, body: Live, walls: Walls
       [{ shape: body.shape, use: 'tool' }],
       (h) => (walls.inside > 0 ? [] : offsetWalls(h, 'inner')),
       undefined,
-      walls.outside,
+      { depth: walls.outside, inward: false },
     );
   }
   // The void: the body itself, or its offset in.
@@ -376,7 +444,7 @@ function closed(ctx: BuildContext, namer: FeatureNamer, body: Live, walls: Walls
       [{ shape: body.shape, use: walls.outside > 0 ? 'target' : 'tool' }],
       (h) => offsetWalls(h, 'inner'),
       undefined,
-      walls.inside,
+      { depth: walls.inside, inward: true },
     );
   }
 
