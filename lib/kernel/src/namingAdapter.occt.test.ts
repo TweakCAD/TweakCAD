@@ -7,7 +7,8 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { BooleanOp, OcctKernel, type EvolutionData, type ShapeHandle } from 'occt-wasm';
 import type { OperationHistory, ShapeKey, ShapeRef, Vec3 } from '@tweakcad/format';
 import { HASH_BOUND, NamingAdapter, NamingAdapterError } from './namingAdapter.ts';
-import { cross, dot, sub } from './namingAdapterGeometry.ts';
+import { cross, dot, firstClearPoint, sub } from './namingAdapterGeometry.ts';
+import { sampleSequence } from '@tweakcad/format';
 
 let k: OcctKernel;
 let adapter: NamingAdapter;
@@ -648,6 +649,71 @@ describe('a box', () => {
     expect(adapter.samplePoint(t.vertices[0]?.vertex as ShapeKey)).toEqual(
       adapter.measures(t.vertices[0]?.vertex as ShapeKey).point,
     );
+  });
+});
+
+describe("a body's sample point", () => {
+  /** The 9.6 walk as one classification per point: the point the chunked walk must give too. */
+  const perPoint = (solid: ShapeHandle): Vec3 | null => {
+    const b = k.getBoundingBox(solid);
+    const [low, high] = [
+      [b.xmin, b.ymin, b.zmin],
+      [b.xmax, b.ymax, b.zmax],
+    ] as [Vec3, Vec3];
+    const boundary = k.makeCompound(k.getSubShapes(solid, 'shell'));
+    const diagonal = Math.hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]);
+    return firstClearPoint(
+      sampleSequence(3),
+      ([a = 0, b2 = 0, c = 0]) => {
+        const point: Vec3 = [
+          low[0] + a * (high[0] - low[0]),
+          low[1] + b2 * (high[1] - low[1]),
+          low[2] + c * (high[2] - low[2]),
+        ];
+        if (!k.containsPoint(solid, { x: point[0], y: point[1], z: point[2] })) return null;
+        const vertex = k.makeVertex(point[0], point[1], point[2]);
+        return { point, clearance: k.distanceBetween(vertex, boundary) };
+      },
+      1e-6 * diagonal,
+    );
+  };
+
+  /** A 100 × 70 × 60 box hollowed to 2 mm walls, open at the top: few points of its box lie in it. */
+  const hollow = (): ShapeHandle => {
+    const solid = k.makeBox(100, 70, 60);
+    const top = k.getSubShapes(solid, 'face').find((f) => k.getSurfaceCenterOfMass(f).z > 59.9) as ShapeHandle;
+    return k.shell(solid, [top], 2, 1e-3);
+  };
+
+  it(
+    'is the point the walk gives classifying one point at a time, the chunks notwithstanding',
+    { timeout: 300_000 },
+    () => {
+      start();
+      for (const solid of [hollow(), k.makeSphere(15), box(0, 0, 0, 10, 20, 30), k.makeTorus(20, 3)]) {
+        const ref = adapter.addShape(solid);
+        const body = adapter.topology(ref).solids[0]?.solid as ShapeKey;
+        expect(adapter.samplePoint(body)).toEqual(perPoint(adapter.handleOf(body)));
+      }
+    },
+  );
+
+  it('classifies a thin-walled body with one classifier per chunk, not one per point', () => {
+    start();
+    const ref = adapter.addShape(hollow());
+    const body = adapter.topology(ref).solids[0]?.solid as ShapeKey;
+    const [one, many] = [k.containsPoint.bind(k), k.containsPoints.bind(k)];
+    let single = 0;
+    let batches = 0;
+    k.containsPoint = (...a) => (single++, one(...a));
+    k.containsPoints = (...a) => (batches++, many(...a));
+    try {
+      expect(adapter.samplePoint(body)).not.toBeNull();
+    } finally {
+      [k.containsPoint, k.containsPoints] = [one, many];
+    }
+    expect(single).toBe(0);
+    expect(batches).toBeLessThan(20);
   });
 });
 

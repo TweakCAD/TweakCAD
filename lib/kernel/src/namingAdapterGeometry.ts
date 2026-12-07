@@ -143,9 +143,9 @@ export interface SampleCandidate {
  * on ties; null only when no tried point is inside. `probe` returns null for a
  * point outside the entity.
  */
-export function firstClearPoint(
-  sequence: Iterable<readonly number[]>,
-  probe: (tuple: readonly number[]) => SampleCandidate | null,
+export function firstClearPoint<T>(
+  sequence: Iterable<T>,
+  probe: (tuple: T) => SampleCandidate | null,
   required: number,
   limit = 2 ** 20,
 ): Vec3 | null {
@@ -159,6 +159,36 @@ export function firstClearPoint(
     if (!best || candidate.clearance > best.clearance) best = candidate;
   }
   return best?.point ?? null;
+}
+
+/** The first chunk `classified` asks about, and the largest it grows to. */
+const FIRST_CHUNK = 1;
+const LARGEST_CHUNK = 4096;
+
+/**
+ * `sequence` mapped to points by `at`, each with whether `inside` takes it to
+ * lie inside, asked of `inside` a chunk at a time: one point first, then
+ * twice as many each time, up to `LARGEST_CHUNK`. Lazy, so a walk that stops
+ * early asks about little more than it reads.
+ */
+export function* classified(
+  sequence: Iterable<readonly number[]>,
+  at: (tuple: readonly number[]) => Vec3,
+  inside: (points: readonly Vec3[]) => readonly boolean[],
+): Generator<{ point: Vec3; inside: boolean }> {
+  let size = FIRST_CHUNK;
+  let chunk: Vec3[] = [];
+  const flush = function* () {
+    const answers = inside(chunk);
+    for (let i = 0; i < chunk.length; i++) yield { point: chunk[i] as Vec3, inside: answers[i] === true };
+    chunk = [];
+    size = Math.min(size * 2, LARGEST_CHUNK);
+  };
+  for (const tuple of sequence) {
+    chunk.push(at(tuple));
+    if (chunk.length >= size) yield* flush();
+  }
+  if (chunk.length > 0) yield* flush();
 }
 
 /** The one sign every closest point gives. Null when they disagree, when any has none, or when there are none. */

@@ -44,6 +44,7 @@ import {
 import { OcctError, type EvolutionData, type OcctKernel, type ShapeHandle } from 'occt-wasm';
 import {
   agreedSign,
+  classified,
   compareVec3,
   curveFacts,
   distance,
@@ -837,17 +838,20 @@ export class NamingAdapter implements KernelFacts {
   private bodySample(body: Entry): Vec3 | null {
     const [low, high] = this.bbox(body);
     const boundary = this.boundary(body);
-    return firstClearPoint(
+    // The points are classified a chunk at a time with one classifier: building one per point is
+    // most of the cost where few of the box's points lie in the body (a thin-walled one).
+    const points = classified(
       sampleSequence(3),
-      ([a = 0, b = 0, c = 0]) => {
-        const point: Vec3 = [
-          low[0] + a * (high[0] - low[0]),
-          low[1] + b * (high[1] - low[1]),
-          low[2] + c * (high[2] - low[2]),
-        ];
-        if (!this.k.containsPoint(body.handle, point3(point))) return null;
-        return { point, clearance: this.distanceTo(point, boundary) };
-      },
+      ([a = 0, b = 0, c = 0]) => [
+        low[0] + a * (high[0] - low[0]),
+        low[1] + b * (high[1] - low[1]),
+        low[2] + c * (high[2] - low[2]),
+      ],
+      (chunk) => this.k.containsPoints(body.handle, chunk.map(point3)),
+    );
+    return firstClearPoint(
+      points,
+      ({ point, inside }) => (inside ? { point, clearance: this.distanceTo(point, boundary) } : null),
       this.clearanceFor(body),
     );
   }

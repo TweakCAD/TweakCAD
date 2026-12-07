@@ -1,9 +1,51 @@
 import { describe, expect, it } from 'vitest';
 import type { Vec3 } from '@tweakcad/format';
-import { agreedSign, compareVec3, firstClearPoint, orderLoop, type LoopUse } from './namingAdapterGeometry.ts';
+import {
+  agreedSign,
+  classified,
+  compareVec3,
+  firstClearPoint,
+  orderLoop,
+  type LoopUse,
+} from './namingAdapterGeometry.ts';
 import { NamingAdapterError } from './namingAdapterHistory.ts';
 
 const at = (x: number): Vec3 => [x, 0, 0];
+
+describe('classified', () => {
+  it('answers each point in order, asking a chunk at a time, one point first and then twice as many each time', () => {
+    const asked: number[] = [];
+    const tuples = Array.from({ length: 10 }, (_, i) => [i]);
+    const out = [
+      ...classified(
+        tuples,
+        ([x = 0]) => at(x),
+        (points) => {
+          asked.push(points.length);
+          return points.map((p) => p[0] % 3 === 0);
+        },
+      ),
+    ];
+    expect(out.map((o) => [o.point[0], o.inside])).toEqual(tuples.map(([x = 0]) => [x, x % 3 === 0]));
+    expect(asked).toEqual([1, 2, 4, 3]);
+  });
+
+  it('asks about little more than a walk that stops early reads', () => {
+    let asked = 0;
+    const tuples = Array.from({ length: 1000 }, (_, i) => [i]);
+    const points = classified(
+      tuples,
+      ([x = 0]) => at(x),
+      (chunk) => {
+        asked += chunk.length;
+        return chunk.map((p) => p[0] >= 5);
+      },
+    );
+    const found = firstClearPoint(points, ({ point, inside }) => (inside ? { point, clearance: 2 } : null), 1);
+    expect(found).toEqual(at(5));
+    expect(asked).toBe(7);
+  });
+});
 
 describe('firstClearPoint', () => {
   const tuples = [[1], [2], [3], [4]];
