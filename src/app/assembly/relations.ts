@@ -1,0 +1,194 @@
+/**
+ * The Motion Link form (12.2): two motions, each a joint
+ * and one of its movements (its turn or its slide), and the ratio between
+ * them as an expression. The link's kind follows from the motions: two
+ * turns of two joints make a gear, a turn and a slide of two joints a rack
+ * and pinion, the turn and the slide of one cylindrical joint a screw. The
+ * ratio's sign is its direction: Reverse shows the sign of the evaluated
+ * ratio, and turning it over negates the ratio's expression.
+ */
+import { bindExpression, visibleNames, type Doc, type Editor, type EditorCommand, type Json } from '@tweakcad/editor';
+import { negateExpression } from '@tweakcad/format';
+import { exprText } from '../modeling/feature';
+import { flagReader } from '../features';
+import {
+  DOF_LABELS,
+  JOINT_KINDS,
+  RELATION_KINDS,
+  assemblyOf,
+  jointLabel,
+  relationLabel,
+  relationRow,
+  rowsOf,
+  type RelationKind,
+} from './assembly';
+
+/** One movement of a joint: its turn (`r`) or its slide (`t`). */
+export interface Motion {
+  joint: string;
+  move: 'r' | 't';
+}
+
+export interface RelationForm {
+  /** The driving motion. */
+  first: Motion | null;
+  /** The driven motion. */
+  second: Motion | null;
+  /** The ratio as typed: a gear's is a number, the others' mm per degree. */
+  ratio: string;
+  /** The relation opened for editing. */
+  editing?: string;
+}
+
+const TARGETS = {
+  gear: { type: 'number', quantity: 'ratio' },
+  rackPinion: { type: 'number', quantity: 'lead' },
+  screw: { type: 'number', quantity: 'lead' },
+} as const;
+
+/** A new link's ratio: meshing external gears turn opposite ways, so a gear starts reversed. */
+export const defaultRatio = (kind: RelationKind): string => (kind === 'gear' ? '-1' : '1');
+
+/** The degree of freedom a joint kind moves by in `move`, when it has exactly one such. */
+function dofOf(kind: unknown, move: 'r' | 't'): string | undefined {
+  const dofs = (JOINT_KINDS as Record<string, { dofs: readonly string[] }>)[String(kind)]?.dofs ?? [];
+  const found = dofs.filter((d) => d.startsWith(move));
+  return found.length === 1 ? found[0] : undefined;
+}
+
+const sameMotion = (a: Motion | null, b: Motion | null) => !!a && !!b && a.joint === b.joint && a.move === b.move;
+
+/** The motions of the assembly's joints, not suppressed, a link can use: each single turn and single slide. */
+export function motionsOf(doc: Doc, assembly: string): { motion: Motion; label: string }[] {
+  const asm = assemblyOf(doc, assembly);
+  const flag = flagReader(doc);
+  return rowsOf(asm, 'joints').flatMap((j) => {
+    if (flag(j.suppressed)) return [];
+    return (['r', 't'] as const).flatMap((move) => {
+      const dof = dofOf(j.kind, move);
+      if (dof === undefined || !asm) return [];
+      const id = j.id as string;
+      return [{ motion: { joint: id, move }, label: `${jointLabel(asm, id)} · ${DOF_LABELS[dof] ?? dof}` }];
+    });
+  });
+}
+
+export type Link = { ok: true; kind: RelationKind; joints: string[] } | { ok: false; message: string; missing?: true };
+
+/** The link two motions make, or why they make none. */
+export function linkOf(doc: Doc, assembly: string, first: Motion | null, second: Motion | null): Link {
+  if (!first || !second) return { ok: false, message: 'Choose the two motions to link', missing: true };
+  if (sameMotion(first, second)) return { ok: false, message: 'Link two different motions' };
+  if (first.move === 't' && second.move === 't')
+    return {
+      ok: false,
+      message:
+        'Two slides cannot be linked: a motion link joins a turn to a turn (gear) or a turn to a slide (rack and pinion, screw)',
+    };
+  if (first.move === 'r' && second.move === 'r') return { ok: true, kind: 'gear', joints: [first.joint, second.joint] };
+  const turn = first.move === 'r' ? first : second;
+  const slide = first.move === 'r' ? second : first;
+  if (turn.joint !== slide.joint) return { ok: true, kind: 'rackPinion', joints: [turn.joint, slide.joint] };
+  const row = rowsOf(assemblyOf(doc, assembly), 'joints').find((j) => j.id === turn.joint);
+  if (row?.kind === 'cylindrical') return { ok: true, kind: 'screw', joints: [turn.joint] };
+  const label = JOINT_KINDS[row?.kind as keyof typeof JOINT_KINDS]?.label.toLowerCase() ?? 'this';
+  return {
+    ok: false,
+    message: `The turn and the slide of a ${label} joint cannot be linked; a screw links those of a cylindrical joint`,
+  };
+}
+
+/** A new link: the first turn, driving the first motion it links with, a turn of another joint before a slide. */
+export function newRelationForm(doc: Doc, assembly: string): RelationForm {
+  const motions = motionsOf(doc, assembly).map((m) => m.motion);
+  const turns = motions.filter((m) => m.move === 'r');
+  const ranked = [...turns, ...motions.filter((m) => m.move === 't')];
+  for (const first of turns) {
+    for (const second of ranked) {
+      const link = linkOf(doc, assembly, first, second);
+      if (link.ok) return { first, second, ratio: defaultRatio(link.kind) };
+    }
+  }
+  return { first: turns[0] ?? null, second: null, ratio: defaultRatio('gear') };
+}
+
+/** The form of an existing link, or null when there is none. */
+export function readRelation(doc: Doc, assembly: string, relation: string): RelationForm | null {
+  const row = rowsOf(assemblyOf(doc, assembly), 'relations').find((r) => r.id === relation);
+  if (!row || !(String(row.kind) in RELATION_KINDS) || !Array.isArray(row.joints)) return null;
+  const [a, b] = row.joints as string[];
+  if (a === undefined) return null;
+  const kind = row.kind as RelationKind;
+  const second: Motion | null =
+    kind === 'screw'
+      ? { joint: a, move: 't' }
+      : b === undefined
+        ? null
+        : { joint: b, move: kind === 'gear' ? 'r' : 't' };
+  return { first: { joint: a, move: 'r' }, second, ratio: exprText(row.ratio), editing: relation };
+}
+
+/** The ratio of `form` bound in the assembly's scope as a `kind` link's value. */
+function boundRatio(doc: Doc, assembly: string, kind: RelationKind, form: RelationForm) {
+  const row = form.editing
+    ? rowsOf(assemblyOf(doc, assembly), 'relations').find((r) => r.id === form.editing)
+    : undefined;
+  const value = row?.ratio as Json | undefined;
+  const bound = bindExpression(
+    doc,
+    { part: assembly, feature: '', ...(value ? { self: String(value.id) } : {}) },
+    form.ratio,
+    TARGETS[kind],
+  );
+  return { bound, row, value };
+}
+
+/** Whether the ratio evaluates below 0 (the driven motion reversed); null while it does not evaluate. */
+export function reversed(doc: Doc, assembly: string, form: RelationForm): boolean | null {
+  const link = linkOf(doc, assembly, form.first, form.second);
+  if (!link.ok) return null;
+  const { bound } = boundRatio(doc, assembly, link.kind, form);
+  return bound.ok && typeof bound.stored === 'number' ? bound.stored < 0 : null;
+}
+
+/** The ratio negated through its expression tree; null when it does not parse. */
+export function negatedRatio(doc: Doc, assembly: string, ratio: string): string | null {
+  try {
+    return negateExpression(ratio, visibleNames(doc, { part: assembly, feature: '' }).keys());
+  } catch {
+    return null;
+  }
+}
+
+export type RelationBuilt =
+  { ok: true; commands: EditorCommand[]; label: string } | { ok: false; message: string; quiet?: boolean };
+
+/** The commands that add the link, or write the one being edited again. */
+export function relationCommands(editor: Editor, assembly: string, form: RelationForm): RelationBuilt {
+  const doc = editor.document;
+  const link = linkOf(doc, assembly, form.first, form.second);
+  if (!link.ok) return { ok: false, message: link.message, ...(link.missing ? { quiet: true } : {}) };
+  const { bound, row, value } = boundRatio(doc, assembly, link.kind, form);
+  if (!bound.ok) return { ok: false, message: form.ratio.trim() === '' ? 'Type the ratio' : bound.message };
+  if (bound.stored === 0) return { ok: false, message: 'The ratio is a number other than 0' };
+  if (row && value) {
+    const asm = assemblyOf(doc, assembly);
+    return {
+      ok: true,
+      commands: [
+        {
+          type: 'editAssemblyRow',
+          row: String(row.id),
+          set: { kind: link.kind, joints: link.joints, ratio: { ...value, def: bound.def } },
+        },
+      ],
+      label: `Edit ${asm ? relationLabel(asm, String(row.id)) : 'Motion Link'}`,
+    };
+  }
+  const made = relationRow(editor, link.kind, link.joints, { id: editor.newId('val'), def: bound.def });
+  return {
+    ok: true,
+    commands: [{ type: 'addAssemblyRow', assembly, table: 'relations', row: made }],
+    label: `Add ${RELATION_KINDS[link.kind].label}`,
+  };
+}

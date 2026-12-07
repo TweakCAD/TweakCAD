@@ -53,6 +53,7 @@ import {
 } from '../parameters';
 import { componentEditCommands, readComponentEdit } from './componentEdit';
 import { importComponent } from './importComponent';
+import { negatedRatio, newRelationForm, readRelation, relationCommands, reversed } from './relations';
 import { buildHole, newHoleForm } from '../modeling/hole';
 import { kindOf, pickFor, planarFrame } from '../modeling/picks';
 import { pickBody } from '../modeling/BodyPanels';
@@ -820,6 +821,56 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
 
     // A body of the other part is refused: a feature reads another part's geometry, never changes it.
     expect(await pickBody(s, target, item)).toBeNull();
+  });
+
+  it('links two gears from the Motion Link form: a new gear link turns them opposite ways, and Reverse turned off in an edit the same way', async () => {
+    const d = new Docs(21);
+    const base = d.part('Frame');
+    const frameBox = base.box('100 mm', '40 mm', '10 mm');
+    const gear = d.part('Gear');
+    const gearBox = gear.box('20 mm', '4 mm', '4 mm', [10, 0, 0]);
+    const a = d.assembly('Assembly 1');
+    const b = a.instance({ part: { id: base.id } }, { grounded: true });
+    const g1 = a.instance({ part: { id: gear.id } });
+    const g2 = a.instance({ part: { id: gear.id } });
+    const pin = (x: number) => a.origin(d.planeFrame(d.faceThrough(b, frameBox, '+z'), { at: [x, 0, 0] }));
+    const under = (g: string) => ({ frame: d.planeFrame(d.faceThrough(g, gearBox, '-z'), { flip: true }) });
+    const j1 = a.joint('revolute', pin(-20), under(g1));
+    const j2 = a.joint('revolute', pin(20), under(g2));
+    const { services: s } = await bootApp({
+      client: client(),
+      workingCopy: new MemoryWorkingCopy(),
+      localId: null,
+      ids: seededIds(32),
+      name: () => 'gears',
+    });
+    s.editor.store.replace(d.document({ assembly: { id: a.id } }));
+    await settled(s);
+
+    // A new link of two turns is a gear, reversed: meshing gears turn opposite ways.
+    const form = newRelationForm(s.editor.document, a.id);
+    expect(form).toEqual({ first: { joint: j1, move: 'r' }, second: { joint: j2, move: 'r' }, ratio: '-1' });
+    const linked = relationCommands(s.editor, a.id, { ...form, ratio: '-2' });
+    if (!linked.ok) throw new Error(linked.message);
+    expect(await commitSolved(s, linked.label, linked.commands)).toEqual({ ok: true });
+    const drive = (deg: number) =>
+      commitSolved(s, 'Drive', [{ type: 'editAssemblyRow', row: j1, set: { state: { rz: deg } } }]);
+    expect(await drive(4.5)).toEqual({ ok: true });
+    const turned = () => settled(s).then((shown) => shown.assemblies.find((x) => x.id === a.id)?.joints[j2]?.rz);
+    expect(await turned()).toBeCloseTo(-9, 6);
+
+    // Opened again, the link reads back reversed; Reverse turned off negates the ratio, and the gears turn the same way.
+    const relation = rowsOf(assemblyOf(s.editor.document, a.id), 'relations')[0]?.id as string;
+    const read = readRelation(s.editor.document, a.id, relation);
+    if (!read) throw new Error('the link does not read back');
+    expect(reversed(s.editor.document, a.id, read)).toBe(true);
+    const ratio = negatedRatio(s.editor.document, a.id, read.ratio);
+    expect(ratio).toBe('2');
+    const edited = relationCommands(s.editor, a.id, { ...read, ratio: ratio ?? '' });
+    if (!edited.ok) throw new Error(edited.message);
+    expect(await commitSolved(s, edited.label, edited.commands)).toEqual({ ok: true });
+    expect(await drive(4.5)).toEqual({ ok: true });
+    expect(await turned()).toBeCloseTo(9, 6);
   });
 
   it('drills one hole through two parts, sized by one parameter, and keeps the second on the first through context updates', async () => {
