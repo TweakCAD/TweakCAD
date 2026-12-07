@@ -1,8 +1,10 @@
 /**
  * What the mouse does to the view, by preset: which button and keys orbit,
  * pan or zoom on a drag, and which way the wheel zooms. A left click picks
- * under every preset; a left drag orbits only under TweakCAD's own.
+ * under every preset; a left drag orbits, or pans with Shift, only under
+ * TweakCAD's own.
  */
+import type * as THREE from 'three';
 import type { MousePreset } from '../../storage/appSettings';
 
 export type DragAction = 'orbit' | 'pan' | 'zoom';
@@ -19,8 +21,9 @@ export interface DragStart {
 export function dragAction(preset: MousePreset, e: DragStart): DragAction | null {
   switch (preset) {
     case 'tweakcad':
-      // Middle pans; every other button orbits, the mouse's side buttons included.
-      return e.button === 1 ? 'pan' : 'orbit';
+      // Middle pans, and so does any button with Shift (a mouse or trackpad without a middle button);
+      // every other button orbits, the mouse's side buttons included.
+      return e.button === 1 || e.shift ? 'pan' : 'orbit';
     case 'fusion':
       return e.button === 1 ? (e.shift ? 'orbit' : 'pan') : null;
     case 'solidworks':
@@ -33,7 +36,13 @@ export function dragAction(preset: MousePreset, e: DragStart): DragAction | null
 
 /** The presets as the settings list them, each with what its buttons do. */
 export const MOUSE_PRESETS: readonly { id: MousePreset; label: string; orbit: string; pan: string; zoom: string }[] = [
-  { id: 'tweakcad', label: 'TweakCAD', orbit: 'Left or right drag', pan: 'Middle drag', zoom: 'Wheel' },
+  {
+    id: 'tweakcad',
+    label: 'TweakCAD',
+    orbit: 'Left or right drag',
+    pan: 'Middle drag, or Shift + left or right drag',
+    zoom: 'Wheel',
+  },
   { id: 'fusion', label: 'Fusion', orbit: 'Shift + middle drag', pan: 'Middle drag', zoom: 'Wheel' },
   {
     id: 'solidworks',
@@ -67,4 +76,15 @@ export const MIN_RADIUS = 1;
 export function zoomRadius(current: number, wanted: number, limit: number): number {
   if (wanted <= current) return Math.max(MIN_RADIUS, wanted);
   return Math.min(wanted, Math.max(limit, current));
+}
+
+/**
+ * The view's centre after a zoom from `before` to `after` mm toward `point`,
+ * a point on the plane through the centre facing the camera. The centre moves
+ * toward it by 1 − after/before of the way, which keeps the camera, the point
+ * and the point's place on screen on one line of sight: the point under the
+ * pointer stays under it.
+ */
+export function zoomCentre(target: THREE.Vector3, point: THREE.Vector3, before: number, after: number): THREE.Vector3 {
+  return target.clone().lerp(point, 1 - after / before);
 }

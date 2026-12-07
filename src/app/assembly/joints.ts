@@ -1,8 +1,11 @@
 /**
  * Joint origins from picks (12.1): a flat face of an instance gives a frame
- * at the face's centre with z its outward normal; a circular edge gives a
- * frame at the circle's centre on the flat face it bounds; a default plane of
- * the assembly gives that plane's frame. The frames are attached to the
+ * at the face's centre (the centre of the area its outer loop bounds, holes
+ * filled, so a hole or a thread cut into it does not pull it aside) with z
+ * its outward normal; a cylindrical or conical face gives a frame on its
+ * axis, z along it; a circular edge gives a frame at the circle's centre on
+ * the flat face it bounds; a default plane of the assembly gives that
+ * plane's frame. The frames are attached to the
  * picked geometry by name, so they follow the parts; they are read in the
  * instance's own frame (12.2).
  *
@@ -41,8 +44,8 @@ type V3 = [number, number, number];
 
 /** One picked end of a joint. */
 export interface JointEnd {
-  /** How the frame is attached: a face's centre, a circle's centre, or a default plane. */
-  mode: 'face' | 'circle' | 'standard';
+  /** How the frame is attached: a flat face's centre, a round face's axis, a circle's centre, or a default plane. */
+  mode: 'face' | 'axis' | 'circle' | 'standard';
   /** The supports to write, in order, with the names they need. */
   supports: Json[];
   names: Json;
@@ -76,16 +79,30 @@ export async function jointEnd(
       label: `${item.standard.toUpperCase()} plane`,
     };
   }
-  if (!('key' in item) || !item.instance) return { problem: 'Click a flat face or a round edge of an instance' };
+  if (!('key' in item) || !item.instance) return { problem: 'Click a face or a round edge of an instance' };
   const info = services.display.getState().display?.entities[item.key];
   const index = item.instance.index;
   if (info?.kind === 'face') {
+    const properties = await services.client.properties(item.key);
+    const surface = properties?.measures.surface;
+    if (surface === 'cylinder' || surface === 'cone') {
+      const picked = await services.pick(item);
+      if (!picked || 'region' in picked) return { problem: 'That face is no longer shown; click it again' };
+      return {
+        mode: 'axis',
+        supports: [picked.reference],
+        names: picked.names,
+        index,
+        label: `Axis of ${label}`,
+      };
+    }
     const frame = await planarFrame(services, item.key);
-    const centroid = (await services.client.properties(item.key))?.measures.centroid;
-    if (!frame || !centroid) return { problem: 'This face is not flat; click a flat face or a round edge' };
+    const centre = properties?.outerCentroid;
+    if (!frame || !centre)
+      return { problem: 'This face is neither flat nor round; click a flat or round face, or a round edge' };
     const picked = await services.pick(item);
     if (!picked || 'region' in picked) return { problem: 'That face is no longer shown; click it again' };
-    const d = sub(centroid, frame.origin);
+    const d = sub(centre, frame.origin);
     return {
       mode: 'face',
       supports: [picked.reference],
@@ -98,8 +115,7 @@ export async function jointEnd(
   if (info?.kind === 'edge') {
     const m = (await services.client.properties(item.key))?.measures;
     const centre = m?.center;
-    if (m?.curve !== 'circle' || !centre)
-      return { problem: 'This edge is not round; click a round edge or a flat face' };
+    if (m?.curve !== 'circle' || !centre) return { problem: 'This edge is not round; click a round edge or a face' };
     const faces = (await services.client.neighbours?.(item.key)) ?? [];
     let flat: number | null = null;
     for (const f of faces) {
@@ -127,7 +143,7 @@ export async function jointEnd(
       label: `Circle of ${label}`,
     };
   }
-  return { problem: 'Click a flat face or a round edge of an instance' };
+  return { problem: 'Click a face or a round edge of an instance' };
 }
 
 const round = (n: number) => Math.round(n * 1e6) / 1e6 + 0;
@@ -140,6 +156,14 @@ export function numberOf(text: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** The attachment mode (7.3) each kind of joint end is written with. */
+const ATTACH_MODES: Record<JointEnd['mode'], string> = {
+  face: '"plane"',
+  axis: '"faceAxis"',
+  circle: '"planeAtPoint"',
+  standard: '"plane"',
+};
+
 /** The attached frame of a joint end, moved along its z by `offset` mm and turned about it by `angle` deg. */
 export function endFrame(
   editor: Editor,
@@ -151,7 +175,7 @@ export function endFrame(
   return {
     attach: {
       support: end.supports,
-      mode: literal(editor, end.mode === 'circle' ? '"planeAtPoint"' : '"plane"'),
+      mode: literal(editor, ATTACH_MODES[end.mode]),
       offset: { id: editor.newId('val'), def: { expr: { text, grammar: GRAMMAR, refs: {} } } },
       flip: literal(editor, o.flip ? 'true' : 'false'),
     },
@@ -238,6 +262,9 @@ function readEnd(
   if (index < 0) return null;
   if (supports.length === 1 && isPlainObject(supports[0]?.entity) && mode === 'plane') {
     return { ...base, end: { mode: 'face', supports, names: {}, centre: [u, v], index, label: `Face of ${label}` } };
+  }
+  if (supports.length === 1 && isPlainObject(supports[0]?.entity) && mode === 'faceAxis' && u === 0 && v === 0) {
+    return { ...base, end: { mode: 'axis', supports, names: {}, index, label: `Axis of ${label}` } };
   }
   if (supports.length === 2 && mode === 'planeAtPoint' && u === 0 && v === 0) {
     return { ...base, end: { mode: 'circle', supports, names: {}, index, label: `Circle of ${label}` } };

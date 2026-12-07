@@ -1,5 +1,6 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { MIN_RADIUS, MOUSE_PRESETS, dragAction, dragZoom, wheelZoom, zoomRadius } from './navigation';
+import { MIN_RADIUS, MOUSE_PRESETS, dragAction, dragZoom, wheelZoom, zoomCentre, zoomRadius } from './navigation';
 
 const press = (button: number, keys: { shift?: boolean; ctrl?: boolean } = {}) => ({
   button,
@@ -14,6 +15,13 @@ describe('mouse presets', () => {
     expect(dragAction('tweakcad', press(3))).toBe('orbit');
     expect(dragAction('tweakcad', press(4))).toBe('orbit');
     expect(dragAction('tweakcad', press(1))).toBe('pan');
+  });
+
+  it("TweakCAD's own: Shift + left or right drag pans, for a mouse or trackpad without a middle button", () => {
+    expect(dragAction('tweakcad', press(0, { shift: true }))).toBe('pan');
+    expect(dragAction('tweakcad', press(2, { shift: true }))).toBe('pan');
+    expect(dragAction('tweakcad', press(1, { shift: true }))).toBe('pan');
+    expect(MOUSE_PRESETS.find((p) => p.id === 'tweakcad')?.pan).toBe('Middle drag, or Shift + left or right drag');
   });
 
   it('Fusion: middle pans, Shift + middle orbits, left only picks', () => {
@@ -64,5 +72,44 @@ describe('zoom', () => {
     expect(dragZoom(20, false)).toBeGreaterThan(1);
     expect(dragZoom(20, true)).toBeLessThan(1);
     expect(dragZoom(0, false)).toBe(1);
+  });
+});
+
+describe('zoom toward the pointer', () => {
+  /** The view's camera as the viewport places it: `radius` from `target` along the spherical angles. */
+  const view = (target: THREE.Vector3, radius: number) => {
+    const camera = new THREE.PerspectiveCamera(45, 1.6, 0.1, 10000);
+    camera.position.setFromSpherical(new THREE.Spherical(radius, 1.1, 0.7)).add(target);
+    camera.lookAt(target);
+    camera.updateMatrixWorld();
+    return camera;
+  };
+
+  it('keeps the point under the pointer where it is on screen, zooming in and out', () => {
+    for (const factor of [wheelZoom(-1, false), wheelZoom(1, false)]) {
+      const target = new THREE.Vector3(5, -2, 3);
+      const radius = 120;
+      const before = view(target, radius);
+      // The point under the pointer: where the pointer's ray meets the plane through the centre facing the camera.
+      const pointer = new THREE.Vector2(0.62, -0.41);
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(pointer, before);
+      const facing = new THREE.Vector3();
+      before.getWorldDirection(facing);
+      const point = new THREE.Vector3();
+      expect(
+        ray.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(facing, target), point),
+      ).not.toBeNull();
+
+      const after = view(zoomCentre(target, point, radius, radius * factor), radius * factor);
+      const onScreen = point.clone().project(after);
+      expect(onScreen.x).toBeCloseTo(pointer.x, 9);
+      expect(onScreen.y).toBeCloseTo(pointer.y, 9);
+    }
+  });
+
+  it('leaves the centre where it is when the zoom is at its limit', () => {
+    const target = new THREE.Vector3(1, 2, 3);
+    expect(zoomCentre(target, new THREE.Vector3(9, 9, 9), 50, 50).toArray()).toEqual([1, 2, 3]);
   });
 });

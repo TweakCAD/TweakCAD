@@ -553,6 +553,102 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     s.app.setState({ mode: { kind: 'model' } });
   });
 
+  it('puts a joint end on a threaded nut face at the hole axis, and on a round face on its axis', async () => {
+    // A 30 × 30 × 10 block with a plain Ø8 bore up the Z axis, and a 13 × 13 × 6.8 nut with a modelled M8
+    // tapped hole up its own Z axis: the thread cuts the nut's top face off-symmetric.
+    const d = new Docs(9);
+    const hole = (part: { add: (f: Json) => string }, top: number, thread: boolean) =>
+      part.add(
+        d.feature('core.hole', {
+          placement: {
+            frame: {
+              attach: {
+                support: [{ standard: { name: 'xy' } }],
+                mode: d.val('"plane"'),
+                offset: d.placementValue([0, 0, top]),
+                flip: d.flag(false),
+              },
+            },
+          },
+          positions: [{ id: d.id('hp'), at: { at: { v: d.val('vector(0 mm, 0 mm, 0 mm)') } } }],
+          kind: d.val('"simple"'),
+          diameter: d.val('8 mm'),
+          depth: { throughAll: {} },
+          tip: { flat: {} },
+          thread: thread
+            ? {
+                thread: {
+                  standard: d.val('"ISO metric"'),
+                  designation: d.val('"M8"'),
+                  class: d.val('"6H"'),
+                  modelled: d.flag(true),
+                },
+              }
+            : { none: {} },
+        }),
+      );
+    const block = d.part('Block');
+    block.box('30 mm', '30 mm', '10 mm', [0, 0, 5]);
+    hole(block, 10, false);
+    const nut = d.part('Nut');
+    nut.box('13 mm', '13 mm', '6.8 mm', [0, 0, 3.4]);
+    hole(nut, 6.8, true);
+    const { services: s } = await bootApp({
+      client: client(),
+      workingCopy: new MemoryWorkingCopy(),
+      localId: null,
+      ids: seededIds(33),
+      name: () => 'nut',
+    });
+    s.editor.store.replace(d.document({ part: { id: block.id } }));
+    let shown = await settled(s);
+    expect(shown.pauses).toEqual([]);
+    const made = newAssemblyCommands(s.editor, 'Assembly 1', [block.id]);
+    expect(await commitSolved(s, 'New Assembly', made.commands)).toEqual({ ok: true });
+    const assembly = made.assembly;
+    const row = instanceRow(
+      s.editor,
+      { part: { id: nut.id } },
+      { placement: { position: [40, 7, 3], rotation: [0, 0, 0, 1] } },
+    );
+    expect(
+      await commitSolved(s, 'Insert Nut', [{ type: 'addAssemblyRow', assembly, table: 'instances', row }]),
+    ).toEqual({ ok: true });
+    shown = await settled(s);
+
+    // The nut's top face: its area's centre is pulled off the axis by the thread, the joint end is not.
+    const nutTop = faceOf(shown, nut.id, [5, 5, 50], [0, 0, -1]);
+    const areaCentre = (await s.client.properties(nutTop))?.measures.centroid as number[];
+    expect(Math.hypot(areaCentre[0] as number, areaCentre[1] as number)).toBeGreaterThan(0.01);
+    const a = await jointEnd(s, { key: nutTop, instance: { assembly, index: 1 } }, 'Nut:1');
+    if ('problem' in a) throw new Error(a.problem);
+    expect(a).toMatchObject({ mode: 'face', centre: [expect.closeTo(0, 6), expect.closeTo(0, 6)] });
+
+    // The block's bore: a round face, whose end lies on its axis.
+    const bore = faceOf(shown, block.id, [0, 0, 5], [1, 0, 0]);
+    expect((await s.client.properties(bore))?.measures.surface).toBe('cylinder');
+    const b = await jointEnd(s, { key: bore, instance: { assembly, index: 0 } }, 'Block:1');
+    if ('problem' in b) throw new Error(b.problem);
+    expect(b).toMatchObject({ mode: 'axis', label: 'Axis of Block:1' });
+
+    // A cylindrical joint, the nut's top face on the bore's axis: the nut sits coaxial with the bore.
+    const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'cylindrical', a: b, b: a });
+    if (!built.ok) throw new Error(built.message);
+    expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
+    shown = await settled(s);
+    expect(shown.pauses).toEqual([]);
+    const placed = stored(s, row.id as string).position;
+    expect(placed[0]).toBeCloseTo(0, 6);
+    expect(placed[1]).toBeCloseTo(0, 6);
+    // Both ends read back as written.
+    expect(readJoint(s.editor.document, shown, assembly, built.joint)).toMatchObject({
+      kind: 'cylindrical',
+      a: { mode: 'axis', index: 0 },
+      b: { mode: 'face', index: 1 },
+    });
+    s.dispose();
+  });
+
   it("edits a joint's offset, kind and second end after it is made", async () => {
     const { s, base, arm } = await boot();
     const { assembly, armInstance, joint } = await hinged(s, base, arm);
