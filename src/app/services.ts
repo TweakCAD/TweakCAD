@@ -28,6 +28,7 @@ import type {
   ResolveScope,
   BomLine,
   Resolved,
+  Vec3,
 } from '@tweakcad/worker/src/v2/service/types';
 import { nameDocumentInUrl, newLocalId, rememberLocalIdInUrl } from '../storage/context.ts';
 import { UNTITLED } from '../storage/projectName.ts';
@@ -59,8 +60,8 @@ export interface AppServiceClient extends Evaluator, PickClient {
   exportFile(format: ExportFormat, scope: ExportScope, options?: ExportOptions): Promise<Uint8Array>;
   exportFreeCad(): Promise<FcstdExport>;
   billOfMaterials(assembly?: string): Promise<BomLine[]>;
-  /** A model entity kind and measures (9.7), or null for anything else. */
-  properties(key: Key): Promise<{ kind: string; measures: Measures } | null>;
+  /** A model entity kind and measures (9.7), and a planar face's `outerCentroid` (holes filled); null for anything else. */
+  properties(key: Key): Promise<{ kind: string; measures: Measures; outerCentroid?: Vec3 } | null>;
   /** A shown body's volume, surface area, centre of mass and bounding box; absent where the client cannot read them. */
   bodyMeasures?(key: Key): Promise<BodyMeasures | null>;
   /** A measure between picked keys (6.3), in base units. */

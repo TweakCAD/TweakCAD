@@ -210,3 +210,64 @@ describe('asking before New or Open replaces the document', () => {
     expect(asksBeforeReplacing({ edited: true, storage: 'unsaved', autosave: 'idle' })).toBe(false);
   });
 });
+
+describe('New or Open after a save', () => {
+  const file = { filename: 'brick.cadjson', handle: { name: 'brick.cadjson' } as FileSystemFileHandle };
+
+  function opened(disk: DiskApi = noDisk) {
+    const ids = seededIds(7);
+    const editor = new Editor(newDocument({ ids, name: 'Brick' }), { ids });
+    const session = new DocumentSession({ editor, disk, autosave: null, ids, newName: () => 'New' });
+    expect(session.openText(editor.save(), file)).toEqual({ ok: true });
+    return { editor, session };
+  }
+
+  it('does not ask once Save has written every edit to the file, and asks again after the next edit', async () => {
+    const { editor, session } = opened();
+    expect(session.asksBeforeReplacing()).toBe(false);
+    editor.dispatch({ type: 'renameDocument', name: 'Brick 2' });
+    expect(session.asksBeforeReplacing()).toBe(true);
+    expect(await session.save()).toEqual({ ok: true });
+    expect(session.asksBeforeReplacing()).toBe(false);
+    editor.dispatch({ type: 'renameDocument', name: 'Brick 3' });
+    expect(session.asksBeforeReplacing()).toBe(true);
+  });
+
+  it('does not ask after Save As either', async () => {
+    const { editor, session } = opened();
+    editor.dispatch({ type: 'renameDocument', name: 'Brick 2' });
+    expect(await session.saveAs()).toEqual({ ok: true });
+    expect(session.asksBeforeReplacing()).toBe(false);
+  });
+
+  it('asks when an edit lands while the file is being written: the file holds the document before it', async () => {
+    let finish: () => void = () => undefined;
+    const { editor, session } = opened({
+      ...noDisk,
+      writeToHandle: (handle) =>
+        new Promise((resolve) => {
+          finish = () => resolve({ handle, filename: handle.name });
+        }),
+    });
+    editor.dispatch({ type: 'renameDocument', name: 'Brick 2' });
+    const saving = session.save();
+    editor.dispatch({ type: 'renameDocument', name: 'Brick 3' });
+    finish();
+    await saving;
+    expect(session.asksBeforeReplacing()).toBe(true);
+  });
+
+  it('does not ask after a cloud Save', async () => {
+    vi.useFakeTimers();
+    try {
+      const { editor, session } = await project();
+      expect(session.asksBeforeReplacing()).toBe(true);
+      await session.save();
+      expect(session.asksBeforeReplacing()).toBe(false);
+      editor.dispatch({ type: 'renameDocument', name: 'Fifth' });
+      expect(session.asksBeforeReplacing()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

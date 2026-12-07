@@ -12,6 +12,7 @@ import {
   buildRevolve,
   newRevolveForm,
   readRevolve,
+  type AxisChoice,
   type RevolveExtent,
   type RevolveForm,
   type StandardAxis,
@@ -60,6 +61,7 @@ export function RevolvePanel(props: PanelProps) {
   const [hint, setHint] = useState<string | null>(null);
   const part = panel?.target.part ?? null;
   const form = panel?.form;
+  const chooseAxis = (axis: AxisChoice) => panel?.update({ axis });
   // The profiles' sketch shows while the panel is open; with every profile lost, the sketch the axis line comes from.
   const pickedAxis = form?.axis && 'picked' in form.axis ? form.axis.picked : null;
   useProfileSketches(services, part, {
@@ -69,12 +71,15 @@ export function RevolvePanel(props: PanelProps) {
     from: request.from,
   });
 
-  // A new revolve starts with the selected regions, or the only region of its sketch.
+  // A new revolve starts with the selected regions, or the only region of its sketch; with them, the next
+  // click picks the axis.
   useEffect(() => {
     if (!panel || request.feature || !part) return;
     let cancelled = false;
     void startingProfiles(services, part, request.from, request.regions).then((found) => {
-      if (!cancelled && found.length > 0) panel.update((f) => (f.profiles.length === 0 ? { profiles: found } : {}));
+      if (cancelled || found.length === 0) return;
+      panel.update((f) => (f.profiles.length === 0 ? { profiles: found } : {}));
+      setArmed((a) => (a === 'profiles' ? 'axis' : a));
     });
     return () => {
       cancelled = true;
@@ -125,7 +130,7 @@ export function RevolvePanel(props: PanelProps) {
         return;
       }
       setHint(null);
-      panel.update({ axis: { picked } });
+      chooseAxis({ picked });
       setArmed('profiles');
     });
   });
@@ -134,7 +139,7 @@ export function RevolvePanel(props: PanelProps) {
   useTreeClicks(services, (item) => {
     if (!panel || !('datum' in item) || item.datum === 'origin') return;
     setHint(null);
-    panel.update({ axis: { standard: item.datum } });
+    chooseAxis({ standard: item.datum });
     setArmed('profiles');
   });
 
@@ -146,7 +151,6 @@ export function RevolvePanel(props: PanelProps) {
     : 'standard' in form.axis
       ? `${form.axis.standard.toUpperCase()} axis`
       : form.axis.picked.label;
-  const angleShown = form.extent !== 'full' && form.extent !== 'kept';
 
   return (
     <PanelCard title="Revolve" icon={<RevolveIcon size={14} color={H.pink} />} onClose={close}>
@@ -160,7 +164,7 @@ export function RevolvePanel(props: PanelProps) {
         <Toggles
           value={form.axis && 'standard' in form.axis ? form.axis.standard : ('' as StandardAxis)}
           options={AXES}
-          onChange={(axis) => panel.update({ axis: { standard: axis } })}
+          onChange={(axis) => chooseAxis({ standard: axis })}
         />
       </Row>
       <PickList
@@ -169,7 +173,7 @@ export function RevolvePanel(props: PanelProps) {
         items={axisLabel && form.axis && 'picked' in form.axis ? [{ label: axisLabel }] : []}
         armed={armed === 'axis'}
         onArm={() => setArmed('axis')}
-        onRemove={() => panel.update({ axis: null })}
+        onRemove={() => chooseAxis(null)}
         empty={armed === 'axis' ? 'Click a sketch line, an edge or an axis' : 'Click here, then a line in the view'}
       />
       <Note message={hint} />
@@ -179,26 +183,14 @@ export function RevolvePanel(props: PanelProps) {
         options={EXTENTS}
         onChange={(extent) => panel.update({ extent })}
       />
-      {angleShown && (
-        <ExprField
-          label={form.extent === 'twoSides' ? 'Side 1' : 'Angle'}
-          value={form.angle}
-          unit="°"
-          onChange={(angle) => panel.update({ angle })}
-          onEnter={panel.confirm}
-          invalid={panel.error !== null}
-          autoFocus
-        />
-      )}
-      {form.extent === 'twoSides' && (
-        <ExprField
-          label="Side 2"
-          value={form.second}
-          unit="°"
-          onChange={(second) => panel.update({ second })}
-          onEnter={panel.confirm}
-        />
-      )}
+      <RevolveAngles
+        extent={form.extent}
+        angle={form.angle}
+        second={form.second}
+        onChange={(patch) => panel.update(patch)}
+        onEnter={panel.confirm}
+        invalid={panel.error !== null}
+      />
       <Check
         label="Flip"
         checked={form.reversed}
@@ -223,5 +215,45 @@ export function RevolvePanel(props: PanelProps) {
       <ErrorLine message={panel.error} />
       <Actions onCancel={close} onOk={panel.confirm} blocked={panel.blocked} />
     </PanelCard>
+  );
+}
+
+/**
+ * The angle row under the extent: one field, both sides' fields for Two
+ * sides, or a whole turn shown greyed for Full. It is one row whatever the
+ * extent, so choosing one moves nothing below it.
+ */
+export function RevolveAngles({
+  extent,
+  angle,
+  second,
+  onChange,
+  onEnter,
+  invalid,
+}: {
+  extent: RevolveExtent;
+  angle: string;
+  second: string;
+  onChange: (patch: { angle?: string; second?: string }) => void;
+  onEnter: () => void;
+  invalid: boolean;
+}) {
+  const fixed = extent === 'full' || extent === 'kept';
+  return (
+    <ExprField
+      label={extent === 'twoSides' ? 'Sides' : 'Angle'}
+      value={extent === 'full' ? '360' : extent === 'kept' ? '' : angle}
+      unit="°"
+      disabled={fixed}
+      onChange={(text) => onChange({ angle: text })}
+      onEnter={onEnter}
+      invalid={!fixed && invalid}
+      autoFocus
+      second={
+        extent === 'twoSides'
+          ? { label: 'Side 2', value: second, onChange: (text) => onChange({ second: text }) }
+          : undefined
+      }
+    />
   );
 }

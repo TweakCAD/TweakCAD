@@ -4,7 +4,7 @@
  * (or selected before the panel opens); clicking one again drops it. A
  * direction or axis is an axis of the assembly or a straight edge of an
  * instance; a mirror plane a default plane or a flat face; a replicate's
- * frames a flat face or a round edge, as joint ends are picked. The
+ * frames a flat or round face or a round edge, as joint ends are picked. The
  * preview shows the copies; OK writes the feature as one undo step;
  * opened on an existing feature, the panel edits its inputs.
  */

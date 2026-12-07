@@ -49,10 +49,10 @@ import { addPart, duplicateDerive } from './browserActions';
 import { configurationsOf, setActiveConfiguration, shownParameters } from './parameters';
 import { ParametersDialog } from './ParametersDialog';
 import { clearConsole, consoleLog, consoleStore, rebuildMessage, toggleConsole } from './console';
+import { pauseWarnings } from './pauseNames';
 import {
   bodiesOf,
   featureTypeLabel,
-  findFeature,
   markerWhileEditing,
   partOfFeature,
   partsOf,
@@ -301,12 +301,8 @@ export function AppShell(props: AppShellProps) {
         if (!s.display || s.display === prev.display) return;
         const t = s.display.timing;
         consoleLog('info', rebuildMessage(t.evaluate + t.display, t.resumed), 'rebuild');
-        const before = new Set((prev.display?.pauses ?? []).map((p) => `${p.feature}|${p.message}`));
-        for (const p of s.display.pauses) {
-          if (before.has(`${p.feature}|${p.message}`)) continue;
-          const name = findFeature(editor.document, p.feature)?.name;
-          consoleLog('warn', `${typeof name === 'string' ? name : p.feature}: ${p.message}`, 'rebuild');
-        }
+        for (const line of pauseWarnings(prev.display, s.display, s.document ?? editor.document))
+          consoleLog('warn', line, 'rebuild');
       }),
     [displayStore, editor],
   );

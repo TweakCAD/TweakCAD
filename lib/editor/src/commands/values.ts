@@ -1,5 +1,6 @@
 import { canonicalize, isPlainObject } from '@tweakcad/format';
 import { CommandError } from '../errors';
+import { requireName } from '../names';
 import {
   findOwner,
   findRow,
@@ -101,6 +102,7 @@ export const valueHandlers: Handlers<
       const old = objectAt(ctx.doc, path).name;
       const value = objectAt(ctx.draft, path);
       if (old === c.name) return;
+      requireName(c.name);
       const target = { value: { id: c.value } };
       if (typeof old === 'string') {
         if (c.name === undefined) {
@@ -165,6 +167,7 @@ export const valueHandlers: Handlers<
     label: (c) => `Add ${typeof c.parameter.name === 'string' ? c.parameter.name : 'parameter'}`,
     run(c, ctx) {
       const at = table(ctx.doc, c.table);
+      requireName(c.parameter.name);
       insertRow(ctx, [...at.path, 'parameters'], requireRow(c.parameter, 'par', 'parameter'), c.before, 'parameter');
     },
   },
@@ -175,6 +178,7 @@ export const valueHandlers: Handlers<
       const at = parameter(ctx.doc, c.parameter);
       if (c.unset?.includes('name')) throw new CommandError('bad-argument', 'a parameter always has a name');
       const name = c.set?.name;
+      if (name !== at.row.name) requireName(name);
       if (typeof name === 'string' && typeof at.row.name === 'string') {
         renameUses(ctx, { parameter: { id: c.parameter } }, at.row.name, name);
       }

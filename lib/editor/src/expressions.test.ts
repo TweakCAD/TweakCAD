@@ -52,6 +52,55 @@ describe('bindExpression', () => {
     expect(refused).toEqual({ ok: false, message: 'depth is not a parameter or named value here' });
   });
 
+  describe('a bare number beside a length or an angle', () => {
+    function setup() {
+      const { doc, ids, t } = standardDocument();
+      const table = (doc.parameters as Json[])[0] as Json;
+      const extra = [
+        t.parameter('tilt', '30 deg', { quantity: 'angle' }),
+        t.parameter('cols', '4', { quantity: 'ratio' }),
+        t.parameter('load', '2 kg', { quantity: 'mass' }),
+      ];
+      table.parameters = [...(table.parameters as Json[]), ...extra];
+      return { doc, scope: { part: ids.part, feature: ids.sketch } };
+    }
+    const ANGLE = { type: 'number', quantity: 'angle' } as const;
+    const RATIO = { type: 'number', quantity: 'ratio' } as const;
+    const written = (b: ReturnType<typeof bindExpression>) =>
+      b.ok ? [(b.def.expr as Json).text as string, b.stored] : b.message;
+
+    it('takes the unit of the quantity beside it, written into the text', () => {
+      const { doc, scope } = setup();
+      expect(written(bindExpression(doc, scope, 'cols*width-0.2', LENGTH))).toEqual(['cols*width-0.2 mm', 159.8]);
+      expect(written(bindExpression(doc, scope, '(width - 1) * 2 + 3', LENGTH))).toEqual([
+        '(width - 1 mm) * 2 + 3 mm',
+        81,
+      ]);
+      expect(written(bindExpression(doc, scope, 'width + -0.5', LENGTH))).toEqual(['width + -0.5 mm', 39.5]);
+      expect(written(bindExpression(doc, scope, 'width > 10 ? width : 5', LENGTH))).toEqual([
+        'width > 10 mm ? width : 5 mm',
+        40,
+      ]);
+      expect(written(bindExpression(doc, scope, 'max(width, 50)', LENGTH))).toEqual(['max(width, 50 mm)', 50]);
+      expect(written(bindExpression(doc, scope, 'tilt + 15', ANGLE))).toEqual(['tilt + 15 deg', 45]);
+    });
+
+    it('leaves factors, exponents, ratios and written units as they are', () => {
+      const { doc, scope } = setup();
+      expect(written(bindExpression(doc, scope, 'width * 2 / 4', LENGTH))).toEqual(['width * 2 / 4', 20]);
+      expect(written(bindExpression(doc, scope, 'cols - 1', RATIO))).toEqual(['cols - 1', 3]);
+      expect(written(bindExpression(doc, scope, 'width - 0.5 in', LENGTH))).toEqual(['width - 0.5 in', 27.3]);
+      expect(written(bindExpression(doc, scope, 'cols * 2 + 1', RATIO))).toEqual(['cols * 2 + 1', 9]);
+    });
+
+    it('names the unit to write where it gives none itself', () => {
+      const { doc, scope } = setup();
+      expect(written(bindExpression(doc, scope, 'load + 1', { type: 'number', quantity: 'mass' }))).toBe(
+        '1 has no unit: use 1 g?',
+      );
+    });
+  });
+
   it('refuses bad text and the wrong quantity with a plain message', () => {
     const { doc, ids } = standardDocument();
     const scope = { part: ids.part, feature: ids.sketch };

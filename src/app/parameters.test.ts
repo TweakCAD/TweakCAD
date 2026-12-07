@@ -61,6 +61,11 @@ describe('parameters', () => {
     // A document parameter sees only the document's table.
     expect(addParameter(editor, { document: true }, 'w2', 'length', 'height').ok).toBe(false);
     expect(addParameter(editor, { part }, '2bad', 'length', '1').ok).toBe(false);
+    // A unit name is refused in words, not with a document path.
+    expect(addParameter(editor, { part }, 'm', 'number', '2')).toEqual({
+      ok: false,
+      error: { code: 'invalid', message: '"m" is a unit (metres) in expressions, so it cannot be a name' },
+    });
     ok(setParameterText(editor, { document: true }, doc[0] as ParameterView, '60'));
     expect(evaluatedText(editor.document, { part }, parametersOf(editor.document, { part })[0] as ParameterView)).toBe(
       '30 mm',

@@ -1225,8 +1225,9 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
   {
     name: 'assembly_joint',
     description:
-      'Join two instances: each end is a flat face (its centre, z its outward normal) or a round edge (its centre, ' +
-      "on the flat face it bounds) of an instance, `{instance, at}` with `at` a face or edge handle listed from that instance's part, or " +
+      'Join two instances: each end is a flat face (the centre of its outer boundary with any holes filled, z its outward normal), ' +
+      'a cylindrical or conical face (on its axis, z along it) or a round edge (its centre, on the flat face it bounds) of an ' +
+      "instance, `{instance, at}` with `at` a face or edge handle listed from that instance's part, or " +
       "`{standard: 'xy' | 'xz' | 'yz'}` for a plane of the assembly. With every value 0 the ends coincide; `faceToFace` (default true) " +
       'turns the second end to face the first, so two faces mate. Kinds and their degrees of freedom: rigid (none), revolute (rz), ' +
       'slider (tz), cylindrical (tz, rz), pinSlot (tx, rz), planar (tx, ty, rz), ball (rz, ry, rx). The pose solve moves the instances; ' +
@@ -1518,8 +1519,8 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
     name: 'assembly_replicate',
     description:
       'Place copies of instances at other places like the one they sit at, as a bolt in every hole like the first: `seed` is where they ' +
-      'sit and each of `targets` a place a copy goes, each {instance, at} with `at` a flat face (its centre) or round edge (its centre) ' +
-      "handle of that instance's part, or {standard: plane}. Each copy stands to its target as the originals stand to the seed. Give " +
+      'sit and each of `targets` a place a copy goes, each {instance, at} with `at` a flat face (its centre), round face (its axis) ' +
+      "or round edge (its centre) handle of that instance's part, or {standard: plane}. Each copy stands to its target as the originals stand to the seed. Give " +
       '`feature` to edit an existing replicate. Returns `{feature, copies, status, assembly}`.',
     inputSchema: {
       type: 'object',

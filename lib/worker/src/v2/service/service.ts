@@ -822,7 +822,13 @@ export class EvaluationService {
     if (!keys) this.modelKeys.set(s, (keys = new Map()));
     const known = keys.get(entity.key);
     if (known !== undefined) {
-      if (shown) (this.entries[known] as Entry).info.shown = true;
+      if (shown) {
+        const info = (this.entries[known] as Entry).info;
+        info.shown = true;
+        // A face, edge or vertex a feature keeps as it was lies on that feature's body in one state and on the body
+        // it was taken from in another: it lies on the body of the state shown.
+        if (entity.kind !== 'body') info.body = this.bodyKeyOf(scope, entity, state, shown);
+      }
       return known;
     }
     const key = this.add({
@@ -848,7 +854,8 @@ export class EvaluationService {
     if (entity.kind === 'body') return entity;
     const solids = this.ev.adapter.topology(entity.body).solids;
     const faceKeys = entity.kind === 'face' ? [entity.key] : this.facesOf(entity);
-    const solid = solids.find((s) => faceKeys.some((f) => s.faces.includes(f))) ?? solids[0];
+    const solid =
+      solids.length === 1 ? solids[0] : (solids.find((s) => faceKeys.some((f) => s.faces.includes(f))) ?? solids[0]);
     return solid ? state.get(solid.solid) : undefined;
   }
 
@@ -2277,11 +2284,17 @@ export class EvaluationService {
     }
   }
 
-  /** The 9.7 measures of a model entity, in its part's frame; null for anything else. */
-  properties(key: Key): { kind: EntityKind; measures: Measures } | null {
+  /**
+   * The 9.7 measures of a model entity, in its part's frame; null for
+   * anything else. A planar face also gives `outerCentroid`, the centre of
+   * the area its outer loop bounds with its holes filled.
+   */
+  properties(key: Key): { kind: EntityKind; measures: Measures; outerCentroid?: Vec3 } | null {
     const entry = this.entries[key];
     if (!entry || entry.type !== 'model') return null;
-    return { kind: entry.info.kind, measures: this.ev.adapter.measures(entry.key) };
+    const measures = this.ev.adapter.measures(entry.key);
+    if (entry.info.kind !== 'face' || measures.surface !== 'plane') return { kind: entry.info.kind, measures };
+    return { kind: entry.info.kind, measures, outerCentroid: v3(this.ev.adapter.outerCentroid(entry.key)) };
   }
 
   /** A shown body's volume, surface area, centre of mass and bounding box, in its part's frame; null for anything else. */

@@ -33,8 +33,8 @@ import type { SelectionItem } from '../selection';
 import { backdropTexture } from './backdrop';
 import { HOUSE_LOOK, sectionCapColor, type SceneLook } from './look';
 import { ModelScene, SECTION_STENCIL_ORDER } from './ModelScene';
-import { dragAction, dragZoom, wheelZoom, zoomRadius, type DragAction } from './navigation';
-import { PICK_PIXELS } from './style';
+import { dragAction, dragZoom, wheelZoom, zoomCentre, zoomRadius, type DragAction } from './navigation';
+import { pickInView, pixelSizeAt, viewRay } from './viewPick';
 
 /** Pixels the pointer may move between press and release for a click. */
 const CLICK_DRAG_TOLERANCE = 3;
@@ -338,9 +338,7 @@ export class Viewport {
 
   /** Scene units per screen pixel at `point` (default: the orbit target). */
   pixelSize(point: THREE.Vector3 = this.target): number {
-    const height = this.renderer.domElement.clientHeight || 1;
-    const distance = this.camera.position.distanceTo(point);
-    return (2 * distance * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / height;
+    return pixelSizeAt(this.camera, this.renderer.domElement.clientHeight, point);
   }
 
   private rayAt(clientX: number, clientY: number): boolean {
@@ -350,7 +348,7 @@ export class Viewport {
       ((clientX - rect.left) / rect.width) * 2 - 1,
       -((clientY - rect.top) / rect.height) * 2 + 1,
     );
-    this.raycaster.setFromCamera(ndc, this.camera);
+    viewRay(this.raycaster, this.camera, ndc);
     return true;
   }
 
@@ -358,20 +356,7 @@ export class Viewport {
   pickAt(clientX: number, clientY: number): SelectionItem | null {
     if (!this.rayAt(clientX, clientY)) return null;
     this.scene.updateMatrixWorld();
-    // The search reaches the farthest shown geometry; each hit is then held to its own on-screen tolerance.
-    const sphere = new THREE.Box3().setFromObject(this.model.root).getBoundingSphere(new THREE.Sphere());
-    const far = sphere.isEmpty()
-      ? this.target
-      : this.camera.position
-          .clone()
-          .add(
-            this.raycaster.ray.direction
-              .clone()
-              .multiplyScalar(this.camera.position.distanceTo(sphere.center) + sphere.radius),
-          );
-    return this.model.pick(this.raycaster, Math.max(this.pixelSize(), this.pixelSize(far)) * PICK_PIXELS, (p) =>
-      this.pixelSize(p),
-    );
+    return pickInView(this.model, this.camera, this.raycaster, this.renderer.domElement.clientHeight, this.target);
   }
 
   /**
@@ -864,7 +849,7 @@ export class Viewport {
           const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(view, this.target);
           const point = new THREE.Vector3();
           if (this.raycaster.ray.intersectPlane(plane, point)) {
-            this.target.addScaledVector(point.sub(this.target), (1 - radius / this.spherical.radius) * 0.5);
+            this.target.copy(zoomCentre(this.target, point, this.spherical.radius, radius));
           }
         }
         this.spherical.radius = radius;

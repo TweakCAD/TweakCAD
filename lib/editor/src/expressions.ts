@@ -10,10 +10,15 @@ import {
   GRAMMAR,
   ValueEvaluator,
   ValuePause,
+  checkTypes,
   compileExpression,
   isPlainObject,
+  quantityOf,
   toStored,
+  type CompiledExpression,
   type ExprRef,
+  type ExprType,
+  type ExprValue,
   type JsonValue,
   type ValueTarget,
 } from '@tweakcad/format';
@@ -110,8 +115,10 @@ export function bindExpression(doc: Doc, scope: ExpressionScope, text: string, t
       refs[unbound] = ref;
     }
   }
-  const def: Json = { expr: { text: trimmed, grammar: GRAMMAR, refs } };
   const evaluator = new ValueEvaluator(doc);
+  const written = withOperandUnits(trimmed, refs, evaluator);
+  if (!written.ok) return written;
+  const def: Json = { expr: { text: written.text, grammar: GRAMMAR, refs } };
   try {
     const result = evaluator.evaluateDefinition(def, 'the value', target);
     return { ok: true, def, stored: toStored(result, target) };
@@ -147,4 +154,150 @@ export function freeValueName(doc: Doc, part: string, prefix: string, also: Iter
 export function withDefaultUnit(text: string, unit: string): string {
   const t = text.trim();
   return /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(t) ? `${t} ${unit}` : t;
+}
+
+type Node = CompiledExpression['ast'];
+
+/** The unit a bare number beside a quantity takes, written for the user: length and angle. */
+const OPERAND_UNITS: Readonly<Record<string, string>> = { length: 'mm', angle: 'deg' };
+
+/** The unit a refusal suggests for a bare number beside any other quantity. */
+const SUGGESTED_UNITS: Readonly<Record<string, string>> = {
+  ...OPERAND_UNITS,
+  area: '[mm^2]',
+  volume: '[mm^3]',
+  mass: 'g',
+  time: 's',
+  force: 'N',
+  pressure: 'MPa',
+};
+
+/** Functions whose arguments are all of one quantity (appendix B). */
+const ONE_QUANTITY_CALLS = new Set(['min', 'max', 'atan2', 'vector']);
+
+function childrenOf(node: Node): readonly Node[] {
+  switch (node.kind) {
+    case 'call':
+      return node.args;
+    case 'member':
+      return [node.object];
+    case 'unary':
+      return [node.operand];
+    case 'binary':
+    case 'logical':
+      return [node.left, node.right];
+    case 'conditional':
+      return [node.test, node.then, node.otherwise];
+    default:
+      return [];
+  }
+}
+
+/** The operands of `node` the grammar needs of one quantity: of `+ - %`, a comparison, `?:`'s branches, min, max, atan2, vector. */
+function sameQuantityOperands(node: Node): readonly Node[] {
+  if (node.kind === 'binary')
+    return node.op === '*' || node.op === '/' || node.op === '^' ? [] : [node.left, node.right];
+  if (node.kind === 'conditional') return [node.then, node.otherwise];
+  if (node.kind === 'call' && ONE_QUANTITY_CALLS.has(node.name)) return node.args;
+  return [];
+}
+
+/** A number written without a unit, alone or negated: the number node. */
+function bareNumber(node: Node): (Node & { kind: 'number' }) | undefined {
+  if (node.kind === 'number') return node.unit === undefined ? node : undefined;
+  if (node.kind === 'unary' && node.op === '-') return bareNumber(node.operand);
+  return undefined;
+}
+
+/**
+ * The first bare number, innermost first, that sits beside a scalar quantity
+ * among operands of one quantity, with the unit `units` gives that quantity.
+ */
+function bareBeside(
+  node: Node,
+  typeOf: (node: Node) => ExprType | undefined,
+  units: Readonly<Record<string, string>>,
+): { number: Node & { kind: 'number' }; unit: string } | undefined {
+  for (const child of childrenOf(node)) {
+    const found = bareBeside(child, typeOf, units);
+    if (found) return found;
+  }
+  const operands = sameQuantityOperands(node);
+  const number = operands.map(bareNumber).find((n) => n !== undefined);
+  if (!number) return undefined;
+  for (const operand of operands) {
+    if (bareNumber(operand)) continue;
+    const type = typeOf(operand);
+    const quantity = type?.kind === 'scalar' ? quantityOf(type.dim)?.name : undefined;
+    const unit = quantity === undefined ? undefined : units[quantity];
+    if (unit) return { number, unit };
+  }
+  return undefined;
+}
+
+/** The type of what a reference names, from its value now; undefined when that takes evaluating geometry. */
+function refType(evaluator: ValueEvaluator, ref: ExprRef): ExprType | undefined {
+  const target = ref as Record<string, { id?: unknown } | undefined>;
+  let value: ExprValue;
+  try {
+    if (typeof target.parameter?.id === 'string') value = evaluator.parameter(target.parameter.id);
+    else if (typeof target.value?.id === 'string') value = evaluator.value(target.value.id);
+    else return undefined;
+  } catch {
+    return undefined;
+  }
+  return value.kind === 'scalar' || value.kind === 'vector'
+    ? { kind: value.kind, dim: value.dim }
+    : { kind: value.kind };
+}
+
+/**
+ * `text` with the unit written after each bare number that the grammar would
+ * refuse beside a length or an angle (`width - 0.2` becomes `width - 0.2 mm`):
+ * one operand of `+ - %`, a comparison, `?:`'s branches, min, max, atan2 or
+ * vector. A bare number in `* / ^` stays a ratio. Where a bare number sits
+ * beside another quantity, a refusal names the unit to write. `refs` binds
+ * every name in `text`; text that does not compile is returned as it is.
+ */
+export function withOperandUnits(
+  text: string,
+  refs: Record<string, ExprRef>,
+  evaluator: ValueEvaluator,
+): { ok: true; text: string } | { ok: false; message: string } {
+  const environment = { typeOf: (_name: string, ref: ExprRef) => refType(evaluator, ref) };
+  let written = text;
+  // Each pass writes one unit, so the passes end when no bare number is left to fix.
+  for (;;) {
+    let compiled: CompiledExpression;
+    try {
+      compiled = compileExpression({ text: written, grammar: GRAMMAR, refs });
+    } catch (e) {
+      if (e instanceof ExprError) return { ok: true, text: written };
+      throw e;
+    }
+    try {
+      checkTypes(compiled, environment);
+      return { ok: true, text: written };
+    } catch (e) {
+      if (!(e instanceof ExprError)) throw e;
+      if (e.kind !== 'type') return { ok: true, text: written };
+    }
+    const bound = compiled.refs;
+    const typeOf = (node: Node): ExprType | undefined => {
+      try {
+        return checkTypes({ ast: node, refs: bound }, environment);
+      } catch {
+        return undefined;
+      }
+    };
+    const fix = bareBeside(compiled.ast, typeOf, OPERAND_UNITS);
+    if (fix) {
+      written = `${written.slice(0, fix.number.end)} ${fix.unit}${written.slice(fix.number.end)}`;
+      continue;
+    }
+    const hint = bareBeside(compiled.ast, typeOf, SUGGESTED_UNITS);
+    if (!hint) return { ok: true, text: written };
+    const number = written.slice(hint.number.start, hint.number.end);
+    return { ok: false, message: `${number} has no unit: use ${number} ${hint.unit}?` };
+  }
 }
