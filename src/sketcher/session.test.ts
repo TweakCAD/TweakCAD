@@ -236,6 +236,42 @@ describe('select and drag', () => {
     expect(rowsOf(t.inputs(), 'curves')).toHaveLength(4);
   });
 
+  it('deleting a line takes its own ends and the constraints holding them on the origin and an axis', () => {
+    const t = openTestSession(gcs);
+    const l = line(t, [0.2, 0.1], [30, 0.3]);
+    let inputs = t.inputs();
+    expect(rowsOf(inputs, 'points')).toHaveLength(2);
+    expect(kinds(inputs, 'constraints')).toEqual(expect.arrayContaining(['horizontal', 'vertical', 'pointOnCurve']));
+    t.session.setTool('select');
+    t.click(15, 0.1);
+    expect(t.session.getState().selection).toEqual([l.id]);
+    expect(t.key('Delete')).toBe(true);
+    inputs = t.inputs();
+    expect(rowsOf(inputs, 'curves')).toEqual([]);
+    expect(rowsOf(inputs, 'points')).toEqual([]);
+    expect(rowsOf(inputs, 'constraints')).toEqual([]);
+    expect(t.session.browse().constraints).toEqual([]);
+    expect(t.session.glyphs()).toEqual([]);
+    expect(t.session.getState().dof).toBe(0);
+    expect(readsClean(t.editor)).toBe(true);
+    t.editor.undo();
+    expect(rowsOf(t.inputs(), 'points')).toHaveLength(2);
+  });
+
+  it('a deleted line keeps an end another curve uses, with its constraints', () => {
+    const t = openTestSession(gcs);
+    const first = line(t, [0.2, 0.1], [30, 20]);
+    const second = line(t, [30.1, 19.9], [50, 40]);
+    expect(second.start).toBe(first.end);
+    t.session.select([first.id as string]);
+    expect(t.key('Delete')).toBe(true);
+    const inputs = t.inputs();
+    expect(rowsOf(inputs, 'points').map((p) => p.id)).toEqual(expect.arrayContaining([second.start, second.end]));
+    expect(rowsOf(inputs, 'points')).toHaveLength(2);
+    expect(rowsOf(inputs, 'constraints')).toEqual([]);
+    expect(readsClean(t.editor)).toBe(true);
+  });
+
   it('toggles construction on the selected curves', () => {
     const t = openTestSession(gcs);
     const l = line(t, [10, 10], [40, 30]);

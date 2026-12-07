@@ -226,17 +226,18 @@ function runEditSketch(c: EditSketch, ctx: RunContext): void {
     removedCurves.delete(id);
   }
 
-  // Points only the dropped curves used go with them.
+  // Points only the dropped curves used go with them, and so do the constraints on those points.
   const candidates = new Set([...removedCurves.values()].flatMap(pointsOf).filter((id) => !remove.has(id)));
   if (candidates.size > 0) {
-    const used = mentioned(
-      [inputs.curves, inputs.constraints, inputs.regions, inputs.retired, inputs.text],
-      candidates,
-    );
+    const used = mentioned([inputs.curves, inputs.regions, inputs.retired, inputs.text], candidates);
+    const dropped = new Set([...candidates].filter((id) => !used.has(id)));
     const points = rows(inputs, 'points');
     for (let i = points.length - 1; i >= 0; i--) {
-      const id = (points[i] as Json).id as string;
-      if (candidates.has(id) && !used.has(id)) points.splice(i, 1);
+      if (dropped.has((points[i] as Json).id as string)) points.splice(i, 1);
+    }
+    const constraints = rows(inputs, 'constraints');
+    for (let i = constraints.length - 1; i >= 0; i--) {
+      if (named(constraints[i] as Json, dropped).size > 0) constraints.splice(i, 1);
     }
   }
 
