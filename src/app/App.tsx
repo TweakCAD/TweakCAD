@@ -50,13 +50,7 @@ import { download, openFileFromDisk, safeFileName } from './storage/disk';
 import { bomCsv } from './bom';
 import { HistoryPanel } from './storage/HistoryPanel';
 import { SaveAsPicker } from './storage/SaveAsPicker';
-import {
-  asksBeforeReplacing,
-  missingFilesNotice,
-  PREVIEW_MESSAGE,
-  type BootResult,
-  type FileOutcome,
-} from './storage/session';
+import { missingFilesNotice, PREVIEW_MESSAGE, type BootResult, type FileOutcome } from './storage/session';
 import { viewThumbnail } from './storage/thumbnail';
 import { defaultWorkingCopy } from './storage/workingCopy';
 import type { Viewport } from './viewport/Viewport';
@@ -258,18 +252,10 @@ export function App() {
     });
   }, [services, cloudProject]);
 
-  /** Asks before replacing a document edited since it was opened or made, with changes nowhere else. */
+  /** Asks before replacing a document edited since it was opened, made or last saved, with changes nowhere else. */
   const mayDiscard = useCallback(async (): Promise<boolean> => {
     if (!services) return false;
-    const edited = services.editor.store.undoLabel() !== undefined;
-    if (
-      !asksBeforeReplacing({
-        edited,
-        storage: services.session.storage.kind,
-        autosave: services.autosave.getStatus().kind,
-      })
-    )
-      return true;
+    if (!services.session.asksBeforeReplacing()) return true;
     return confirm({
       title: 'Discard current document?',
       message:
