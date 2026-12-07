@@ -379,7 +379,8 @@ type ToolState =
   | { kind: 'rectangle'; first: Snap }
   | { kind: 'circle'; center: Snap }
   | { kind: 'arc'; start: Snap; end?: Snap }
-  | { kind: 'dimension'; first: string }
+  /** A dimension's first pick; with `second`, both picks, its label following the cursor until a click places it. */
+  | { kind: 'dimension'; first: string; second?: string }
   | { kind: 'shape'; tool: ShapeTool; snaps: Snap[]; sweep: number; angle: number | null }
   | { kind: 'fillet'; first: string }
   /** The Offset dialog open on a curve, its copies previewed on `side` until OK. */
@@ -400,6 +401,10 @@ const ANGLE = { type: 'number', quantity: 'angle' } as const;
 /** Pixels a press moves before it is a drag. */
 const DRAG_PIXELS = 3;
 const POINT_PICK_PIXELS = 12;
+/** The least a point's pick reaches, however short the curves it ends. */
+const MIN_POINT_PICK_PIXELS = 3;
+/** The id the dimension being placed draws and labels under. */
+const PLACING_DIMENSION = 'dimension:placing';
 const CURVE_PICK_PIXELS = 8;
 
 const refusal = (
@@ -486,15 +491,15 @@ export class SketchSession {
     constraints: true,
     construction: true,
   };
+  /** What the banner says: the last refusal, or why the sketch as stored does not solve. */
   private message: string | null = null;
+  /** Why the sketch as stored does not solve; null when it solves. */
+  private unsolved: string | null = null;
   private dof: number | null = null;
   private editing: string | null = null;
   /** The last under-defined hint, for the rows and degrees of freedom it was written for. */
   private underDefined: { rows: Json; dof: number; text: string } | null = null;
-  /** What the banner says: the last refusal, or why the sketch as stored does not solve. */
   private open = true;
-  /** Why the sketch as stored does not solve; null when it solves. */
-  private unsolved: string | null = null;
   /** Set by `dispose`. */
   private disposed = false;
   private state: SketchSessionState;
@@ -547,13 +552,13 @@ export class SketchSession {
     this.toolState = { kind: 'idle' };
     this.snap = null;
     if (name !== 'select') this.hover = null;
+    // A refusal belongs to the tool it answered.
+    this.message = this.unsolved;
     this.changed();
   }
 
   setSettings(settings: Partial<ToolSettings>): void {
     const next = { ...this.settings, ...settings };
-    // A refusal belongs to the tool it answered.
-    this.message = this.unsolved;
     next.sides = Math.max(3, Math.min(64, Math.round(next.sides)));
     this.settings = next;
     this.changed();
@@ -1105,6 +1110,19 @@ export class SketchSession {
         unit: row.kind === 'angle' ? 'deg' : 'mm',
       });
     }
+    const placing = this.placingDimension();
+    const anchor = placing && labelAnchor(this.geometry, placing);
+    if (placing && anchor) {
+      const measured = this.geometry.measure(placing);
+      out.push({
+        id: PLACING_DIMENSION,
+        at: this.toPart(anchor),
+        text: labelText(placing, measured),
+        expression: labelExpression(placing, measured),
+        unit: placing.kind === 'angle' ? 'deg' : 'mm',
+        placing: true,
+      });
+    }
     return out;
   }
 
@@ -1353,7 +1371,8 @@ export class SketchSession {
     if (s.kind === 'arc') return [...of(s.start), ...of(s.end)];
     if (s.kind === 'shape') return s.snaps.flatMap(of);
     if (s.kind === 'fillet') return this.exists(s.first) ? [] : [s.first];
-    if (s.kind === 'dimension') return this.exists(s.first) ? [] : [s.first];
+    if (s.kind === 'dimension')
+      return [s.first, ...(s.second === undefined ? [] : [s.second])].filter((id) => !this.exists(id));
     if (s.kind === 'offset') return this.exists(s.curve) ? [] : [s.curve];
     return [];
   }
@@ -1444,7 +1463,9 @@ export class SketchSession {
     for (const [id, p] of this.geometry.points) {
       if (exclude?.has(id) || !this.pointShown(id)) continue;
       const d = near(p, uv);
-      if (d <= bestDistance) {
+      // The ends of a short line or arc leave its middle third to the curve.
+      const reach = Math.max(MIN_POINT_PICK_PIXELS * pixel, this.geometry.shortestEnding(id) / 3);
+      if (d <= bestDistance && d <= reach) {
         best = id;
         bestDistance = d;
       }
@@ -2224,8 +2245,14 @@ export class SketchSession {
   }
 
   private dimensionPointer(e: SketchPointer, uv: P2): boolean {
+    const s = this.toolState;
+    const placing = s.kind === 'dimension' && s.second !== undefined;
     if (e.type === 'move') {
-      const s = this.toolState;
+      // The label follows the cursor until a click places it.
+      if (placing) {
+        this.changed();
+        return true;
+      }
       const hover = this.pick(
         uv,
         this.pixel,
@@ -2239,7 +2266,13 @@ export class SketchSession {
       return true;
     }
     if (e.type === 'up') return true;
-    const s = this.toolState;
+    if (s.kind === 'dimension' && s.second !== undefined) {
+      this.placeDimension([s.first, s.second], uv);
+      this.toolState = { kind: 'idle' };
+      this.selection = [];
+      this.changed();
+      return true;
+    }
     const picked = this.pick(uv, this.pixel, undefined, this.standardPickable(s.kind === 'dimension' ? s.first : null));
     if (s.kind !== 'dimension') {
       if (picked) {
@@ -2250,12 +2283,42 @@ export class SketchSession {
       this.rebuild();
       return true;
     }
-    const picks = picked && picked !== s.first ? [s.first, picked] : [s.first];
-    this.placeDimension(picks, picked && picked !== s.first ? null : uv);
+    if (picked && picked !== s.first) {
+      // A second pick: the next click places the label.
+      if (!planDimension(this.geometry, [s.first, picked], this.dimensionMode())) {
+        this.toolState = { kind: 'idle' };
+        this.selection = [];
+        this.refuse('Those cannot be dimensioned together');
+        return true;
+      }
+      this.toolState = { kind: 'dimension', first: s.first, second: picked };
+      this.selection = [s.first, picked];
+      this.hover = null;
+      this.message = null;
+      this.changed();
+      return true;
+    }
+    this.placeDimension([s.first], uv);
     this.toolState = { kind: 'idle' };
     this.selection = [];
     this.changed();
     return true;
+  }
+
+  /** The dimension two picks make, its label at the cursor: what draws until the click that places it. */
+  private placingDimension(): Json | null {
+    const s = this.toolState;
+    if (s.kind !== 'dimension' || s.second === undefined || !this.cursor) return null;
+    const plan = planDimension(this.geometry, [s.first, s.second], this.dimensionMode());
+    if (!plan) return null;
+    return {
+      id: PLACING_DIMENSION,
+      kind: plan.kind,
+      ...plan.fields,
+      solved: plan.value,
+      value: { def: { expr: { grammar: 1, refs: {}, text: valueText(plan.value, plan.kind === 'angle') } } },
+      label: { at: { p: [this.cursor[0], this.cursor[1]] } },
+    };
   }
 
   private placeDimension(picks: string[], labelAt: P2 | null): CommandResult {
@@ -2441,11 +2504,15 @@ export class SketchSession {
   /** The extension and dimension lines of the active dimensions, while dimensions show. */
   private dimensionDrawings(): DrawnDimension[] {
     if (!this.options.dimensions) return [];
-    return table(this.working, 'constraints').flatMap((row): DrawnDimension[] => {
+    const drawn = table(this.working, 'constraints').flatMap((row): DrawnDimension[] => {
       if (!DIMENSION_KINDS.has(row.kind as string) || !flagOn(this.values, row.active)) return [];
       const lines = dimensionLines(this.geometry, row);
       return lines ? [{ id: row.id as string, driven: isMeasured(row.value), ...lines }] : [];
     });
+    const placing = this.placingDimension();
+    const lines = placing && dimensionLines(this.geometry, placing);
+    if (lines) drawn.push({ id: PLACING_DIMENSION, driven: false, ...lines });
+    return drawn;
   }
 
   /** The constraints that show glyphs; rows standing as one constraint show one glyph, a point held on the origin a Coincident one. */
@@ -2562,6 +2629,13 @@ export class SketchSession {
         return 'Click model faces to cut with the sketch plane';
       case 'text':
         return 'Click where the text starts';
+      case 'dimension':
+      case 'dimensionX':
+      case 'dimensionY':
+        if (s.kind !== 'dimension') return 'Click what to dimension';
+        return s.second === undefined
+          ? 'Click a second point or curve, or where the label goes'
+          : 'Click where the label goes';
       case 'constrain':
         return this.constraintKind ? CONSTRAINT_PROMPTS[this.constraintKind] : null;
       default:

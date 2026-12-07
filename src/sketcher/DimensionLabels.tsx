@@ -55,7 +55,7 @@ export function DimensionLabels({ session, project }: DimensionLabelsProps) {
             if (node) nodes.current.set(label.id, node);
             else nodes.current.delete(label.id);
           }}
-          style={styles.anchor}
+          style={label.placing ? styles.placingAnchor : styles.anchor}
         >
           {state.editing === label.id ? (
             <LabelEditor label={label} session={session} onClose={() => session.clearEditing()} />
@@ -138,6 +138,7 @@ function LabelEditor({ label, session, onClose }: { label: SketchLabel; session:
 const styles: Record<string, CSSProperties> = {
   overlay: { position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 6, overflow: 'hidden' },
   anchor: { position: 'absolute', top: 0, left: 0, pointerEvents: 'auto' },
+  placingAnchor: { position: 'absolute', top: 0, left: 0, pointerEvents: 'none' },
   label: {
     padding: '2px 6px',
     background: tint(T.surface, 92),
