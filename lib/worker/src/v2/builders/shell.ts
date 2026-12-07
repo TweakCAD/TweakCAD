@@ -51,12 +51,14 @@ function resolvedSet(ctx: BuildContext, set: Json, what: string): NamedEntity[] 
 }
 
 /**
- * The kernel's reasons for refusing a shell or offset that came back empty, unhollowed or not
- * valid: the walls do not fit the body. The checks below catch the same results from a kernel
- * that returns them.
+ * The kernel's reasons for refusing a shell or offset that came back empty or unhollowed: the
+ * walls do not fit the body. The checks below catch the same results from a kernel that returns
+ * them.
  */
-const TOO_THICK =
-  /with no result|nothing is left of the solid|the solid is too thin for this depth|the result is not a valid solid/;
+const TOO_THICK = /with no result|nothing is left of the solid|the solid is too thin for this depth/;
+
+/** The kernel's refusal of a result it built but found not to be a valid solid. */
+const NOT_VALID = /the result is not a valid solid/;
 
 /** A kernel call; a kernel failure pauses the feature. */
 function kernel(call: () => EvolutionData): EvolutionData {
@@ -65,9 +67,28 @@ function kernel(call: () => EvolutionData): EvolutionData {
   } catch (e) {
     if (e instanceof OcctError) {
       if (TOO_THICK.test(e.message)) throw new FeaturePause('the shell is too thick for this body');
+      if (NOT_VALID.test(e.message)) throw new FeaturePause('the kernel cannot build a valid shell of this body');
       throw new FeaturePause('the kernel cannot shell this body at this thickness');
     }
     throw e;
+  }
+}
+
+/**
+ * Pauses unless each wall offset from a face lies `thickness` from that face. Where a convex
+ * curve of the body is tighter than the thickness, the kernel turns the wall inside out (a
+ * cylinder of radius 10 offset in by 15 comes back as one of radius 5, facing the wrong way) or
+ * leaves it hair-thin, and the solid still checks valid.
+ */
+function checkWalls(ctx: BuildContext, history: OperationHistory, thickness: number): void {
+  const { kernel: k, adapter } = ctx.ev;
+  const tolerance = 2 * TOLERANCE + 1e-6 * thickness;
+  for (const [face, walls] of history.facesFromFace) {
+    const from = adapter.handleOf(face);
+    for (const wall of walls) {
+      if (Math.abs(k.distanceBetween(adapter.handleOf(wall), from) - thickness) > tolerance)
+        throw new FeaturePause('the shell is too thick for this body');
+    }
   }
 }
 
@@ -106,7 +127,10 @@ function rimsOf(history: OperationHistory, opened: readonly ShapeKey[], rims: Ma
 
 type Continued = { entity: ShapeKey; from: ShapeKey };
 
-/** One kernel step, named; the shell's body stays in the names until a step takes it as its target. */
+/**
+ * One kernel step, named; the shell's body stays in the names until a step takes it as its
+ * target. A step that offsets faces by `thickness` has its walls checked first (`checkWalls`).
+ */
 function step(
   ctx: BuildContext,
   namer: FeatureNamer,
@@ -114,8 +138,10 @@ function step(
   inputs: OperationHistory['inputs'],
   outputs: (h: OperationHistory) => Output[],
   continued?: (h: OperationHistory) => Continued[],
+  thickness?: number,
 ): Live {
   const history = ctx.ev.adapter.history(evolution, inputs);
+  if (thickness !== undefined) checkWalls(ctx, history, thickness);
   namer.step(history, {
     outputs: outputs(history),
     dividers: [],
@@ -153,26 +179,44 @@ function opened(ctx: BuildContext, namer: FeatureNamer, body: Live, faces: reado
     throw new FeaturePause('the shell is too thick for this body');
   if (!outside || !inside) {
     const only = (inside ?? outside) as EvolutionData;
-    return step(ctx, namer, only, [{ shape: body.shape, use: 'target' }], (h) => [
-      ...offsetWalls(h, 'inner'),
-      ...rimsOf(h, faces, rims),
-    ]);
+    return step(
+      ctx,
+      namer,
+      only,
+      [{ shape: body.shape, use: 'target' }],
+      (h) => [...offsetWalls(h, 'inner'), ...rimsOf(h, faces, rims)],
+      undefined,
+      inside ? walls.inside : walls.outside,
+    );
   }
 
-  const a = step(ctx, namer, inside, [{ shape: body.shape, use: 'tool' }], (h) => [
-    ...offsetWalls(h, 'inner'),
-    ...rimsOf(h, faces, rims),
-  ]);
+  const a = step(
+    ctx,
+    namer,
+    inside,
+    [{ shape: body.shape, use: 'tool' }],
+    (h) => [...offsetWalls(h, 'inner'), ...rimsOf(h, faces, rims)],
+    undefined,
+    walls.inside,
+  );
   // The walls offset out are left unnamed here: once the fuse takes the original faces away, each carries on the one it was offset from.
   const outerWalls: { original: ShapeKey; walls: readonly ShapeKey[] }[] = [];
-  const b = step(ctx, namer, outside, [{ shape: body.shape, use: 'target' }], (h) => {
-    const kept = new Set(h.faces.kept);
-    for (const [face, walls] of h.facesFromFace) {
-      for (const original of kept.has(face) ? [face] : (h.faces.modified.get(face) ?? []))
-        outerWalls.push({ original, walls });
-    }
-    return rimsOf(h, faces, rims);
-  });
+  const b = step(
+    ctx,
+    namer,
+    outside,
+    [{ shape: body.shape, use: 'target' }],
+    (h) => {
+      const kept = new Set(h.faces.kept);
+      for (const [face, walls] of h.facesFromFace) {
+        for (const original of kept.has(face) ? [face] : (h.faces.modified.get(face) ?? []))
+          outerWalls.push({ original, walls });
+      }
+      return rimsOf(h, faces, rims);
+    },
+    undefined,
+    walls.outside,
+  );
   const fused = kernel(() =>
     k.booleanOp(BooleanOp.Fuse, [a.handle], [b.handle], {
       simplifyAngularTolerance: REFINE_ANGLE,
@@ -242,8 +286,14 @@ function closed(ctx: BuildContext, namer: FeatureNamer, body: Live, walls: Walls
     const out = offset(walls.outside);
     outerVolume = check(out, true);
     // With a wall inside too, this step leaves the body to the next, and each face offset out carries on the face it offsets.
-    outer = step(ctx, namer, out, [{ shape: body.shape, use: 'tool' }], (h) =>
-      walls.inside > 0 ? [] : offsetWalls(h, 'inner'),
+    outer = step(
+      ctx,
+      namer,
+      out,
+      [{ shape: body.shape, use: 'tool' }],
+      (h) => (walls.inside > 0 ? [] : offsetWalls(h, 'inner')),
+      undefined,
+      walls.outside,
     );
   }
   // The void: the body itself, or its offset in.
@@ -252,8 +302,14 @@ function closed(ctx: BuildContext, namer: FeatureNamer, body: Live, walls: Walls
   if (walls.inside > 0) {
     const into = offset(-walls.inside);
     innerVolume = check(into, false);
-    inner = step(ctx, namer, into, [{ shape: body.shape, use: walls.outside > 0 ? 'target' : 'tool' }], (h) =>
-      offsetWalls(h, 'inner'),
+    inner = step(
+      ctx,
+      namer,
+      into,
+      [{ shape: body.shape, use: walls.outside > 0 ? 'target' : 'tool' }],
+      (h) => offsetWalls(h, 'inner'),
+      undefined,
+      walls.inside,
     );
   }
 
