@@ -34,7 +34,7 @@ import {
   type Json,
   type V3,
 } from '../context';
-import { divide, madeHistory, namedBoolean, type Live } from '../operation';
+import { divide, madeHistory, namedBoolean, volumeOf, type Live } from '../operation';
 import { entitiesOf } from '../references';
 import { isInternalClass, threadSize, type ThreadSize } from '../threadTable';
 
@@ -219,7 +219,7 @@ function grooveOutputs(
   let index = 0;
   let last: string | undefined;
   return adapter.topology(shape).faces.map((entity) => {
-    const { surface } = adapter.measures(entity);
+    const surface = adapter.surfaceKind(entity);
     if (surface === 'plane') return { entity, role: ends.shift() as string, src: [{ id: tag }] };
     if (surface !== last) {
       strip += 1;
@@ -255,7 +255,7 @@ export function cutThread(
   const groove = grooveOf(spec, run.radius, run.length);
   const [ox, oy, oz] = run.start;
   const [dx, dy, dz] = run.direction;
-  const before = k.getVolume(body.handle);
+  const before = volumeOf(ctx, body.handle);
   try {
     const right = k.threadGroove({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }, groove);
     // A left-handed groove is the right-handed one reflected in a plane through the axis, the one holding angle 0, so it starts as the right-handed one does.
@@ -272,7 +272,7 @@ export function cutThread(
       .map((o) => o.entity)
       .slice(0, 2);
     const { live } = namedBoolean(ctx, namer, 'cut', body, { shape, handle }, 'tool', flank);
-    const removed = before - k.getVolume(live.handle);
+    const removed = before - volumeOf(ctx, live.handle);
     const near = (expected: number) => Math.abs(removed - expected) <= VOLUME_MATCH * expected;
     if (
       !k.isValid(live.handle) ||

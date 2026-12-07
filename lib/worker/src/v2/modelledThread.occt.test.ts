@@ -202,6 +202,28 @@ describe('a modelled tapped hole', () => {
     }
   });
 
+  it('measures each body once along a row of tapped holes', { timeout: 60_000 }, () => {
+    const d = new DocBuilder();
+    plate(d, 8);
+    hole(d, 8, spec(d, 'M5', '6H'), { at: [[15, 20]] });
+    hole(d, 8, spec(d, 'M6', '6H'), { at: [[30, 20]] });
+    hole(d, 8, spec(d, 'M4', '6H'), { at: [[45, 20]] });
+    const measured = new Map<number, number>();
+    const getVolume = k.getVolume.bind(k);
+    k.getVolume = (shape) => {
+      measured.set(shape, (measured.get(shape) ?? 0) + 1);
+      return getVolume(shape);
+    };
+    try {
+      build(d);
+    } finally {
+      k.getVolume = getVolume;
+    }
+    // Each hole checks its drill and its thread: the body before the drill is the last hole's threaded body.
+    expect(measured.size).toBe(7);
+    expect([...measured.values()].every((n) => n === 1)).toBe(true);
+  });
+
   it('takes what is left of the groove where a bore breaks out of the body', { timeout: 60_000 }, () => {
     const d = new DocBuilder();
     plate(d, 8);

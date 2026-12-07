@@ -182,6 +182,7 @@ export function ExtrudePanel({ services, request, viewport, close }: PanelProps)
         part,
         feature: editor.newId('feat'),
         name: nextFeatureName(doc, part, 'Extrude'),
+        suppressed: editor.newId('val'),
         ...(before ? { before } : {}),
       },
       form: {

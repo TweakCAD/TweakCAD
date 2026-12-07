@@ -118,6 +118,8 @@ export interface ExtrudeTarget {
   name?: string;
   /** Where a new feature goes (absent: the end). */
   before?: string;
+  /** The id of a new extrude's Suppressed value, as `FeatureTarget.suppressed`. */
+  suppressed?: string;
   /** The inputs of the feature being edited; their value ids and the parts the form does not cover are kept. */
   base?: Json;
 }
@@ -410,7 +412,14 @@ export function writeExtrude(
         check(r);
         return r;
       }
-      const row = featureRow(editor, target.feature, 'core.extrude', target.name ?? 'Extrude', built.inputs);
+      const row = featureRow(
+        editor,
+        target.feature,
+        'core.extrude',
+        target.name ?? 'Extrude',
+        built.inputs,
+        target.suppressed,
+      );
       const r = editor.dispatch({
         type: 'addFeature',
         container: target.part,

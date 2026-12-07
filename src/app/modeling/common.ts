@@ -11,14 +11,27 @@ export function literal(editor: Editor, text: string): Json {
   return { id: editor.newId('val'), def: { expr: { text, grammar: GRAMMAR, refs: {} } } };
 }
 
-/** A new top-level feature row (7.2) with its inputs. */
-export function featureRow(editor: Editor, id: string, type: string, name: string, inputs: Json): Json {
+/**
+ * A new top-level feature row (7.2) with its inputs. `suppressed` is the id
+ * its Suppressed value takes; without it, a new id.
+ */
+export function featureRow(
+  editor: Editor,
+  id: string,
+  type: string,
+  name: string,
+  inputs: Json,
+  suppressed?: string,
+): Json {
   return {
     id,
     type,
     typeVersion: 1,
     name,
-    suppressed: literal(editor, 'false'),
+    suppressed:
+      suppressed === undefined
+        ? literal(editor, 'false')
+        : { id: suppressed, def: { expr: { text: 'false', grammar: GRAMMAR, refs: {} } } },
     frozen: { live: {} },
     command: { alone: {} },
     inputs,

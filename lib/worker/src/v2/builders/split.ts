@@ -12,7 +12,7 @@
 import type { ShapeHandle } from 'occt-wasm';
 import { startFeature, type BodyOutcome, type ShapeKey, type ShapeRef } from '@tweakcad/format';
 import { FeaturePause, TEXT, registerBuilder, type BuildContext, type Frame, type Json, type V3 } from '../context';
-import { copyInPlace, liveBodies, madeHistory, namedBoolean, type Live } from '../operation';
+import { copyInPlace, liveBodies, madeHistory, namedBoolean, volumeOf, type Live } from '../operation';
 import { planeFrameOf } from '../places';
 import { entitiesOf, membersOrSelf } from '../references';
 
@@ -75,7 +75,7 @@ function facesOnPlane(ctx: BuildContext, shape: ShapeRef, frame: Frame): ShapeKe
 
 registerBuilder('core.split', (ctx) => {
   const { inputs, id, ordinal, part } = ctx;
-  const { kernel: k, adapter, values, names } = ctx.ev;
+  const { adapter, values, names } = ctx.ev;
   const keepInput = inputs.keep as Json;
   const keep: Keep =
     'side' in keepInput ? (values.literal((keepInput.side as Json).sign, TEXT) as 'positive' | 'negative') : 'both';
@@ -95,9 +95,9 @@ registerBuilder('core.split', (ctx) => {
       outputs: onPlane.map((entity) => ({ entity, role: 'split', src: [] })),
       dividers: [],
     });
-    const before = Math.abs(k.getVolume(body.handle));
+    const before = Math.abs(volumeOf(ctx, body.handle));
     const { live } = namedBoolean(ctx, namer, 'intersect', body, { shape, handle }, 'tool', onPlane);
-    const after = adapter.topology(live.shape).solids.length > 0 ? Math.abs(k.getVolume(live.handle)) : 0;
+    const after = adapter.topology(live.shape).solids.length > 0 ? Math.abs(volumeOf(ctx, live.handle)) : 0;
     if (after === 0 || Math.abs(before - after) <= SAME_VOLUME * before)
       throw new FeaturePause('the split plane does not cross a target body');
     return live;

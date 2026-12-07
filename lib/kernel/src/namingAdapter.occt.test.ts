@@ -651,6 +651,37 @@ describe('a box', () => {
   });
 });
 
+describe('surface kinds', () => {
+  it('reads the kind its measures give, without integrating the face', () => {
+    start();
+    const shapes = [
+      k.makeBox(1, 2, 3),
+      k.makeCylinder(3, 20),
+      k.makeCone(5, 0, 10),
+      k.makeSphere(5),
+      k.makeTorus(10, 2),
+      k.makeEllipsoid(3, 4, 5),
+    ];
+    const kinds = new Set<string>();
+    for (const shape of shapes) {
+      for (const face of adapter.topology(adapter.addShape(shape)).faces) {
+        const surface = adapter.measures(face).surface as string;
+        const [area, centre] = [k.getSurfaceArea, k.getSurfaceCenterOfMass];
+        k.getSurfaceArea = k.getSurfaceCenterOfMass = () => {
+          throw new Error('integrated');
+        };
+        try {
+          expect(adapter.surfaceKind(face)).toBe(surface);
+        } finally {
+          [k.getSurfaceArea, k.getSurfaceCenterOfMass] = [area, centre];
+        }
+        kinds.add(surface);
+      }
+    }
+    expect([...kinds].sort()).toEqual(['cone', 'cylinder', 'freeform', 'plane', 'sphere', 'torus']);
+  });
+});
+
 describe('plane normals', () => {
   it('reads the plane of a planar face, as its measures do, and none for a curved one', () => {
     start();

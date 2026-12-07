@@ -25,7 +25,7 @@ import {
 import { HASH_BOUND } from '@tweakcad/kernel/src/namingAdapter.ts';
 import { FeaturePause, LENGTH, registerBuilder, type BuildContext, type Json } from '../context';
 import { entitiesOf } from '../references';
-import { liveBodies, REFINE_ANGLE, type Live } from '../operation';
+import { liveBodies, REFINE_ANGLE, volumeOf, type Live } from '../operation';
 
 const DIRECTION = { type: 'choice', options: ['inside', 'outside', 'both'] } as const;
 
@@ -77,7 +77,7 @@ const near = (a: number, b: number, scale: number) => Math.abs(a - b) <= VOLUME_
 function soundVolume(ctx: BuildContext, handle: Live['handle']): number | null {
   const { kernel: k } = ctx.ev;
   try {
-    return k.isValid(handle) ? k.getVolume(handle) : null;
+    return k.isValid(handle) ? volumeOf(ctx, handle) : null;
   } catch (e) {
     if (e instanceof OcctError) return null;
     throw e;
@@ -139,7 +139,7 @@ function opened(ctx: BuildContext, namer: FeatureNamer, body: Live, faces: reado
         JoinType.Intersection,
       ),
     );
-  const volume = k.getVolume(body.handle);
+  const volume = volumeOf(ctx, body.handle);
   const rims = new Map<ShapeKey, ShapeKey>();
   let inside: EvolutionData | null = null;
   if (walls.inside > 0) {
@@ -180,7 +180,7 @@ function opened(ctx: BuildContext, namer: FeatureNamer, body: Live, faces: reado
       hashUpperBound: HASH_BOUND,
     }),
   );
-  const [va, vb] = [k.getVolume(a.handle), k.getVolume(b.handle)];
+  const [va, vb] = [volumeOf(ctx, a.handle), volumeOf(ctx, b.handle)];
   const vf = soundVolume(ctx, fused.result);
   if (vf === null || !near(vf, va + vb, va + vb))
     throw new FeaturePause('the kernel cannot shell this body at this thickness');
@@ -227,7 +227,7 @@ function closed(ctx: BuildContext, namer: FeatureNamer, body: Live, walls: Walls
         JoinType.Intersection,
       ),
     );
-  const volume = k.getVolume(body.handle);
+  const volume = volumeOf(ctx, body.handle);
   const check = (e: EvolutionData, grows: boolean) => {
     const v = soundVolume(ctx, e.result);
     if (v === null || v <= 0 || (grows ? v <= volume : v >= volume))

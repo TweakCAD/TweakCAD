@@ -131,6 +131,10 @@ function emptyRecord(): WalkRecord {
   return { entries, byHash };
 }
 
+/** The 9.7 surface kinds: the kernel's analytic surface types, anything else freeform. */
+const ANALYTIC: ReadonlySet<string> = new Set(['plane', 'cylinder', 'cone', 'sphere', 'torus']);
+const surfaceKindOf = (type: string): string => (ANALYTIC.has(type) ? type : 'freeform');
+
 const unique = <T>(values: readonly T[]): T[] => [...new Set(values)];
 
 const heldKey = ({ key, same }: Entry): HeldKey => ({ key, same });
@@ -382,6 +386,10 @@ export class NamingAdapter implements KernelFacts {
       default:
         return { volume: this.k.getVolume(entry.handle), bbox: this.bbox(entry) };
     }
+  }
+
+  surfaceKind(face: ShapeKey): string {
+    return surfaceKindOf(this.k.surfaceType(this.entryOf(face, 'face').handle));
   }
 
   /**
@@ -756,17 +764,16 @@ export class NamingAdapter implements KernelFacts {
 
   private faceMeasures(face: Entry): Measures {
     const h = face.handle;
-    const type = this.k.surfaceType(h);
-    const analytic = ['plane', 'cylinder', 'cone', 'sphere', 'torus'].includes(type);
+    const kind = surfaceKindOf(this.k.surfaceType(h));
     const points = this.descendants(face, 'vertex').map((vertex) => this.vertexPoint(vertex));
     const measures: Measures = {
       centroid: toVec3(this.k.getSurfaceCenterOfMass(h)),
       area: this.k.getSurfaceArea(h),
       bbox: this.bbox(face),
-      surface: analytic ? type : 'freeform',
+      surface: kind,
       vertices: points.sort(compareVec3),
     };
-    if (!analytic || type === 'sphere') return measures;
+    if (kind === 'freeform' || kind === 'sphere') return measures;
     const surface = this.surface(face);
     if (surface.kind === 'plane') return { ...measures, normal: surface.normal };
     return surface.kind === 'bspline' ? measures : { ...measures, axis: surface.axis };

@@ -538,7 +538,7 @@ export function startFeature(
             });
             src = [usesItem(counted.map(shared.source))];
           } else {
-            const onCone = faces.some((f) => facts.measures(f).surface === 'cone');
+            const onCone = faces.some((f) => facts.surfaceKind(f) === 'cone');
             role = edge.form === 'seam' ? 'seam' : onCone ? 'apex' : 'pole';
             src = faces
               .map(faceName)

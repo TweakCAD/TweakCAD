@@ -43,6 +43,12 @@ export interface FeatureTarget {
   name?: string;
   /** Where a new feature goes (absent: the end). */
   before?: string;
+  /**
+   * The id of a new feature's Suppressed value, made with the target, so that
+   * every write of the panel (each preview, and OK) writes the same row and
+   * the worker takes over on OK what the preview built.
+   */
+  suppressed?: string;
   /** The inputs of the feature being edited; their value ids and the parts the form does not cover are kept. */
   base?: Json;
 }
@@ -87,6 +93,7 @@ export function newTarget(editor: Editor, part: string, baseName: string): Featu
     part,
     feature: editor.newId('feat'),
     name: nextFeatureName(doc, part, baseName),
+    suppressed: editor.newId('val'),
     ...(before ? { before } : {}),
   };
 }
@@ -481,7 +488,14 @@ export function writeFeature(
         check(r);
         return r;
       }
-      const row = featureRow(editor, target.feature, type, built.name ?? target.name ?? baseName, built.inputs);
+      const row = featureRow(
+        editor,
+        target.feature,
+        type,
+        built.name ?? target.name ?? baseName,
+        built.inputs,
+        target.suppressed,
+      );
       const r = editor.dispatch({
         type: 'addFeature',
         container: target.part,

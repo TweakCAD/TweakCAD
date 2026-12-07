@@ -79,6 +79,12 @@ export class FakeKernel implements KernelFacts {
     return point ? { point } : {};
   }
 
+  surfaceKind(face: ShapeKey): string {
+    const { surface } = this.measures(face);
+    if (surface === undefined) throw new Error(`no surface kind for face ${face}`);
+    return surface;
+  }
+
   samplePoint(entity: ShapeKey): Vec3 | null {
     return this.points.get(entity) ?? null;
   }

@@ -141,6 +141,8 @@ export interface KernelFacts {
   edgeGeometry(edge: ShapeKey): EdgeGeometry;
   faceGeometry(face: ShapeKey): FaceGeometry;
   measures(entity: ShapeKey): Measures;
+  /** A face's `measures(face).surface`, read from its surface alone: no area or centre is integrated. */
+  surfaceKind(face: ShapeKey): string;
   /** The 9.6 sample point, walking `sampleSequence()`. Null: no tried point lies inside. */
   samplePoint(entity: ShapeKey): Vec3 | null;
   /**

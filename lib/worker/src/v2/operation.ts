@@ -29,6 +29,22 @@ export interface Live {
   handle: ShapeHandle;
 }
 
+/** Each evaluation's measured volumes, by kernel handle: a handle names one shape while the evaluation runs. */
+const measuredVolumes = new WeakMap<BuildContext['ev'], Map<ShapeHandle, number>>();
+
+/**
+ * The kernel's signed volume of `handle`, measured once per evaluation: a
+ * body one feature checks after its step is the body the next feature
+ * checks before its own.
+ */
+export function volumeOf(ctx: BuildContext, handle: ShapeHandle): number {
+  let volumes = measuredVolumes.get(ctx.ev);
+  if (!volumes) measuredVolumes.set(ctx.ev, (volumes = new Map()));
+  let v = volumes.get(handle);
+  if (v === undefined) volumes.set(handle, (v = ctx.ev.kernel.getVolume(handle)));
+  return v;
+}
+
 /** Gives each solid of `shape` a shape of its own, so one can be used without the others. */
 export function divide(ctx: BuildContext, namer: FeatureNamer, shape: ShapeRef): Map<ShapeKey, Live> {
   const { part, ev } = ctx;
@@ -146,21 +162,11 @@ export const REFINE_ANGLE = 1e-6;
  * leaves level with each other. Where the merge leaves an invalid solid (as it
  * can joining spheres over their seam or poles), the fuse runs again without
  * it. A union is never smaller than the largest body in it, so a smaller
- * result has lost one, and pauses. `volumes` keeps the volumes measured, by
- * handle, for the next fuse of the same feature.
+ * result has lost one, and pauses.
  */
-function refinedFuse(
-  ctx: BuildContext,
-  targets: readonly Live[],
-  tools: readonly Live[],
-  volumes = new Map<ShapeHandle, number>(),
-): EvolutionData {
+function refinedFuse(ctx: BuildContext, targets: readonly Live[], tools: readonly Live[]): EvolutionData {
   const { kernel: k, adapter } = ctx.ev;
-  const volume = (h: ShapeHandle): number => {
-    let v = volumes.get(h);
-    if (v === undefined) volumes.set(h, (v = Math.abs(k.getVolume(h))));
-    return v;
-  };
+  const volume = (h: ShapeHandle): number => Math.abs(volumeOf(ctx, h));
   const bodies = [...targets, ...tools];
   const fuse = (refine: boolean) =>
     k.booleanOp(
@@ -204,9 +210,8 @@ export function namedBoolean(
   b: Live,
   use: 'tool' | 'target',
   dividers?: readonly ShapeKey[],
-  volumes?: Map<ShapeHandle, number>,
 ): { live: Live; history: OperationHistory } {
-  const evolution = kind === 'fuse' ? refinedFuse(ctx, [a], [b], volumes) : cutEvolution(ctx, kind, a, b);
+  const evolution = kind === 'fuse' ? refinedFuse(ctx, [a], [b]) : cutEvolution(ctx, kind, a, b);
   return namedStep(ctx, namer, kind, a, b, use, evolution, dividers);
 }
 
@@ -355,10 +360,8 @@ export function runOperation(
   // Each tool and each target is told by its faces, followed through every boolean.
   const tracker = new FaceTracker<Tool | Live>();
   for (const t of [...tools, ...targets]) tracker.track(t, adapter.topology(t.shape).faces);
-  // Volumes the feature's fuses measured, for the next fuse to take over.
-  const volumes = new Map<ShapeHandle, number>();
   const boolean = (kind: 'fuse' | 'cut' | 'intersect', a: Live, b: Live, use: 'tool' | 'target'): Live => {
-    const { live, history } = namedBoolean(ctx, namer, kind, a, b, use, undefined, volumes);
+    const { live, history } = namedBoolean(ctx, namer, kind, a, b, use);
     tracker.follow(history);
     return live;
   };
@@ -459,8 +462,8 @@ export function cutTargets(
   let overlaps = false;
   for (const target of targets) {
     const evolution = cutEvolution(ctx, kind, target, tool);
-    const before = Math.abs(ev.kernel.getVolume(target.handle));
-    const after = Math.abs(ev.kernel.getVolume(evolution.result));
+    const before = Math.abs(volumeOf(ctx, target.handle));
+    const after = Math.abs(volumeOf(ctx, evolution.result));
     const overlap = kind === 'cut' ? after < before * (1 - SAME_VOLUME) : after > before * SAME_VOLUME;
     overlaps ||= overlap;
     if (kind === 'cut' && !overlap && meets(ctx, target.handle, tool.handle)) {
