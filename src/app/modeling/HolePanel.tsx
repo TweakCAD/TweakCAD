@@ -27,7 +27,9 @@ import {
   clickEdge,
   clickFace,
   MAX_EDGES,
+  fieldLength,
   newHoleForm,
+  positionTitles,
   readHole,
   removeFace,
   tapDrill,
@@ -136,6 +138,32 @@ export function HolePanel(props: PanelProps) {
     const frame = item && 'key' in item ? await frameOf(item) : null;
     return item && 'key' in item && frame ? { key: item.key, frame } : null;
   };
+  // A field's text in mm, as the feature evaluates it.
+  const lengthOf = () =>
+    panel ? fieldLength(services.editor.document, panel.target.part, panel.target.feature) : undefined;
+
+  // The face's frame, for the position fields' tooltips: which way its own X and Y run.
+  const [faceFrame, setFaceFrame] = useState<FrameDisplay | null>(null);
+  const faceKey = JSON.stringify(panel?.form.face?.reference ?? null);
+  useEffect(() => {
+    let current = true;
+    const read = () =>
+      void shownFace().then((face) => {
+        if (current) setFaceFrame(face?.frame ?? null);
+      });
+    read();
+    const off = services.display.subscribe((s, prev) => {
+      if (s.display !== prev.display) read();
+    });
+    return () => {
+      current = false;
+      off();
+    };
+    // Read again for another face, by its reference.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [faceKey, services]);
+  const titles = positionTitles(faceFrame);
+
   const edgeLines = async (
     face: { key: number; frame: FrameDisplay },
     p: HolePosition,
@@ -178,7 +206,7 @@ export function HolePanel(props: PanelProps) {
       for (const p of face ? positions : []) {
         if (!face || (p.from ?? []).length === 0) continue;
         const lines = await edgeLines(face, p);
-        const uv = shownAt(p, lines);
+        const uv = shownAt(p, lines, lengthOf());
         if (!uv) continue;
         for (const line of lines)
           if (line) segments.push([fromFrame(face.frame, uv), fromFrame(face.frame, footOn(line, uv))]);
@@ -226,7 +254,7 @@ export function HolePanel(props: PanelProps) {
         setHint('A position is measured from two edges at most');
         return;
       }
-      const uv = shownAt(position, await edgeLines(face, position));
+      const uv = shownAt(position, await edgeLines(face, position), lengthOf());
       distance = uv ? round(distanceFrom(line, uv)) : '0';
     }
     setHint(null);
@@ -340,7 +368,9 @@ export function HolePanel(props: PanelProps) {
         empty="Click a flat face where the hole goes"
       />
       <div style={styles.section}>
-        <div style={styles.sectionLabel}>Positions {form.positions.length > 0 ? `(${form.positions.length})` : ''}</div>
+        <div style={styles.sectionLabel}>
+          Positions on the face {form.positions.length > 0 ? `(${form.positions.length})` : ''}
+        </div>
         {form.positions.length === 0 && <div style={styles.emptyHint}>Click on the face</div>}
         {form.positions.map((p, i) => (
           <div key={p.id}>
@@ -366,16 +396,22 @@ export function HolePanel(props: PanelProps) {
                 <span style={{ ...styles.unit, flex: 1 }}>Linked point</span>
               ) : (
                 <>
-                  <span style={styles.unit}>X</span>
+                  <span style={styles.unit} title={titles.x}>
+                    X
+                  </span>
                   <input
                     aria-label={`Position ${i + 1} x`}
+                    title={titles.x}
                     style={{ ...styles.input, width: 70, height: 24 }}
                     value={p.x}
                     onChange={(e) => setPosition(i, { x: e.target.value })}
                   />
-                  <span style={styles.unit}>Y</span>
+                  <span style={styles.unit} title={titles.y}>
+                    Y
+                  </span>
                   <input
                     aria-label={`Position ${i + 1} y`}
+                    title={titles.y}
                     style={{ ...styles.input, width: 70, height: 24 }}
                     value={p.y}
                     onChange={(e) => setPosition(i, { y: e.target.value })}

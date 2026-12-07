@@ -129,17 +129,19 @@ export function fieldNumber(text: string): number | null {
  * Where a position lies in the face frame, from its X and Y and the lines
  * of the edges it is measured from (`lines[j]` for `from[j]`, null where the
  * display does not show one); null when that cannot be read off the fields.
+ * `length` reads a field's text in mm (by default, a plain number only).
  */
 export function shownAt(
   p: { x: string; y: string; kept?: unknown; from?: readonly { distance: string }[] },
   lines: readonly (EdgeLine | null)[],
+  length: (text: string) => number | null = fieldNumber,
 ): Vec2 | null {
   const from = (p.from ?? []).flatMap((f, j) => {
     const line = lines[j];
-    const d = fieldNumber(f.distance);
+    const d = length(f.distance);
     return line && d !== null ? [{ line, d }] : [];
   });
-  const [x, y] = [fieldNumber(p.x), fieldNumber(p.y)];
+  const [x, y] = [length(p.x), length(p.y)];
   if (from.length < 2 && (p.kept !== undefined || x === null || y === null)) return null;
   return measuredAt([x ?? 0, y ?? 0], from);
 }

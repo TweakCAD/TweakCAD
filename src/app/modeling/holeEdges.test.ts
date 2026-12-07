@@ -94,3 +94,12 @@ describe('a measured position', () => {
     expect(shownAt({ ...p, kept: {} }, [left, front])).toEqual([expect.closeTo(10, 9), expect.closeTo(15, 9)]);
   });
 });
+
+describe('a position with expressions in its fields', () => {
+  it('lies where its fields come to, read by the given length reader', () => {
+    const p = { x: 'h / 2', y: '0 mm', from: [] };
+    expect(shownAt(p, [])).toBeNull();
+    const length = (text: string) => (text === 'h / 2' ? 15 : fieldNumber(text));
+    expect(shownAt(p, [], length)).toEqual([15, 0]);
+  });
+});
