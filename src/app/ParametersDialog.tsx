@@ -34,6 +34,7 @@ import {
   parametersOf,
   plainRow,
   previewText,
+  removeConfiguration,
   removeConfigurationRow,
   renameConfigurationRow,
   setActiveConfiguration,
@@ -243,12 +244,16 @@ export function ParameterRow({
   const unit = unitOf(p.kind);
   // A parameter the active configuration row sets shows that row's value; it is edited in the configurations table.
   const configured = 'part' in scope ? activeOverride(doc, scope.part, p) : null;
+  // The parameter that chooses a configuration's row goes with the configuration.
+  const chosen =
+    input && 'part' in scope ? configurationsOf(doc, scope.part).find((c) => c.input.id === p.id) : undefined;
   const remove = () => {
-    void ask({ title: `Delete "${p.name}"?`, confirmLabel: 'Delete', cancelLabel: 'Cancel', tone: 'danger' }).then(
-      (yes) => {
-        if (yes) run('Remove', editor.dispatch({ type: 'removeParameter', parameter: p.id }));
-      },
-    );
+    const title = chosen ? `Delete "${p.name}" and its configurations?` : `Delete "${p.name}"?`;
+    void ask({ title, confirmLabel: 'Delete', cancelLabel: 'Cancel', tone: 'danger' }).then((yes) => {
+      if (!yes) return;
+      if (chosen && 'part' in scope) run('Remove configurations', removeConfiguration(editor, scope.part, chosen));
+      else run('Remove', editor.dispatch({ type: 'removeParameter', parameter: p.id }));
+    });
   };
   return (
     <>
@@ -608,7 +613,18 @@ function Configurations({
       </div>
     );
   }
+  const removeAll = (c: ConfigurationView) => {
+    void ask({
+      title: 'Delete the configurations?',
+      confirmLabel: 'Delete',
+      cancelLabel: 'Cancel',
+      tone: 'danger',
+    }).then((yes) => {
+      if (yes) run('Remove configurations', removeConfiguration(editor, part, c));
+    });
+  };
   const remove = (c: ConfigurationView, option: string) => {
+    if (c.rows.length === 1) return removeAll(c);
     void ask({
       title: `Delete configuration "${option}"?`,
       confirmLabel: 'Delete',
@@ -627,16 +643,21 @@ function Configurations({
           <div key={c.id} style={styles.section}>
             <div style={styles.sectionHeader}>
               <div style={{ ...styles.sectionTitle, marginBottom: 0 }}>Configurations ({c.input.name})</div>
-              {plain !== null && (
-                <button
-                  type="button"
-                  style={styles.smallButton}
-                  title="Use the parameters' own values"
-                  onClick={() => run('Configuration', setActiveConfiguration(editor, c, plain))}
-                >
-                  Clear active
+              <span style={styles.sectionButtons}>
+                {plain !== null && (
+                  <button
+                    type="button"
+                    style={styles.smallButton}
+                    title="Use the parameters' own values"
+                    onClick={() => run('Configuration', setActiveConfiguration(editor, c, plain))}
+                  >
+                    Clear active
+                  </button>
+                )}
+                <button type="button" style={styles.smallButton} onClick={() => removeAll(c)}>
+                  Delete configurations
                 </button>
-              )}
+              </span>
             </div>
             <table style={styles.table}>
               <thead>
@@ -826,6 +847,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   section: { marginTop: 14, paddingTop: 10, borderTop: `1px solid ${T.borderSubtle}` },
   sectionHeader: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+  sectionButtons: { display: 'flex', gap: 6 },
   sectionTitle: {
     fontSize: 11,
     fontWeight: 600,

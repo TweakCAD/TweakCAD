@@ -776,6 +776,31 @@ describe('configurations', () => {
     expect(has(editor, configuration.id)).toBe(false);
   });
 
+  it("removes a parameter a configuration row sets, with its column, and refuses one that chooses a configuration's row", () => {
+    const { editor, ids, t } = setup();
+    const gap = t.parameter('gap', '1 mm');
+    run(editor, { type: 'addParameter', table: ids.partTable, parameter: gap });
+    const rows = () => at(editor, ids.configuration).rows as Json[];
+    const large = rows()[1] as Json;
+    run(editor, {
+      type: 'editConfigurationRow',
+      configuration: ids.configuration,
+      option: 'large',
+      set: {
+        overrides: [
+          ...(large.overrides as Json[]),
+          { value: { target: { parameter: { id: gap.id } }, def: t.val('2 mm').def } },
+        ],
+      },
+    });
+    run(editor, { type: 'removeParameter', parameter: gap.id as string });
+    expect(rows().map((r) => (r.overrides as Json[]).length)).toEqual([1, 1]);
+    expect(readDocument(editor.document).refused).toBe(false);
+    expect(refused(editor, { type: 'removeParameter', parameter: ids.size }).error.message).toBe(
+      'size chooses the rows of a configuration; remove the configuration first',
+    );
+  });
+
   it('refuses a configuration override of the input parameter', () => {
     const { editor, ids, t } = setup();
     const row = {

@@ -16,6 +16,7 @@ import {
   parametersOf,
   plainRow,
   previewText,
+  removeConfiguration,
   removeConfigurationRow,
   renameConfigurationRow,
   setActiveConfiguration,
@@ -205,6 +206,28 @@ describe('configurations', () => {
     ok(setConfigurationOverride(editor, part, configurationsOf(editor.document, part)[0]!, 'M3x10', length, ''));
     expect(configurationsOf(editor.document, part)[0]?.rows[1]?.overrides.size).toBe(0);
     clean(editor);
+  });
+});
+
+describe('removing configurations', () => {
+  it('removes a configuration and its input as one step, the part keeping the values its active row gives', () => {
+    const { editor, part } = setup();
+    ok(addParameter(editor, { part }, 'phoneT', 'length', '11'));
+    ok(addConfiguration(editor, part));
+    ok(addConfigurationRow(editor, configurationsOf(editor.document, part)[0]!, 'L'));
+    const phoneT = parametersOf(editor.document, { part }).find((p) => p.name === 'phoneT') as ParameterView;
+    ok(setConfigurationOverride(editor, part, configurationsOf(editor.document, part)[0]!, 'L', phoneT, '14'));
+    ok(setActiveConfiguration(editor, configurationsOf(editor.document, part)[0]!, 'L'));
+
+    ok(removeConfiguration(editor, part, configurationsOf(editor.document, part)[0]!));
+    expect(editor.store.undoLabel()).toBe('Remove configurations');
+    expect(configurationsOf(editor.document, part)).toEqual([]);
+    expect(parametersOf(editor.document, { part }).map((p) => [p.name, p.text])).toEqual([['phoneT', '14 mm']]);
+    clean(editor);
+
+    editor.undo();
+    expect(configurationsOf(editor.document, part)[0]?.active).toBe('L');
+    expect(parametersOf(editor.document, { part }).find((p) => p.name === 'phoneT')?.text).toBe('11 mm');
   });
 });
 

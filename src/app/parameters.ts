@@ -540,6 +540,34 @@ export function removeConfigurationRow(editor: Editor, c: ConfigurationView, opt
   );
 }
 
+/**
+ * Removes a configuration and the parameter that chooses its row, as one
+ * step; the part keeps what the active row gives: each value it overrides
+ * takes the row's expression as its own, so the model stays as it is.
+ */
+export function removeConfiguration(editor: Editor, part: string, c: ConfigurationView): CommandResult {
+  const row = ((partOf(editor.document, part)?.configurations as Json[] | undefined) ?? []).find((x) => x.id === c.id)
+    ?.rows as Json[] | undefined;
+  const active = row?.find((r) => ((r.option as Json).equals as Json).literal === c.active);
+  const params = parametersOf(editor.document, { part }).concat(parametersOf(editor.document, { document: true }));
+  return asResult(() =>
+    editor.transaction('Remove configurations', () => {
+      for (const o of (active?.overrides as Json[] | undefined) ?? []) {
+        const v = o.value as Json;
+        const target = v.target as Json;
+        const parameter = (target.parameter as Json | undefined)?.id;
+        const value =
+          parameter !== undefined
+            ? params.find((p) => p.id === parameter)?.value
+            : (target.value as Json | undefined)?.id;
+        if (typeof value === 'string') check(editor.dispatch({ type: 'setValueDef', value, def: v.def as Json }));
+      }
+      check(editor.dispatch({ type: 'removeConfiguration', configuration: c.id }));
+      return check(editor.dispatch({ type: 'removeParameter', parameter: c.input.id }));
+    }),
+  );
+}
+
 /** Sets or clears (empty text) a row's override of a part parameter. */
 export function setConfigurationOverride(
   editor: Editor,
