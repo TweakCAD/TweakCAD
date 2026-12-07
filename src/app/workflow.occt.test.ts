@@ -56,6 +56,7 @@ import {
 } from './modeling/extrude';
 import { profileOf, sketchesOf } from './modeling/profiles';
 import { addSketch } from './modeling/sketch';
+import { beginSketchEditing, closeSketchSession } from './modeling/SketchMode';
 import type { LocateClient } from '@tweakcad/fcstd-import';
 import { importFreeCad } from './io/freecad';
 import { importGeometry, type GeometryClient } from './io/geometry';
@@ -346,11 +347,19 @@ describe('sketch, extrude, sketch on a face, extrude, edit, undo, save', { timeo
     expect(shown.volume).toBeCloseTo(8000 + cylinder, 0);
     expect(close(shown.max, [40, 25, 10], 1e-2)).toBe(true);
 
-    // The rectangle's height becomes 30: the top face moves to y = 30, and the face sketch with it.
+    // The rectangle's height becomes 30 with the sketch open: the model stays as it was and
+    // nothing builds until the sketch is left, then it builds once; the top face moves to y = 30, the face sketch with it.
     const edit = open(s, part, first.feature);
+    beginSketchEditing(s.scheduler);
+    const generation = display.generation;
+    expect(edit.session.setDimension(height.id as string, '25 mm').ok).toBe(true);
     expect(edit.session.setDimension(height.id as string, '30 mm').ok).toBe(true);
-    edit.session.dispose();
+    expect(s.scheduler.busy).toBe(false);
+    expect((await settled(s)).generation).toBe(generation);
+    expect(bodies(s.display.getState().display as Display, part).volume).toBeCloseTo(8000 + cylinder, 0);
+    closeSketchSession(edit.session, s.scheduler);
     display = await settled(s);
+    expect(display.generation).toBe(generation + 1);
     expect(display.pauses).toEqual([]);
     const moved = sketchesOf(display, part).find((x) => x.feature === second.feature)?.frame as FrameDisplay;
     expect(close(moved.origin, [0, 30, 0]) && close(moved.normal, [0, 1, 0])).toBe(true);
@@ -365,13 +374,11 @@ describe('sketch, extrude, sketch on a face, extrude, edit, undo, save', { timeo
     shown = bodies(display, part);
     expect(shown.volume).toBeCloseTo(40 * 30 * 12 + cylinder, 0);
 
-    // Undo the extrude edit and the height, then redo both.
-    s.editor.undo();
-    s.editor.undo();
+    // Undo the extrude edit and both height edits, then redo them.
+    for (let i = 0; i < 3; i++) s.editor.undo();
     display = await settled(s);
     expect(bodies(display, part).volume).toBeCloseTo(8000 + cylinder, 0);
-    s.editor.redo();
-    s.editor.redo();
+    for (let i = 0; i < 3; i++) s.editor.redo();
     display = await settled(s);
     expect(bodies(display, part).volume).toBeCloseTo(40 * 30 * 12 + cylinder, 0);
 

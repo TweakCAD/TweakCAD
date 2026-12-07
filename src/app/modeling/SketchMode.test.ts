@@ -26,13 +26,13 @@ describe('the console while sketching', () => {
     t.click(40, 30);
     t.key('Escape');
     expect(sketchLines()).toEqual([]);
-    closeSketchSession(t.session);
+    closeSketchSession(t.session, { hold: () => undefined });
     expect(sketchLines()).toEqual(['Sketch under-constrained: 4 DOF remaining. Undimensioned: Line 1, Line 2.']);
   });
 
   it('says nothing on leaving a sketch with no degrees of freedom left', () => {
     const t = openTestSession(gcs);
-    closeSketchSession(t.session);
+    closeSketchSession(t.session, { hold: () => undefined });
     expect(sketchLines()).toEqual([]);
   });
 });

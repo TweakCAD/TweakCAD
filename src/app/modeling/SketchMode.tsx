@@ -26,6 +26,7 @@ import {
 import type { SketchSlotProps } from '../AppShell';
 import { consoleLog } from '../console';
 import { isPickedRegion } from '../picking';
+import type { RebuildScheduler } from '../display/scheduler';
 import type { AppServices } from '../services';
 import { settled, startExtrude } from './commands';
 import { regionKeysAt } from './profiles';
@@ -68,14 +69,25 @@ async function selectRegions(
 }
 
 /**
- * Ends a session as sketch mode is left: a sketch left with degrees of
- * freedom says once in the console how many, and what no dimension sizes.
+ * Starts editing with an open session: the model stays as it was until the
+ * sketch is left (the scheduler holds the edits back); the
+ * sketch draws, solves and shades its regions itself.
  */
-export function closeSketchSession(session: SketchSession): void {
+export function beginSketchEditing(scheduler: Pick<RebuildScheduler, 'hold'>): void {
+  scheduler.hold(true);
+}
+
+/**
+ * Ends a session as sketch mode is left: a sketch left with degrees of
+ * freedom says once in the console how many, and what no dimension sizes;
+ * the held edits are then built, once.
+ */
+export function closeSketchSession(session: SketchSession, scheduler: Pick<RebuildScheduler, 'hold'>): void {
   const hint = session.underDefinedHint();
   if (hint !== null) consoleLog('info', hint, 'sketch');
   session.finish();
   session.dispose();
+  scheduler.hold(false);
 }
 
 export function SketchMode({ services, mode, viewport, sessions }: SketchSlotProps & { sessions: SessionStore }) {
@@ -125,6 +137,7 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
         return;
       }
       opened = s;
+      beginSketchEditing(services.scheduler);
       setSession(s);
       sessions.setState({ session: s });
       // A sketch made for File > Import opens with the file's curves.
@@ -138,7 +151,7 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
       if (opened) {
         // Regions selected in the sketch stay selected in the model, for Extrude or Revolve.
         const points = extruding.current ? [] : opened.selectedRegionPoints();
-        closeSketchSession(opened);
+        closeSketchSession(opened, services.scheduler);
         void selectRegions(services, part, feature, points);
       }
       setSession(null);

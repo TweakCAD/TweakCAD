@@ -62,6 +62,28 @@ class ManualEvaluator implements Evaluator {
 const docNamed = (name: string) => ({ ...newDocument({ ids: randomIds(), name }) });
 
 describe('RebuildScheduler', () => {
+  it('holds the editor changes while held, then evaluates the newest once; a hold with no change evaluates nothing', async () => {
+    const evaluator = new ManualEvaluator();
+    const editor = new Editor(docNamed('a'));
+    const scheduler = new RebuildScheduler(evaluator);
+    scheduler.attach(editor.store);
+    await evaluator.finish();
+    scheduler.hold(true);
+    scheduler.hold(false);
+    expect(evaluator.calls).toHaveLength(1);
+    scheduler.hold(true);
+    editor.dispatch({ type: 'renameDocument', name: 'b' });
+    editor.dispatch({ type: 'renameDocument', name: 'c' });
+    expect(evaluator.calls).toHaveLength(1);
+    expect(scheduler.busy).toBe(false);
+    expect(scheduler.store.getState().display?.generation).toBe(1);
+    scheduler.hold(false);
+    expect(evaluator.calls).toHaveLength(2);
+    expect(evaluator.calls[1]?.doc).toBe(editor.document);
+    await evaluator.finish();
+    expect(scheduler.store.getState().display?.generation).toBe(2);
+  });
+
   it('evaluates the current document when it attaches and publishes the display', async () => {
     const evaluator = new ManualEvaluator();
     const editor = new Editor(docNamed('a'));

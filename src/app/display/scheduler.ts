@@ -34,6 +34,11 @@
  * for as a restyle of that display: the worker evaluates nothing and meshes
  * only a body shown for the first time.
  *
+ * While a sketch is edited the scheduler is held (`hold`): the editor's
+ * changes are not evaluated and the display stays the model as it was;
+ * leaving the sketch releases it, and the newest document is evaluated
+ * once.
+ *
  * While busy, the status line shows what the worker reports it is doing
  * (`statusOf`), or what work run through `exclusive` reports (`report`).
  */
@@ -189,6 +194,8 @@ export class RebuildScheduler {
   private base: { document: Doc; revision: number } | null = null;
   private previewDoc: Doc | null = null;
   private beforeScope: BeforeScope | null = null;
+  /** While held: the editor's document when the hold began. */
+  private heldFrom: { document: Doc | null } | null = null;
   /** The document asked for last. */
   private requested: Doc | null = null;
   /** The document the worker's kept evaluation is of, and the generation of its display; null when unknown. */
@@ -289,7 +296,28 @@ export class RebuildScheduler {
   request(document: Doc, revision: number): void {
     if (this.disposed) return;
     this.base = { document, revision };
-    if (this.previewDoc === null) this.show();
+    if (this.previewDoc === null && this.heldFrom === null) this.show();
+  }
+
+  /**
+   * Holds the editor's changes back (true) while a sketch is edited, so
+   * nothing evaluates and the display stays; false releases them, and the
+   * newest document is evaluated if it changed meanwhile.
+   */
+  hold(on: boolean): void {
+    if (this.disposed || on === (this.heldFrom !== null)) return;
+    if (on) {
+      this.heldFrom = { document: this.base?.document ?? null };
+      return;
+    }
+    const changed = this.base !== null && this.base.document !== this.heldFrom?.document;
+    this.heldFrom = null;
+    if (changed && this.previewDoc === null) this.show();
+  }
+
+  /** True while the editor's changes are held back. */
+  get held(): boolean {
+    return this.heldFrom !== null;
   }
 
   /**
