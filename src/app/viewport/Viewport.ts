@@ -461,9 +461,9 @@ export class Viewport {
     this.updateCamera();
   }
 
-  /** Frames the bodies. */
+  /** Frames what is drawn. */
   fitToView(): void {
-    const framing = fitFraming(this.model.bodiesBox(), this.camera.fov);
+    const framing = fitFraming(this.model.shownBox(), this.camera.fov);
     if (!framing) return;
     this.animFraming = null;
     this.target.copy(framing.target);
@@ -471,7 +471,7 @@ export class Viewport {
     this.updateCamera();
   }
 
-  /** Animates to the home angles, framing the bodies (the standard planes when there are none). */
+  /** Animates to the home angles, framing what is drawn (the standard planes when nothing is). */
   resetView(): void {
     this.animateToView(HOME_THETA, HOME_PHI, homeFraming(this.model.framingBox(), this.camera.fov));
   }

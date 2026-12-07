@@ -1273,9 +1273,23 @@ export class ModelScene {
     return box;
   }
 
-  /** What Home frames: the shown bodies, or with none the standard planes (shown or not, for the scale of an empty part). */
+  /** The bounds of everything drawn of the document: bodies, sketches, construction geometry (empty with none). */
+  shownBox(): THREE.Box3 {
+    const box = new THREE.Box3();
+    const part = new THREE.Box3();
+    this.root.updateMatrixWorld(true);
+    this.content.traverseVisible((o) => {
+      const geometry = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+      if (!geometry?.getAttribute('position')) return;
+      geometry.computeBoundingBox();
+      if (geometry.boundingBox) box.union(part.copy(geometry.boundingBox).applyMatrix4(o.matrixWorld));
+    });
+    return box;
+  }
+
+  /** What Home and Fit All frame: what is drawn, or with nothing the standard planes (shown or not, for the scale of an empty part). */
   framingBox(): THREE.Box3 {
-    const box = this.bodiesBox();
+    const box = this.shownBox();
     if (box.isEmpty()) {
       this.root.updateMatrixWorld(true);
       box.setFromObject(this.standard);
