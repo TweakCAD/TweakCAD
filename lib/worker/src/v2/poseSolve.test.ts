@@ -178,6 +178,44 @@ describe('the pose solve', () => {
     expect(out.values[0]?.[0]).toBe(0);
   });
 
+  it('drives a crank-slider through a half turn on the branch it is in, stepping from where the crank was', () => {
+    // A 20 mm crank about the origin, a 60 mm rod, a piston sliding along x: x = 20 cos θ + √(60² − 20² sin² θ).
+    const alongX: Rigid = { position: [0, 0, 0], rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2] };
+    const piston = (theta: number) => {
+      const t = (theta * Math.PI) / 180;
+      return 20 * Math.cos(t) + Math.sqrt(3600 - 400 * Math.sin(t) ** 2);
+    };
+    const input = (theta: number, from?: number): SolveInput => ({
+      bodies: [0, 1, 2].map(() => ({ stored: IDENTITY, grounded: false })),
+      nodes: [0, 1, 2].map((body) => ({ body, offset: IDENTITY })),
+      joints: [
+        {
+          ...revolute('crank', { node: null, frame: IDENTITY }, { node: 0, frame: IDENTITY }, theta),
+          held: true,
+          ...(from !== undefined ? { from: [from] } : {}),
+        },
+        revolute('pin', { node: 0, frame: at(20) }, { node: 1, frame: IDENTITY }, 0),
+        revolute('wrist', { node: 1, frame: at(60) }, { node: 2, frame: IDENTITY }, 0),
+        {
+          id: 'piston',
+          dofs: ['tz'],
+          a: { node: null, frame: alongX },
+          b: { node: 2, frame: alongX },
+          start: [80],
+          limits: [null],
+        },
+      ],
+      relations: [],
+    });
+    // From 0°, in one jump to 180° the closing can land on the other branch; stepping from 0° keeps the piston on its side.
+    const out = solvePose(input(180, 0));
+    expect(out.unsatisfied).toEqual([]);
+    expect(out.values[0]?.[0]).toBe(180);
+    expect(out.values[3]?.[0]).toBeCloseTo(piston(180), 9);
+    const quarter = solvePose(input(90, 0));
+    expect(quarter.values[3]?.[0]).toBeCloseTo(piston(90), 9);
+  });
+
   it("stops a held joint where its own limit or a linked joint's limit stops it", () => {
     const screw = revolute('screw', { node: 0, frame: IDENTITY }, { node: 1, frame: IDENTITY }, 7200);
     const jaw: SolveJoint = {

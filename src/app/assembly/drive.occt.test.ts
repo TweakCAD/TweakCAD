@@ -71,6 +71,13 @@ const stateOf = (s: AppServices, assembly: string, joint: string) =>
     number
   >;
 
+/** A drive of `joint` as the Drive panel asks for it: from where the joint stands. */
+const driveOf = (s: AppServices, assembly: string, joint: string): Drive => ({
+  assembly,
+  joint,
+  from: stateOf(s, assembly, joint),
+});
+
 const driveCommands = (joint: string, state: Record<string, number>): EditorCommand[] => [
   { type: 'editAssemblyRow', row: joint, set: { state } },
 ];
@@ -93,7 +100,7 @@ describe('Drive Joint', { timeout: 180_000 }, () => {
     const crank = joint('revolute');
     const slider = joint('slider');
     for (const theta of [0, 90, 180, 0]) {
-      const drive = { assembly, joint: crank };
+      const drive = driveOf(s, assembly, crank);
       expect(await commitSolved(s, 'Drive', driveCommands(crank, { rz: theta }), () => true, { drive })).toEqual({
         ok: true,
       });
@@ -101,7 +108,7 @@ describe('Drive Joint', { timeout: 180_000 }, () => {
       expect(stateOf(s, assembly, slider).tz).toBeCloseTo(20 * Math.sin((theta * Math.PI) / 180) - 10, 6);
     }
     // The slider drives the crank: from 0°, the yoke at 0 mm puts it at 30°.
-    const bySlider = { assembly, joint: slider };
+    const bySlider = driveOf(s, assembly, slider);
     const slid = await commitSolved(s, 'Drive', driveCommands(slider, { tz: 0 }), () => true, { drive: bySlider });
     expect(slid).toEqual({ ok: true });
     expect(stateOf(s, assembly, slider).tz).toBe(0);
@@ -117,11 +124,31 @@ describe('Drive Joint', { timeout: 180_000 }, () => {
     expect(s.editor.document).toEqual(before);
   });
 
+  it('drives a crank-slider through a whole turn, the piston staying on its side of the crank', async () => {
+    const { s, assembly, joint } = await opened('crank-slider.cadjson');
+    const crank = joint('revolute');
+    const slider = joint('slider');
+    const start = stateOf(s, assembly, slider).tz;
+    // 20 mm crank, 60 mm rod: the piston's travel from where it stands at 0°.
+    const travel = (theta: number) => {
+      const t = (theta * Math.PI) / 180;
+      return 20 * Math.cos(t) + Math.sqrt(3600 - 400 * Math.sin(t) ** 2) - 80;
+    };
+    for (const theta of [90, 180, 270, 0]) {
+      const drive = driveOf(s, assembly, crank);
+      expect(await commitSolved(s, 'Drive', driveCommands(crank, { rz: theta }), () => true, { drive })).toEqual({
+        ok: true,
+      });
+      expect(stateOf(s, assembly, crank).rz).toBe(theta);
+      expect(Math.abs(stateOf(s, assembly, slider).tz - start)).toBeCloseTo(Math.abs(travel(theta)), 6);
+    }
+  });
+
   it("stops the vise's screw where the jaw reaches its limit, and says so", async () => {
     const { s, assembly, joint } = await opened('bench-vise.cadjson');
     const screw = joint('revolute');
     const jaw = joint('slider');
-    const drive = { assembly, joint: screw };
+    const drive = driveOf(s, assembly, screw);
     const lead = 1.75 / 360;
     expect(await previewed(s, drive, { rz: 7200 })).toEqual({
       refusal: null,

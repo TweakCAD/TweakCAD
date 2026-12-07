@@ -446,7 +446,17 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
         if (range[0] > range[1]) throw new FeaturePause(`the ${dof} limits of the joint are the wrong way round`);
         return range;
       });
-      joints.push({ id: jid, dofs, a, b, start, limits, ...(held ? { held: true } : {}) });
+      const from = ev.drive?.assembly === id && ev.drive.joint === jid ? ev.drive.from : undefined;
+      joints.push({
+        id: jid,
+        dofs,
+        a,
+        b,
+        start,
+        limits,
+        ...(held ? { held: true } : {}),
+        ...(from ? { from: dofs.map((dof, k) => from[dof] ?? (start[k] as number)) } : {}),
+      });
       jointRows.push(row);
     } catch (e) {
       pause(jid, e);

@@ -59,11 +59,13 @@ const SPEC: AssemblyPanelSpec<DriveForm> = {
       state[dof] = n;
     }
     const asm = assemblyOf(editor.document, assembly);
+    // Driven from where it stands, so the mechanism stays on its branch.
+    const from = rowsOf(asm, 'joints').find((j) => j.id === form.joint)?.state as Record<string, number> | undefined;
     return {
       ok: true,
       commands: [{ type: 'editAssemblyRow', row: form.joint, set: { state } }],
       label: `Drive ${asm ? jointLabel(asm, form.joint) : 'joint'}`,
-      drive: { assembly, joint: form.joint },
+      drive: { assembly, joint: form.joint, ...(from ? { from } : {}) },
     };
   },
 };

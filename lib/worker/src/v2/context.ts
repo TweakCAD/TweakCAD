@@ -135,6 +135,8 @@ export interface CosmeticThread {
 export interface Drive {
   assembly: string;
   joint: string;
+  /** Its values before the drive: the solve steps it from there, so the mechanism stays on the branch it is in. */
+  from?: Record<string, number>;
 }
 
 /** How a driven joint's solve came out: whether every joint held, and the degrees of freedom a limit stopped short. */

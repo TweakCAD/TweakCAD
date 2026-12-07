@@ -46,6 +46,12 @@ export interface SolveJoint {
   limits: ([number, number] | null)[];
   /** Held at its start, within what limits allow: a driven or locked joint, which the solve does not move. */
   held?: boolean;
+  /**
+   * Where a held joint is driven from (its values before the drive): the
+   * solve steps it from there to its start, closing the loop at each step,
+   * so the mechanism stays on the branch it is in.
+   */
+  from?: number[];
 }
 
 /** `value(joint b, dof b) = ratio × value(joint a, dof a)`. */
@@ -79,6 +85,8 @@ const DEG = Math.PI / 180;
 const TOLERANCE = 1e-9;
 const ITERATIONS = 100;
 const STEP = 1e-7;
+/** The largest step a driven joint takes between two closings of its loop: degrees, and mm. */
+const DRIVE_STEP = { r: 5, t: 2 };
 
 /** A joint's motion (12.1): translations along the frame's axes, then turns about the moved axes, z, then y, then x. */
 export function jointMotion(dofs: readonly string[], q: readonly number[]): Rigid {
@@ -282,48 +290,75 @@ export function solvePose(input: SolveInput): SolveOutput {
   );
   const norm = (r: readonly number[]) => Math.max(0, ...r.map(Math.abs));
   let current = residuals(q);
-  for (let iteration = 0; iteration < ITERATIONS && norm(current.r) > TOLERANCE && vars.length > 0; iteration++) {
-    // The Jacobian by forward differences in each joint value.
-    const columns = vars.map(({ joint, dof }) => {
-      const row = q[joint] as number[];
-      const saved = row[dof] as number;
-      row[dof] = saved + STEP;
-      const moved = residuals(q).r;
-      row[dof] = saved;
-      return moved.map((v, i) => (v - (current.r[i] as number)) / STEP);
-    });
-    const m = current.r.length;
-    const jjt = Array.from({ length: m }, (_, a) =>
-      Array.from(
-        { length: m },
-        (_, b) =>
-          columns.reduce((sum, col) => sum + (col[a] as number) * (col[b] as number), 0) + (a === b ? 1e-12 : 0),
-      ),
-    );
-    const y = linearSolve(
-      jjt,
-      current.r.map((v) => -v),
-    );
-    const delta = columns.map((col) => col.reduce((sum, c, i) => sum + c * (y[i] as number), 0));
-    // Halve the step until the mismatch shrinks.
-    let factor = 1;
-    let accepted = false;
-    const start = q.map((row) => [...row]);
-    for (let tries = 0; tries < 30 && !accepted; tries++, factor /= 2) {
-      vars.forEach(({ joint, dof }, k) => {
+  // Gauss–Newton steps of least norm in the joints not held, until the mismatch vanishes or stops shrinking.
+  const close = () => {
+    for (let iteration = 0; iteration < ITERATIONS && norm(current.r) > TOLERANCE && vars.length > 0; iteration++) {
+      // The Jacobian by forward differences in each joint value.
+      const columns = vars.map(({ joint, dof }) => {
         const row = q[joint] as number[];
-        row[dof] = within(joint, dof, ((start[joint] as number[])[dof] as number) + factor * (delta[k] as number));
+        const saved = row[dof] as number;
+        row[dof] = saved + STEP;
+        const moved = residuals(q).r;
+        row[dof] = saved;
+        return moved.map((v, i) => (v - (current.r[i] as number)) / STEP);
       });
-      const next = residuals(q);
-      if (norm(next.r) < norm(current.r)) {
-        current = next;
-        accepted = true;
+      const m = current.r.length;
+      const jjt = Array.from({ length: m }, (_, a) =>
+        Array.from(
+          { length: m },
+          (_, b) =>
+            columns.reduce((sum, col) => sum + (col[a] as number) * (col[b] as number), 0) + (a === b ? 1e-12 : 0),
+        ),
+      );
+      const y = linearSolve(
+        jjt,
+        current.r.map((v) => -v),
+      );
+      const delta = columns.map((col) => col.reduce((sum, c, i) => sum + c * (y[i] as number), 0));
+      // Halve the step until the mismatch shrinks.
+      let factor = 1;
+      let accepted = false;
+      const start = q.map((row) => [...row]);
+      for (let tries = 0; tries < 30 && !accepted; tries++, factor /= 2) {
+        vars.forEach(({ joint, dof }, k) => {
+          const row = q[joint] as number[];
+          row[dof] = within(joint, dof, ((start[joint] as number[])[dof] as number) + factor * (delta[k] as number));
+        });
+        const next = residuals(q);
+        if (norm(next.r) < norm(current.r)) {
+          current = next;
+          accepted = true;
+        }
+      }
+      if (!accepted) {
+        q.forEach((row, i) => row.splice(0, row.length, ...(start[i] as number[])));
+        break;
       }
     }
-    if (!accepted) {
-      q.forEach((row, i) => row.splice(0, row.length, ...(start[i] as number[])));
-      break;
+  };
+  // A driven joint steps from where it was to where it is driven, the loop closing at each step: it stays on its branch.
+  const driven = joints.flatMap((j, joint) =>
+    j.held && j.from
+      ? [{ joint, from: j.dofs.map((_, k) => within(joint, k, j.from?.[k] ?? 0)), to: [...(q[joint] as number[])] }]
+      : [],
+  );
+  const steps = Math.max(
+    0,
+    ...driven.flatMap(({ joint, from, to }) =>
+      from.map((f, k) => {
+        const kind = ((joints[joint] as SolveJoint).dofs[k] as string).startsWith('t') ? 't' : 'r';
+        return Math.ceil(Math.abs((to[k] as number) - f) / DRIVE_STEP[kind]);
+      }),
+    ),
+  );
+  for (let step = 0; step <= steps; step++) {
+    for (const { joint, from, to } of driven) {
+      const row = q[joint] as number[];
+      from.forEach((f, k) => (row[k] = steps === 0 ? (to[k] as number) : f + (((to[k] as number) - f) * step) / steps));
     }
+    current = residuals(q);
+    close();
+    if (norm(current.r) > TOLERANCE) break;
   }
 
   const unsatisfied = [
