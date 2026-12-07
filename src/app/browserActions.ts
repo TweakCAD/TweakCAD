@@ -134,3 +134,53 @@ export function bodyGroups<B extends { feature: string }>(
   }
   return out;
 }
+
+/** What a click on a body row does: one row selected or toggled, or with Shift a range of rows. */
+export type BodyRowClick<T> = { one: T; toggle: boolean; anchor: T } | { range: T[]; anchor: T };
+
+/**
+ * A click on body row `row` of a list shown in `order` (rows by their
+ * identity, which outlives a rebuild's keys): with Shift, every row from
+ * `anchor` (the row clicked last without Shift) to this one, both included,
+ * the anchor staying; with no anchor in the list, this row alone. Otherwise
+ * one row, toggled with Ctrl, which becomes the anchor.
+ */
+export function bodyRowClick<T>(
+  order: readonly T[],
+  anchor: T | null,
+  row: T,
+  mods: { shift: boolean; toggle: boolean },
+): BodyRowClick<T> {
+  if (!mods.shift) return { one: row, toggle: mods.toggle, anchor: row };
+  const from = anchor === null ? -1 : order.indexOf(anchor);
+  const to = order.indexOf(row);
+  if (from < 0 || to < 0) return { range: [row], anchor: row };
+  return { range: order.slice(Math.min(from, to), Math.max(from, to) + 1), anchor: anchor as T };
+}
+
+/**
+ * A click on a body row of `rows` (as shown, by id and display key): the
+ * anchor to keep (an id), and with Shift the keys of the range. The anchor
+ * is an id because a rebuild (a panel's preview) gives every body a new key.
+ */
+export function bodyRowsClick(
+  rows: readonly { id: string; key: number }[],
+  anchor: string | null,
+  row: { id: string; key: number },
+  mods: { shift: boolean; toggle: boolean },
+): { anchor: string; range: number[] | null } {
+  const click = bodyRowClick(
+    rows.map((r) => r.id),
+    anchor,
+    row.id,
+    mods,
+  );
+  const range = 'range' in click ? rows.filter((r) => click.range.includes(r.id)).map((r) => r.key) : null;
+  return { anchor: click.anchor, range };
+}
+
+/** A selection with the bodies `keys` added, each once. */
+export function withRange<I extends object>(items: readonly I[], keys: readonly number[]): (I | { key: number })[] {
+  const has = (k: number) => items.some((i) => 'key' in i && (i as { key: unknown }).key === k && !('instance' in i));
+  return [...items, ...keys.filter((k) => !has(k)).map((key) => ({ key }))];
+}

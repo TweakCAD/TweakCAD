@@ -75,6 +75,12 @@ export function takeClicks(
   let down: { x: number; y: number } | null = null;
   let dragging = false;
   const handler = (e: ViewportPointer): boolean => {
+    // An item chosen from the Select Other list is a click on it, made on the display shown.
+    if (e.type === 'choose') {
+      dropWaitingClick(viewport);
+      onClick(e.item ?? null, e);
+      return true;
+    }
     if (e.type === 'move') {
       if (dragging) viewport.requestRender();
       else if (!down) onMove?.(e);

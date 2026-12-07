@@ -46,10 +46,10 @@ describe('starting a profile tool with nothing chosen', () => {
     return { services, ids };
   }
 
-  it('guesses the last sketch with a region for Extrude, but leaves Sweep and Loft without a profile', () => {
+  it('opens Extrude to guess its sketch once the model is shown, but leaves Sweep and Loft without a profile', () => {
     const extrude = withSketch();
     expect(startProfileFeature(extrude.services, 'extrude', 'Extrude')).toEqual({ ok: true });
-    expect(extrude.services.app.getState().panel).toEqual({ kind: 'extrude', from: extrude.ids.sketch });
+    expect(extrude.services.app.getState().panel).toEqual({ kind: 'extrude', guess: true });
     for (const kind of ['sweep', 'loft']) {
       const other = withSketch();
       expect(startProfileFeature(other.services, kind, kind, undefined, undefined, false)).toEqual({ ok: true });

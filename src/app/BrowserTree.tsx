@@ -61,7 +61,7 @@ import {
   featureTypeColors,
   getFeatureIcon,
 } from '../icons/cadIcons.tsx';
-import { bodyGroups, componentsOf, rowOf } from './browserActions';
+import { bodyGroups, bodyRowsClick, componentsOf, rowOf } from './browserActions';
 import {
   dropCommand,
   folderTree,
@@ -314,6 +314,8 @@ export interface BrowserTreeProps {
   onSelectDatum: (name: StandardDatum, additive: boolean) => void;
   onSelectFeature: (feature: string, additive: boolean) => void;
   onSelectBody: (key: number, additive: boolean) => void;
+  /** A Shift-click on a body row: the rows from the one clicked last to this one. */
+  onSelectBodies?: (keys: number[]) => void;
   onFeatureAction: (action: FeatureAction, feature: string) => void;
   /** A part's joint origin (7.1) opened for editing, or deleted. */
   onJointOrigin?: (part: string, origin: string, action: 'edit' | 'delete') => void;
@@ -362,6 +364,8 @@ export function BrowserTree(props: BrowserTreeProps) {
   const toggle = toggleNode;
   const [menu, setMenu] = useState<{ feature: string; entries: MenuEntry[]; x: number; y: number } | null>(null);
   const [bodyMenu, setBodyMenu] = useState<BodyMenu | null>(null);
+  /** The body row clicked last without Shift: where a Shift-click's range starts. */
+  const [bodyAnchor, setBodyAnchor] = useState<string | null>(null);
   /** The body whose name is being edited in its row. */
   const [renamingBody, setRenamingBody] = useState<string | null>(null);
   const [importMenu, setImportMenu] = useState<{
@@ -1027,8 +1031,16 @@ export function BrowserTree(props: BrowserTreeProps) {
                 defaultIcon={defaultColor.icon}
                 depth={rowDepth}
                 selected={b.key >= 0 && props.selectedKeys.has(b.key)}
-                onClick={(additive) => {
-                  if (b.key >= 0) props.onSelectBody(b.key, additive);
+                onClick={(mods) => {
+                  if (b.key < 0) return;
+                  // Rows by identity: a preview's rebuild gives every body a new key.
+                  const rows = bodyGroups(part.features, part.bodies)
+                    .flatMap((g) => ('body' in g ? [g.body] : g.bodies))
+                    .filter((r) => r.key >= 0);
+                  const click = bodyRowsClick(rows, bodyAnchor, b, mods);
+                  setBodyAnchor(click.anchor);
+                  if (click.range && props.onSelectBodies) props.onSelectBodies(click.range);
+                  else props.onSelectBody(b.key, mods.shift || mods.toggle);
                 }}
                 onContextMenu={(e) => {
                   e.preventDefault();
@@ -1726,7 +1738,7 @@ function BodyRowView({
   defaultIcon: string;
   depth: number;
   selected: boolean;
-  onClick: (additive: boolean) => void;
+  onClick: (mods: { shift: boolean; toggle: boolean }) => void;
   onContextMenu: (e: React.MouseEvent) => void;
   /** Absent for a solid of a shape holding several, which shows and hides as the shape does. */
   onToggleVisible?: () => void;
@@ -1748,7 +1760,7 @@ function BodyRowView({
           borderLeft: selected ? `2px solid ${T.accent}` : '2px solid transparent',
           opacity: body.visible ? 1 : 0.45,
         }}
-        onClick={(e) => onClick(e.shiftKey || e.ctrlKey || e.metaKey)}
+        onClick={(e) => onClick({ shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey })}
         onDoubleClick={onStartRename}
         onContextMenu={onContextMenu}
         onMouseEnter={(e) => {

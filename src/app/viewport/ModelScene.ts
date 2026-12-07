@@ -43,6 +43,7 @@ import {
   CONSTRUCTION_OUTLINE,
   CONSTRUCTION_PLANE_SIZE,
   GHOST_OPACITY,
+  FAULT,
   ORDER,
   PICK_PIXELS,
   PRESELECTION,
@@ -214,6 +215,9 @@ export class ModelScene {
   private hover: SelectionItem | null = null;
   private selectionOverlays: THREE.Object3D[] = [];
   private hoverOverlays: THREE.Object3D[] = [];
+  /** Entities a feature could not build at (a fillet's failing edges), drawn red. */
+  private faults: readonly SelectionItem[] = [];
+  private faultOverlays: THREE.Object3D[] = [];
   /** The planes bodies are cut by (a section view), or null. */
   private clipping: THREE.Plane[] | null = null;
   private readonly stencilBack = stencilMaterial(THREE.BackSide, THREE.IncrementWrapStencilOp);
@@ -682,8 +686,10 @@ export class ModelScene {
     this.removeGhosts();
     disposeOverlays(this.selectionOverlays);
     disposeOverlays(this.hoverOverlays);
+    disposeOverlays(this.faultOverlays);
     this.selectionOverlays = [];
     this.hoverOverlays = [];
+    this.faultOverlays = [];
     const kept = new Set<THREE.Material>();
     if (spare) {
       for (const entry of this.bodies) {
@@ -952,6 +958,63 @@ export class ModelScene {
   }
 
   /**
+   * Everything under `raycaster`'s ray the pick filter takes, hidden or
+   * not, nearest first, each once and at most `limit`: what Select Other
+   * lists. Faces behind faces, edges out of sight, regions under a body
+   * and standard planes behind faces all count; points and lines are held
+   * to the same screen tolerance as a click, and a section's cut-away side
+   * is left out.
+   */
+  pickAll(
+    raycaster: THREE.Raycaster,
+    threshold: number,
+    pixelAt?: (point: THREE.Vector3) => number,
+    limit = 12,
+  ): SelectionItem[] {
+    raycaster.params.Line = { threshold };
+    raycaster.params.Points = { threshold };
+    const targets = [...this.pickables, ...this.standardMeshes.values()].filter((o) => {
+      const tag = o.userData.pick as PickTag;
+      return this.filter.has(tag.kind) && shown(o);
+    });
+    const clipping = this.clipping;
+    // A face turned away from the eye (the far side of a body) is under the ray too.
+    const faceMaterials = new Map<THREE.Material, THREE.Side>();
+    for (const o of targets) {
+      if ((o.userData.pick as PickTag).kind !== 'face') continue;
+      const m = (o as THREE.Mesh).material;
+      for (const material of Array.isArray(m) ? m : [m]) faceMaterials.set(material, material.side);
+    }
+    for (const material of faceMaterials.keys()) material.side = THREE.DoubleSide;
+    let hits: THREE.Intersection[];
+    try {
+      hits = raycaster.intersectObjects(targets, false);
+    } finally {
+      for (const [material, side] of faceMaterials) material.side = side;
+    }
+    const out: SelectionItem[] = [];
+    for (const h of hits) {
+      const tag = h.object.userData.pick as PickTag;
+      if (tag.kind === 'face' && !faceShown(h)) continue;
+      if (
+        clipping &&
+        (tag.kind === 'face' || tag.kind === 'edge' || tag.kind === 'vertex') &&
+        !clipping.every((p) => p.distanceToPoint(h.point) >= -1e-6)
+      )
+        continue;
+      if (h.object instanceof THREE.Points || h.object instanceof THREE.Line) {
+        const away = h.object instanceof THREE.Points ? (h.distanceToRay ?? 0) : raycaster.ray.distanceToPoint(h.point);
+        if (pixelAt && away / pixelAt(h.point) > PICK_PIXELS) continue;
+      }
+      const item = itemOf(tag, h);
+      if (!item || out.some((o) => sameItem(o, item))) continue;
+      out.push(item);
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  /**
    * True when no shown face of `faces`, on the side of a section that is
    * kept, lies between `eye` and `point`: the point is drawn, not hidden.
    */
@@ -1002,6 +1065,14 @@ export class ModelScene {
     this.refreshHighlights();
   }
 
+  /** Draws the entities `keys` red: where the feature a panel shows could not build. */
+  setFaults(keys: readonly Key[]): void {
+    if (keys.length === this.faults.length && keys.every((k, i) => sameItem(this.faults[i] ?? null, { key: k })))
+      return;
+    this.faults = keys.map((key) => ({ key }));
+    this.refreshHighlights();
+  }
+
   setHover(item: SelectionItem | null): void {
     if (sameItem(this.hover, item)) return;
     this.hover = item;
@@ -1014,6 +1085,8 @@ export class ModelScene {
   private refreshHighlights(): void {
     disposeOverlays(this.selectionOverlays);
     disposeOverlays(this.hoverOverlays);
+    disposeOverlays(this.faultOverlays);
+    this.faultOverlays = this.overlays(this.faults, FAULT);
     this.selectionOverlays = this.overlays(this.selection, SELECTION);
     this.hoverOverlays =
       this.hover && !this.selection.some((s) => sameItem(s, this.hover))
@@ -1070,7 +1143,7 @@ export class ModelScene {
     this.moved = matrix && keys.length > 0 ? { keys: new Set(keys), matrix: matrix.clone() } : null;
     const objects = this.movedObjects(before?.keys ?? new Set());
     for (const o of objects) this.place(o, null);
-    this.placeMoved([...this.selectionOverlays, ...this.hoverOverlays]);
+    this.placeMoved([...this.selectionOverlays, ...this.hoverOverlays, ...this.faultOverlays]);
   }
 
   private movedObjects(keys: ReadonlySet<Key>, overlays: readonly THREE.Object3D[] = []): Set<THREE.Object3D> {
@@ -1080,7 +1153,7 @@ export class ModelScene {
       out.add(mesh);
       if (edges) out.add(edges);
     }
-    for (const o of [...this.selectionOverlays, ...this.hoverOverlays, ...overlays])
+    for (const o of [...this.selectionOverlays, ...this.hoverOverlays, ...this.faultOverlays, ...overlays])
       if (out.has(o.userData.source as THREE.Object3D)) out.add(o);
     return out;
   }
@@ -1176,9 +1249,13 @@ export class ModelScene {
     return this.bodies.flatMap((b) => b.threads);
   }
 
-  /** Highlights present for the selection and the hover, for tests and debugging. */
-  get overlayCount(): { selection: number; hover: number } {
-    return { selection: this.selectionOverlays.length, hover: this.hoverOverlays.length };
+  /** Highlights present for the selection, the hover and the faults, for tests and debugging. */
+  get overlayCount(): { selection: number; hover: number; faults: number } {
+    return {
+      selection: this.selectionOverlays.length,
+      hover: this.hoverOverlays.length,
+      faults: this.faultOverlays.length,
+    };
   }
 
   // ---- Queries ----

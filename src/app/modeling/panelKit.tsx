@@ -170,6 +170,7 @@ export function XyzRow({
   onEnter,
   unit,
   title,
+  axes = ['X', 'Y', 'Z'],
 }: {
   label: string;
   values: readonly [string, string, string];
@@ -177,6 +178,8 @@ export function XyzRow({
   onEnter?: () => void;
   unit?: string;
   title?: string;
+  /** What each field is named beside it and to a screen reader. */
+  axes?: readonly [string, string, string];
 }) {
   return (
     <div style={styles.section}>
@@ -184,7 +187,7 @@ export function XyzRow({
         {label}
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-        {(['X', 'Y', 'Z'] as const).map((axis, i) => (
+        {axes.map((axis, i) => (
           <span key={axis} style={{ display: 'flex', alignItems: 'center', gap: 3, flex: 1, minWidth: 0 }}>
             <span style={{ fontSize: 10, color: T.textFaint, fontWeight: 600 }}>{axis}</span>
             <input

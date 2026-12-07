@@ -130,7 +130,7 @@ export function JointOriginPanel({ services, request, viewport, close }: PanelPr
     }),
   );
   useClicks(services, viewport, onClick, dragging);
-  useTreeClicks(services, onClick);
+  useTreeClicks(services, (item) => onClick(item));
 
   if (!setup || !form) return null;
   const problem = jointOriginProblem(form);

@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { readDocument } from '@tweakcad/format';
 import { Editor, seededIds, type Json } from '@tweakcad/editor';
 import { Docs } from '@tweakcad/worker/src/v2/assemblyDocs';
-import { bodyGroups, componentsOf, duplicateDerive, freshInputs } from './browserActions';
+import {
+  bodyGroups,
+  bodyRowClick,
+  bodyRowsClick,
+  componentsOf,
+  duplicateDerive,
+  freshInputs,
+  withRange,
+} from './browserActions';
 import { buildDerive, newDeriveForm } from './assembly/derive';
 import type { FeatureRow } from './features';
 import { ValueSlots, newTarget, writeFeature } from './modeling/feature';
@@ -115,5 +123,49 @@ describe('browser groups', () => {
     );
     // Two bodies of an extrude stay apart; an import of one body is a plain row.
     expect(groups).toEqual([1, { imp: [2, 4] }, 3, 5]);
+  });
+});
+
+describe('body rows clicked with Shift or Ctrl', () => {
+  // Rows by identity; the numbers stand for body ids.
+  const order = [10, 11, 12, 13, 14];
+
+  it('takes the rows from the last clicked one to this one with Shift, either way round', () => {
+    expect(bodyRowClick(order, 11, 13, { shift: true, toggle: false })).toEqual({ range: [11, 12, 13], anchor: 11 });
+    expect(bodyRowClick(order, 14, 12, { shift: true, toggle: false })).toEqual({ range: [12, 13, 14], anchor: 14 });
+  });
+
+  it('toggles one row with Ctrl, selects one with a plain click, and either sets the anchor', () => {
+    expect(bodyRowClick(order, 11, 13, { shift: false, toggle: true })).toEqual({ one: 13, toggle: true, anchor: 13 });
+    expect(bodyRowClick(order, 11, 13, { shift: false, toggle: false })).toEqual({
+      one: 13,
+      toggle: false,
+      anchor: 13,
+    });
+  });
+
+  it('takes the one row with Shift when no row was clicked before in this list', () => {
+    expect(bodyRowClick(order, null, 12, { shift: true, toggle: false })).toEqual({ range: [12], anchor: 12 });
+    expect(bodyRowClick(order, 99, 12, { shift: true, toggle: false })).toEqual({ range: [12], anchor: 12 });
+  });
+
+  it('keeps the anchor by identity, so a range still reaches it after a preview gives the bodies new keys', () => {
+    const before = ['a', 'b', 'c', 'd'].map((id, i) => ({ id, key: 10 + i }));
+    const first = bodyRowsClick(before, null, before[1]!, { shift: false, toggle: false });
+    expect(first).toEqual({ anchor: 'b', range: null });
+    const after = ['a', 'b', 'c', 'd'].map((id, i) => ({ id, key: 50 + i }));
+    expect(bodyRowsClick(after, first.anchor, after[3]!, { shift: true, toggle: false })).toEqual({
+      anchor: 'b',
+      range: [51, 52, 53],
+    });
+  });
+
+  it('adds a range to a selection, each body once', () => {
+    expect(withRange([{ key: 1 }, { feature: 'f' }], [1, 2, 3])).toEqual([
+      { key: 1 },
+      { feature: 'f' },
+      { key: 2 },
+      { key: 3 },
+    ]);
   });
 });
