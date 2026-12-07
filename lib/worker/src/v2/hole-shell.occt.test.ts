@@ -1136,6 +1136,53 @@ describe('shell', () => {
   );
 
   it(
+    'shells a wedge open at both ends, or names its nose where the walls beside it take up its wall',
+    { timeout: 120_000 },
+    () => {
+      // A wedge 135 long and 50 high at the back, with a nose 4 high at x 0, 40 deep; both ends opened.
+      const wedge = (d: DocBuilder) => {
+        const s = d.sketch('xy', (x) => {
+          const [a, b, c, e] = [x.point(0, 0), x.point(135, 0), x.point(135, 50), x.point(0, 4)];
+          x.line(a, b);
+          x.line(b, c);
+          x.line(c, e);
+          x.line(e, a);
+        });
+        d.extrude({ sketch: s.feature, profiles: [s.region([60, 10])], sides: [{ distance: '40 mm' }] });
+      };
+      const d0 = new DocBuilder();
+      wedge(d0);
+      const ev0 = build(d0);
+      const ends = faces(ev0, d0).filter((f) => [0, 40].some((z) => Math.abs(centroid(ev0, f.key)[2] - z) < 1e-6));
+      const shelled = (thickness: string) => {
+        const d = new DocBuilder();
+        wedge(d);
+        adopt(d, ev0);
+        shell(
+          d,
+          [{ entity: pick(ev0, d0, body(ev0, d0)) }],
+          ends.map((f) => ({ entity: pick(ev0, d0, f) })),
+          thickness,
+        );
+        return { d, ev: evaluate(d) };
+      };
+      expect(shelled('2 mm').ev.pauses).toEqual([]);
+      // Two 3 mm walls do not fit in the 4 mm nose: the walls beside it take its own wall up.
+      const thick = shelled('3 mm');
+      if (thick.ev.pauses.length > 0) {
+        const [pause] = thick.ev.pauses;
+        expect(pause?.message).toBe(
+          'the kernel cannot shell this body where its walls meet, in a part thinner than twice the thickness',
+        );
+        expect(pause?.entities).toHaveLength(1);
+        expect(centroid(ev0, pause?.entities?.[0] as ShapeKey)[0]).toBeCloseTo(0, 6);
+        return;
+      }
+      expect(all(thick.ev, thick.d).filter((e) => e.kind === 'body')).toHaveLength(1);
+    },
+  );
+
+  it(
     'shells a turned bauble with a pointed pole: out, though the kernel approximates its wall; in, or says the kernel cannot',
     { timeout: 120_000 },
     () => {
@@ -1381,12 +1428,10 @@ describe('shell', () => {
     const pauses = (thickness: string, direction = 'inside') =>
       evaluate(shelled(thickness, 20, 20, direction).d).pauses;
     const messages = (thickness: string, direction = 'inside') => pauses(thickness, direction).map((p) => p.message);
-    // Walls that meet across the box: the kernel cannot fill them, at a face they grow from.
+    // Walls that take up the whole box, leaving no void: too thick, at a face they grow from.
     for (const thickness of ['10 mm', '15 mm']) {
       const [pause] = pauses(thickness);
-      expect(pause?.message).toBe(
-        'the kernel cannot shell this body where its walls meet, in a part thinner than twice the thickness',
-      );
+      expect(pause?.message).toBe('the shell is too thick for this body');
       expect(pause?.entities).toHaveLength(1);
     }
     expect(messages('2 mm', 'both')).toEqual(['a shell on both sides needs an outside thickness']);

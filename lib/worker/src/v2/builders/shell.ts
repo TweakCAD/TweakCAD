@@ -191,10 +191,50 @@ function meetingFace(
 }
 
 /**
- * Why a shell `depth` deep fails on `faces`, naming the face: one that bends tighter than the depth
- * is too thick for it, its wall turned inside out, and so is a body whose walls meet everywhere,
- * leaving no void. Where they meet only in a part thinner than twice the depth, a shell fills that
- * part, and the kernel cannot.
+ * The faces of `faces` whose wall the walls beside it take up whole: at every sample of the face,
+ * the point `depth` along its normal, where its wall's surface would lie (into the body when the
+ * walls go in, `inward`, out of it when they go out), is no farther than the depth from another of
+ * `faces`, so it lies in that face's wall. A nose thinner than twice the depth between two faces
+ * meeting at an acute edge loses its own wall that way. Samples are the centres of a SAMPLES x
+ * SAMPLES grid of each face's parameter range, points off the face left out.
+ */
+function vanishingFaces(ctx: BuildContext, faces: readonly ShapeKey[], depth: number, inward: boolean): ShapeKey[] {
+  const { kernel: k, adapter } = ctx.ev;
+  const sense = inward ? -1 : 1;
+  return faces.filter((face) => {
+    const h = adapter.handleOf(face);
+    const others = k.makeCompound(faces.filter((f) => f !== face).map((f) => adapter.handleOf(f)));
+    const b = k.uvBounds(h);
+    let samples = 0;
+    let taken = 0;
+    try {
+      for (let i = 0; i < SAMPLES && taken === samples; i++) {
+        for (let j = 0; j < SAMPLES && taken === samples; j++) {
+          const u = b.uMin + ((b.uMax - b.uMin) * (i + 0.5)) / SAMPLES;
+          const v = b.vMin + ((b.vMax - b.vMin) * (j + 0.5)) / SAMPLES;
+          if (k.classifyPointOnFace(h, u, v) === 'out') continue;
+          const p = k.pointOnSurface(h, u, v);
+          const n = k.surfaceNormal(h, u, v);
+          const at = k.makeVertex(p.x + sense * depth * n.x, p.y + sense * depth * n.y, p.z + sense * depth * n.z);
+          samples += 1;
+          if (k.distanceBetween(at, others) <= depth + TOLERANCE) taken += 1;
+          k.release(at);
+        }
+      }
+    } finally {
+      k.release(others);
+    }
+    return samples > 0 && taken === samples;
+  });
+}
+
+/**
+ * Why a shell `depth` deep fails on `faces`, naming the face. It is too thick where a face bends
+ * tighter than the depth, its wall turned inside out, and where the walls take up the whole body,
+ * leaving no void: every face's wall taken up by the others' (`vanishingFaces`), or every ray
+ * meeting a wall (`meetingFace`). Where they take up only a part thinner than twice the depth, a
+ * shell fills that part, and the kernel cannot: the face whose wall vanishes is named, otherwise
+ * the first one whose walls meet another's.
  */
 function failureAt(
   ctx: BuildContext,
@@ -206,6 +246,10 @@ function failureAt(
 ): FeaturePause | undefined {
   const tight = tightFace(ctx, faces, depth, inward);
   if (tight !== undefined) return tooThick(tight);
+  const vanishing = vanishingFaces(ctx, faces, depth, inward);
+  const [first] = vanishing;
+  if (first !== undefined)
+    return vanishing.length === faces.length ? tooThick(first) : new FeaturePause(WALLS_MEET, [first]);
   const meets = meetingFace(ctx, body, faces, opened, depth, inward);
   if (meets === undefined) return undefined;
   return meets.everywhere ? tooThick(meets.face) : new FeaturePause(WALLS_MEET, [meets.face]);
