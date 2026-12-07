@@ -2,7 +2,8 @@
  * The app's own keys: Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo, Ctrl+S save
  * (with Shift, Save As), Ctrl+O open, Ctrl+Alt+N new, the backtick toggles
  * the console, Escape steps back (closes the panel, ends the section view,
- * finishes the sketch, or clears the selection, the first that applies),
+ * or clears the selection while modelling, the first that applies; in a
+ * sketch it never leaves the sketch, which Finish Sketch ends),
  * Delete removes the selected features while modelling.
  *
  * With the cursor in a text field the Ctrl/Cmd keys still act on the
@@ -19,7 +20,6 @@ export type ShellAction =
   | 'console'
   | 'closePanel'
   | 'endSection'
-  | 'finishSketch'
   | 'deselect'
   | 'delete';
 
@@ -50,8 +50,7 @@ export function shellAction(e: ShellKey, s: ShellState): ShellAction | null {
   if (mod && e.altKey && key === 'n') return 'new';
   if (s.typing) return e.key === 'Escape' && s.panel ? 'closePanel' : null;
   if (e.key === '`' && !mod) return 'console';
-  if (e.key === 'Escape')
-    return s.panel ? 'closePanel' : s.section ? 'endSection' : s.sketching ? 'finishSketch' : 'deselect';
+  if (e.key === 'Escape') return s.panel ? 'closePanel' : s.section ? 'endSection' : s.sketching ? null : 'deselect';
   if ((e.key === 'Delete' || e.key === 'Backspace') && !s.sketching) return 'delete';
   return null;
 }
@@ -77,7 +76,7 @@ export const SHELL_SHORTCUTS: readonly { press: KeyPress; action: ShellAction; l
   {
     press: { key: 'Escape' },
     action: 'closePanel',
-    label: 'Close the panel, end the section view, finish the sketch or clear the selection',
+    label: 'Close the panel, end the section view or clear the selection',
   },
   { press: { key: 'Delete' }, action: 'delete', label: 'Delete the selected features' },
 ];

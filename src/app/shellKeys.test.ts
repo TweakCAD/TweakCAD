@@ -28,10 +28,10 @@ describe('shell keys', () => {
     expect(shellAction(press('`', { ctrlKey: true }), idle)).toBeNull();
   });
 
-  it('steps back with Escape: the panel, then the section view, then the sketch, then the selection', () => {
+  it('steps back with Escape: the panel, then the section view, then the selection, never out of a sketch', () => {
     expect(shellAction(press('Escape'), { panel: true, section: true, sketching: true })).toBe('closePanel');
     expect(shellAction(press('Escape'), { panel: false, section: true, sketching: true })).toBe('endSection');
-    expect(shellAction(press('Escape'), { panel: false, section: false, sketching: true })).toBe('finishSketch');
+    expect(shellAction(press('Escape'), { panel: false, section: false, sketching: true })).toBeNull();
     expect(shellAction(press('Escape'), idle)).toBe('deselect');
   });
 
