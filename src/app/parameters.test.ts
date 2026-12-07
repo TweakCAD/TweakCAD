@@ -57,7 +57,7 @@ describe('parameters', () => {
       ['holes', 'integer', '4'],
       ['finish', 'choice', '"matte"'],
     ]);
-    expect(evaluatedText(editor.document, { part }, own[0] as ParameterView)).toBe('20 mm');
+    expect(evaluatedText(editor.document, own[0] as ParameterView)).toBe('20 mm');
     // A document parameter sees only the document's table.
     expect(addParameter(editor, { document: true }, 'w2', 'length', 'height').ok).toBe(false);
     expect(addParameter(editor, { part }, '2bad', 'length', '1').ok).toBe(false);
@@ -67,9 +67,7 @@ describe('parameters', () => {
       error: { code: 'invalid', message: '"m" is a unit (metres) in expressions, so it cannot be a name' },
     });
     ok(setParameterText(editor, { document: true }, doc[0] as ParameterView, '60'));
-    expect(evaluatedText(editor.document, { part }, parametersOf(editor.document, { part })[0] as ParameterView)).toBe(
-      '30 mm',
-    );
+    expect(evaluatedText(editor.document, parametersOf(editor.document, { part })[0] as ParameterView)).toBe('30 mm');
     expect(setParameterText(editor, { part }, own[0] as ParameterView, '30 deg').ok).toBe(false);
     clean(editor);
   });

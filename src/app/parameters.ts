@@ -132,10 +132,23 @@ export function bindParameter(
   return bound.ok ? { ok: true, def: bound.def, stored: bound.stored } : bound;
 }
 
-/** The value a parameter shows now, as text with its unit, or why it has none. */
-export function evaluatedText(doc: Doc, scope: ParameterScope, p: ParameterView): string {
-  const b = bindExpression(doc, scopeOf(scope), p.text, kindTarget(p.kind, p.options) as never);
-  return b.ok ? storedText(p.kind, b.stored) : '—';
+/** The value a parameter comes to now, as the model is built (under the configuration rows selected), as text with its unit; '—' when it comes to nothing. */
+export function evaluatedText(doc: Doc, p: ParameterView): string {
+  try {
+    const value = new ValueEvaluator(doc).parameter(p.id);
+    return storedText(p.kind, toStored(value, kindTarget(p.kind, p.options) as ValueTarget));
+  } catch {
+    return '—';
+  }
+}
+
+/** The active configuration row that sets `p`, a parameter of `part`: its name and expression; null when none does. */
+export function activeOverride(doc: Doc, part: string, p: { id: string }): { option: string; text: string } | null {
+  for (const c of configurationsOf(doc, part)) {
+    const text = c.rows.find((r) => r.option === c.active)?.overrides.get(p.id);
+    if (c.active !== null && text !== undefined) return { option: c.active, text };
+  }
+  return null;
 }
 
 /** A parameter as the browser lists it: its value under the selected configurations, and the row that sets it, if one does. */

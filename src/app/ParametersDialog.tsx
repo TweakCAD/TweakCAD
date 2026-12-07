@@ -22,6 +22,7 @@ import { fieldText } from './modeling/feature';
 import { useDocument } from './hooks';
 import { modelParametersOf, setModelParameter, type ModelParameter } from './modelParameters';
 import {
+  activeOverride,
   addConfiguration,
   addConfigurationRow,
   addParameter,
@@ -46,7 +47,8 @@ import {
   type ParameterScope,
   type ParameterView,
 } from './parameters';
-import { T } from './theme/tokens';
+import { T, tint } from './theme/tokens';
+import { H } from './theme/hues';
 
 type Run = (what: string, r: ReturnType<typeof addParameter>) => boolean;
 type Ask = (options: ConfirmOptions) => Promise<boolean>;
@@ -239,6 +241,8 @@ export function ParameterRow({
   const preview = draft === null ? null : previewText(doc, scope, p.kind, p.options, draft);
   const input = isConfigurationInput(doc, p);
   const unit = unitOf(p.kind);
+  // A parameter the active configuration row sets shows that row's value; it is edited in the configurations table.
+  const configured = 'part' in scope ? activeOverride(doc, scope.part, p) : null;
   const remove = () => {
     void ask({ title: `Delete "${p.name}"?`, confirmLabel: 'Delete', cancelLabel: 'Cancel', tone: 'danger' }).then(
       (yes) => {
@@ -283,7 +287,21 @@ export function ParameterRow({
           </span>
         </td>
         <td style={styles.td}>
-          {p.kind === 'choice' && p.options.length > 0 ? (
+          {configured ? (
+            <span style={styles.valueCell}>
+              <span style={styles.configuredValue}>
+                {unit ? fieldText(configured.text, unit) : fieldOf({ kind: p.kind, text: configured.text })}
+              </span>
+              {unit && <span style={styles.unit}>{unit}</span>}
+              <span
+                style={styles.configuredTag}
+                title={`Set by configuration ${configured.option}`}
+                aria-label={`Set by configuration ${configured.option}`}
+              >
+                {configured.option}
+              </span>
+            </span>
+          ) : p.kind === 'choice' && p.options.length > 0 ? (
             <select
               aria-label={`${p.name} value`}
               value={fieldOf(p)}
@@ -310,7 +328,7 @@ export function ParameterRow({
           )}
         </td>
         <td style={{ ...styles.td, ...styles.resolved }} title={preview?.ok === false ? preview.message : undefined}>
-          {preview ? (preview.ok ? preview.text : '—') : evaluatedText(doc, scope, p)}
+          {preview ? (preview.ok ? preview.text : '—') : evaluatedText(doc, p)}
         </td>
         <td style={styles.td}>
           {input ? (
@@ -771,6 +789,24 @@ const styles: Record<string, React.CSSProperties> = {
   nameCell: { display: 'flex', alignItems: 'center', gap: 2 },
   pendingDot: { width: 8, display: 'inline-flex', color: T.warning, flexShrink: 0 },
   valueCell: { display: 'flex', alignItems: 'center', gap: 4 },
+  configuredValue: {
+    display: 'inline-block',
+    minWidth: 80,
+    height: 26,
+    lineHeight: '26px',
+    padding: '0 6px',
+    fontFamily: 'monospace',
+    fontSize: 12,
+    color: T.textMuted,
+  },
+  configuredTag: {
+    fontSize: 9,
+    color: H.magenta,
+    background: tint(H.magenta, 10),
+    borderRadius: 3,
+    padding: '0 3px',
+    lineHeight: '13px',
+  },
   unit: { fontSize: 11, color: T.textFaint },
   resolved: { color: T.textTertiary, fontFamily: 'monospace', fontSize: 11, paddingTop: 9 },
   kindText: { display: 'inline-block', color: T.textMuted, fontSize: 11, paddingTop: 6 },
