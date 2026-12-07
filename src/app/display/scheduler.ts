@@ -406,6 +406,7 @@ export class RebuildScheduler {
     this.previewDoc = document;
     this.show();
     this.stopIfAbandoned();
+    this.followStoppable();
   }
 
   /** True while a preview document is set. */
@@ -435,6 +436,7 @@ export class RebuildScheduler {
     if (next && next.document !== this.requested) this.enqueue(next);
     else if (scope && !this.running) void this.list();
     this.stopIfAbandoned();
+    this.followStoppable();
   }
 
   /** True while an evaluate, or a listing of the state a panel works in, is in flight or waiting. */
@@ -529,7 +531,11 @@ export class RebuildScheduler {
         // The document's last build times, for progress in time; a preview builds only part of it.
         const id = typeof document.id === 'string' ? document.id : undefined;
         const expected = id !== undefined && !candidate ? this.times.get(id) : undefined;
-        const options = candidate ? { ...restyled, preview: true } : { ...restyled, ...(expected ? { expected } : {}) };
+        // A preview, and a build stopped short of a feature, are built only up to the parts' rollbacks.
+        const options =
+          candidate || request.stopped
+            ? { ...restyled, preview: true }
+            : { ...restyled, ...(expected ? { expected } : {}) };
         this.kept = null;
         // Parts shown early belong to the build they came from.
         if (this.store.getState().early) this.store.setState({ early: null });
@@ -608,18 +614,26 @@ export class RebuildScheduler {
   stop(): boolean {
     const running = this.current;
     const at = this.building;
-    if (!this.store.getState().stoppable || !running || !at || !this.evaluator.restart) return false;
-    const { timeline, index } = rowOf(running.document, at.part, at.feature);
+    if (!this.store.getState().stoppable || !running || !at || !this.evaluator.restart || !this.base) return false;
+    // A preview OK has written is stopped as the editor's document it now is.
+    const source = running.candidate ? { ...this.base, preview: false } : { ...running };
+    const { timeline, index } = rowOf(source.document, at.part, at.feature);
     if (index < 0) return false;
     this.enqueue({
-      document: withRollback(running.document, at.part, { before: { id: (timeline[index] as Json).id } }),
-      revision: running.revision,
-      preview: running.preview,
+      document: withRollback(source.document, at.part, { before: { id: (timeline[index] as Json).id } }),
+      revision: source.revision,
+      preview: source.preview,
       stopped: at,
     });
-    this.kept = null;
-    this.evaluator.restart();
+    this.restartWorker();
     return true;
+  }
+
+  /** Restarts the worker: what it keeps goes with it, and the status waits for the next build's first report. */
+  private restartWorker(): void {
+    this.kept = null;
+    this.store.setState({ status: null });
+    this.evaluator.restart?.();
   }
 
   /** Builds the shown document again after a stop, all of it. */
@@ -631,12 +645,10 @@ export class RebuildScheduler {
   /** Publishes whether Stop can end the build running now. */
   private followStoppable(): void {
     const running = this.current;
-    const stoppable =
-      this.evaluatingNow &&
-      running !== null &&
-      !running.candidate &&
-      this.building !== null &&
-      this.evaluator.restart !== undefined;
+    // A preview counts once OK has written it: the panel let go, and the editor's document holds it as it builds.
+    const committed =
+      running !== null && (!running.candidate || (!this.previewDoc && !this.beforeScope && !this.abandoned()));
+    const stoppable = this.evaluatingNow && committed && this.building !== null && this.evaluator.restart !== undefined;
     if (this.store.getState().stoppable !== stoppable) this.store.setState({ stoppable });
   }
 
@@ -665,9 +677,7 @@ export class RebuildScheduler {
     this.stopTimer = setTimeout(() => {
       this.stopTimer = null;
       if (this.disposed || this.current !== running || !this.abandoned()) return;
-      // The worker's kept evaluation goes with it: nothing is restyled from it.
-      this.kept = null;
-      this.evaluator.restart?.();
+      this.restartWorker();
     }, this.stopAfter);
   }
 

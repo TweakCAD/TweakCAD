@@ -712,7 +712,8 @@ describe('Stop on a build of the document', () => {
     const asked = evaluator.calls.at(-1);
     expect(nameOf(asked?.doc)).toBe('edited');
     expect(rollbackOf(asked?.doc)).toEqual({ before: { id: 'feat_b' } });
-    expect(asked?.options?.preview).toBeUndefined();
+    // Built only up to the rollback, as a preview is.
+    expect(asked?.options?.preview).toBe(true);
     await evaluator.finish();
     const state = scheduler.store.getState();
     expect(state).toMatchObject({ evaluating: false, stoppable: false, error: null, preview: false });
@@ -746,5 +747,41 @@ describe('Stop on a build of the document', () => {
     expect(scheduler.store.getState().stoppable).toBe(false);
     expect(scheduler.stop()).toBe(false);
     expect(evaluator.restarts).toBe(0);
+  });
+});
+
+describe('Stop after OK on a preview that still builds', () => {
+  it('stops the build as the document OK wrote, and the status waits for the next build', async () => {
+    const evaluator = new ReportingEvaluator();
+    const doc = threeFeatures();
+    const part = (doc.parts as Json[])[0] as Json;
+    const withShell = {
+      ...doc,
+      parts: [{ ...part, timeline: [...(part.timeline as Json[]), { id: 'feat_new', inputs: { t: '2 mm' } }] }],
+    } as Doc;
+    const scheduler = new RebuildScheduler(evaluator);
+    scheduler.attach(fixedSource(doc));
+    await evaluator.finish();
+    scheduler.setBefore({ part: 'part_1', feature: 'feat_new' });
+    scheduler.setPreview({ ...withShell });
+    evaluator.building('feat_new', 'Shell 1');
+    // While the panel is open its preview offers no Stop.
+    expect(scheduler.store.getState().stoppable).toBe(false);
+    // OK: the editor's document holds the feature as the preview builds it, and the panel lets go.
+    scheduler.request(withShell, 2);
+    scheduler.setBefore(null);
+    scheduler.setPreview(null);
+    expect(scheduler.store.getState().stoppable).toBe(true);
+    expect(scheduler.stop()).toBe(true);
+    expect(evaluator.restarts).toBe(1);
+    expect(scheduler.store.getState().status).toBeNull();
+    await new Promise((r) => setTimeout(r, 0));
+    const asked = evaluator.calls.at(-1);
+    // Built only up to the rollback, as a preview is.
+    expect(asked?.options?.preview).toBe(true);
+    expect(rollbackOf(asked?.doc)).toEqual({ before: { id: 'feat_new' } });
+    await evaluator.finish();
+    expect(scheduler.store.getState().stopped).toMatchObject({ feature: 'feat_new' });
+    expect(scheduler.store.getState().display?.pauses).toEqual([{ feature: 'feat_new', message: NOT_COMPUTED }]);
   });
 });
