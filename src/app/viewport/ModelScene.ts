@@ -43,6 +43,7 @@ import {
   CONSTRUCTION_OUTLINE,
   CONSTRUCTION_PLANE_SIZE,
   GHOST_OPACITY,
+  FAULT,
   ORDER,
   PICK_PIXELS,
   PRESELECTION,
@@ -214,6 +215,9 @@ export class ModelScene {
   private hover: SelectionItem | null = null;
   private selectionOverlays: THREE.Object3D[] = [];
   private hoverOverlays: THREE.Object3D[] = [];
+  /** Entities a feature could not build at (a fillet's failing edges), drawn red. */
+  private faults: readonly SelectionItem[] = [];
+  private faultOverlays: THREE.Object3D[] = [];
   /** The planes bodies are cut by (a section view), or null. */
   private clipping: THREE.Plane[] | null = null;
   private readonly stencilBack = stencilMaterial(THREE.BackSide, THREE.IncrementWrapStencilOp);
@@ -682,8 +686,10 @@ export class ModelScene {
     this.removeGhosts();
     disposeOverlays(this.selectionOverlays);
     disposeOverlays(this.hoverOverlays);
+    disposeOverlays(this.faultOverlays);
     this.selectionOverlays = [];
     this.hoverOverlays = [];
+    this.faultOverlays = [];
     const kept = new Set<THREE.Material>();
     if (spare) {
       for (const entry of this.bodies) {
@@ -1002,6 +1008,14 @@ export class ModelScene {
     this.refreshHighlights();
   }
 
+  /** Draws the entities `keys` red: where the feature a panel shows could not build. */
+  setFaults(keys: readonly Key[]): void {
+    if (keys.length === this.faults.length && keys.every((k, i) => sameItem(this.faults[i] ?? null, { key: k })))
+      return;
+    this.faults = keys.map((key) => ({ key }));
+    this.refreshHighlights();
+  }
+
   setHover(item: SelectionItem | null): void {
     if (sameItem(this.hover, item)) return;
     this.hover = item;
@@ -1014,6 +1028,8 @@ export class ModelScene {
   private refreshHighlights(): void {
     disposeOverlays(this.selectionOverlays);
     disposeOverlays(this.hoverOverlays);
+    disposeOverlays(this.faultOverlays);
+    this.faultOverlays = this.overlays(this.faults, FAULT);
     this.selectionOverlays = this.overlays(this.selection, SELECTION);
     this.hoverOverlays =
       this.hover && !this.selection.some((s) => sameItem(s, this.hover))
@@ -1070,7 +1086,7 @@ export class ModelScene {
     this.moved = matrix && keys.length > 0 ? { keys: new Set(keys), matrix: matrix.clone() } : null;
     const objects = this.movedObjects(before?.keys ?? new Set());
     for (const o of objects) this.place(o, null);
-    this.placeMoved([...this.selectionOverlays, ...this.hoverOverlays]);
+    this.placeMoved([...this.selectionOverlays, ...this.hoverOverlays, ...this.faultOverlays]);
   }
 
   private movedObjects(keys: ReadonlySet<Key>, overlays: readonly THREE.Object3D[] = []): Set<THREE.Object3D> {
@@ -1080,7 +1096,7 @@ export class ModelScene {
       out.add(mesh);
       if (edges) out.add(edges);
     }
-    for (const o of [...this.selectionOverlays, ...this.hoverOverlays, ...overlays])
+    for (const o of [...this.selectionOverlays, ...this.hoverOverlays, ...this.faultOverlays, ...overlays])
       if (out.has(o.userData.source as THREE.Object3D)) out.add(o);
     return out;
   }
@@ -1176,9 +1192,13 @@ export class ModelScene {
     return this.bodies.flatMap((b) => b.threads);
   }
 
-  /** Highlights present for the selection and the hover, for tests and debugging. */
-  get overlayCount(): { selection: number; hover: number } {
-    return { selection: this.selectionOverlays.length, hover: this.hoverOverlays.length };
+  /** Highlights present for the selection, the hover and the faults, for tests and debugging. */
+  get overlayCount(): { selection: number; hover: number; faults: number } {
+    return {
+      selection: this.selectionOverlays.length,
+      hover: this.hoverOverlays.length,
+      faults: this.faultOverlays.length,
+    };
   }
 
   // ---- Queries ----

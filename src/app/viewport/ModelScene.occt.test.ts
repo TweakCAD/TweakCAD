@@ -223,7 +223,7 @@ describe('ModelScene', { timeout: 60_000 }, () => {
     const edge = scene.pick(ray([30, -50, 9.9], [0, 1, 0]), 0.5)!;
     scene.setSelection([face]);
     scene.setHover(edge);
-    expect(scene.overlayCount).toEqual({ selection: 1, hover: 1 });
+    expect(scene.overlayCount).toEqual({ selection: 1, hover: 1, faults: 0 });
     scene.setHover(face);
     expect(scene.overlayCount.hover).toBe(0);
     scene.setSelection([{ feature: extrude }]);
@@ -236,6 +236,24 @@ describe('ModelScene', { timeout: 60_000 }, () => {
     expect(glows((body.material as BodyMaterial[])[0]!)).toBe(false);
     scene.setSelection([]);
     expect(glows((body.material as BodyMaterial[])[0]!)).toBe(false);
+  });
+
+  it('draws red where a feature could not build, beside the selection, until told otherwise', () => {
+    const edge = scene.pick(ray([30, -50, 9.9], [0, 1, 0]), 0.5)!;
+    if (!('key' in edge)) throw new Error('no edge');
+    scene.setHover(null);
+    scene.setFaults([edge.key]);
+    expect(scene.overlayCount.faults).toBe(1);
+    const colors = scene.root
+      .getObjectsByProperty('type', 'LineSegments2')
+      .map((o) => (o as unknown as { material: { color: THREE.Color } }).material.color.getHex());
+    expect(colors).toContain(0xdc2626);
+    // A selection change keeps them.
+    scene.setSelection([edge]);
+    expect(scene.overlayCount).toEqual({ selection: 1, hover: 0, faults: 1 });
+    scene.setFaults([]);
+    scene.setSelection([]);
+    expect(scene.overlayCount).toEqual({ selection: 0, hover: 0, faults: 0 });
   });
 
   it('fits the standard planes and axes to the shown bodies', () => {

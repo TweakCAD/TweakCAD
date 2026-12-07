@@ -14,6 +14,7 @@ import { assemblyDisplay, inContextOf, instanceIndex, partsBeside, shownOf } fro
 import { STANDARD_PLANES, clearSelection, select, setHover } from '../selection';
 import type { OriginItem } from '../attributes';
 import { ALL_PICKS } from './ModelScene';
+import { panelFaults } from './faults';
 import { Viewport, viewAlong } from './Viewport';
 import { sectionCut, sectionDistance } from './sectionCut';
 import { earlyDisplay } from '../display/earlyDisplay';
@@ -167,6 +168,21 @@ export function ViewportView({ services, onViewport, children }: ViewportViewPro
       viewport.onHover(null);
       viewport.onClick(null);
     };
+  }, [viewport, services]);
+
+  // Where the feature a panel previews could not build (a fillet's failing edges) is drawn red.
+  useEffect(() => {
+    if (!viewport) return;
+    const apply = () => {
+      const { display, candidate } = services.display.getState();
+      viewport.model.setFaults(
+        panelFaults(display, candidate, services.app.getState().panel, services.editor.document),
+      );
+      viewport.requestRender();
+    };
+    apply();
+    const offs = [services.display.subscribe(apply), services.app.subscribe(apply)];
+    return () => offs.forEach((off) => off());
   }, [viewport, services]);
 
   // Mode: bodies ghost, the edited sketch's display drawing hides and model picks stop while a sketch is open.
