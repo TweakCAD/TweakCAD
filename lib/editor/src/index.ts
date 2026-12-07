@@ -37,6 +37,7 @@ export {
   freeValueName,
   visibleNames,
   withDefaultUnit,
+  withOperandUnits,
   type BoundExpression,
   type ExpressionScope,
 } from './expressions';
