@@ -31,11 +31,13 @@ export { randomIds, seededIds, type IdGenerator } from './ids';
 export { loadDocument, saveDocument, VERSION_1_MESSAGE, type LoadResult } from './load';
 export { parsePointer, formatPointer } from './pointer';
 export { idIndex, type Doc, type Json, type Path } from './rows';
+export { nameProblem } from './names';
 export {
   bindExpression,
   freeValueName,
   visibleNames,
   withDefaultUnit,
+  withOperandUnits,
   type BoundExpression,
   type ExpressionScope,
 } from './expressions';
