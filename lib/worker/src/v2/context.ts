@@ -32,12 +32,22 @@ export type V3 = [number, number, number];
 export interface Pause {
   feature: string;
   message: string;
+  /** Where in the state before it the feature could not build: the edges a fillet or chamfer does not fit. */
+  entities?: ShapeKey[];
   /** For a feature built in a variant (12.1, 11.1): the instances or derives it was built through, outermost first. */
   through?: string[];
 }
 
 /** Thrown by a builder when the feature cannot build in this evaluation; it pauses. */
-export class FeaturePause extends Error {}
+export class FeaturePause extends Error {
+  constructor(
+    message: string,
+    /** Entities of the state before the feature where it could not build. */
+    readonly entities: readonly ShapeKey[] = [],
+  ) {
+    super(message);
+  }
+}
 
 /** A frame in its part: origin and unit axes, `normal` = x × y. */
 export interface Frame {

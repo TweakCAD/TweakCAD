@@ -349,7 +349,8 @@ function buildFeature(
           ? `the kernel could not build the feature: ${e.message}`
           : undefined;
     if (message === undefined) throw e;
-    ev.pauses.push({ feature: id, message });
+    const entities = e instanceof FeaturePause ? e.entities : [];
+    ev.pauses.push(entities.length > 0 ? { feature: id, message, entities: [...entities] } : { feature: id, message });
     Object.assign(part, saved);
     withholdMeasures(ev, feature.inputs as Json, 'the feature that measures it did not build');
   }

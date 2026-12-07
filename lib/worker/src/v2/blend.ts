@@ -164,6 +164,28 @@ function cornerVertex(
   return shared.length === 1 ? shared[0] : undefined;
 }
 
+/**
+ * The pause of a fillet or chamfer the kernel could not build: the target
+ * edges on the contours it names, in plain words, or all of them when it
+ * names none.
+ */
+function doesNotFit<S>(
+  ctx: BuildContext,
+  label: 'fillet' | 'chamfer',
+  edges: readonly TargetEdge<S>[],
+  error: OcctError,
+): FeaturePause {
+  const size = label === 'fillet' ? 'radius' : 'size';
+  const faulty = new Set<number>(error.faultyEdges ?? []);
+  const failed = edges.filter((e) => faulty.has(ctx.ev.adapter.handleOf(e.edge) as number)).map((e) => e.edge);
+  if (failed.length === 0) return new FeaturePause(`the ${label} cannot be built on these edges`);
+  const one = failed.length === 1;
+  return new FeaturePause(
+    `the ${label} does not fit along ${failed.length} of its edges: try a smaller ${size} or leave ${one ? 'it' : 'them'} out`,
+    failed,
+  );
+}
+
 /** Blends and chamfer faces under `role` from their edges, corners from the input vertex (9.4). */
 function outputsOf(
   ctx: BuildContext,
@@ -229,7 +251,7 @@ export function buildBlends<S>(
     try {
       evolution = make(handle, shape, edges);
     } catch (e) {
-      if (e instanceof OcctError) throw new FeaturePause(`the kernel could not build this ${label}: ${e.message}`);
+      if (e instanceof OcctError) throw doesNotFit(ctx, label, edges, e);
       throw e;
     }
     if (!k.isValid(evolution.result)) throw new FeaturePause(`the kernel built an invalid shape for this ${label}`);

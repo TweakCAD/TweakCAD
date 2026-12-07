@@ -478,7 +478,7 @@ describe('fillet shapes', () => {
     const smooth = pick(ev0, d0, edgeAt(ev0, d0, [2, 0, 2.5]));
     const d2 = first();
     fillet(d2, [smooth], '1 mm');
-    expect(evaluate(d2.document()).pauses[0]?.message).toMatch(/could not build this fillet/);
+    expect(evaluate(d2.document()).pauses[0]?.message).toBe('the fillet cannot be built on these edges');
   });
 });
 
@@ -518,8 +518,27 @@ describe('fillet pauses', () => {
     const d = block();
     fillet(d, [p.top], '50 mm');
     const { ev, message } = pauseOf(d);
-    expect(message).toMatch(/could not build this fillet/);
+    expect(message).toMatch(/^the fillet does not fit along 4 of its edges/);
+    expect(ev.pauses[0]!.entities).toHaveLength(4);
     expect(volumeOf(ev, d)).toBeCloseTo(1000, 6);
+  });
+
+  it('names the edges the radius does not fit, and only those', () => {
+    const p = blockPicks();
+    const d = block();
+    // The back right edge runs between faces 10 and 20 wide: 12 mm does not fit; 1 mm on the top front edge does.
+    d.feature('core.fillet', {
+      sets: [
+        { targets: targets([p.topFront]), radius: { constant: { s: d.val('1 mm') } }, setback: d.val('0 mm') },
+        { targets: targets([p.verticals[2]!]), radius: { constant: { s: d.val('12 mm') } }, setback: d.val('0 mm') },
+      ],
+    });
+    const { ev, message } = pauseOf(d);
+    expect(message).toBe('the fillet does not fit along 1 of its edges: try a smaller radius or leave it out');
+    expect(message).not.toMatch(/kernel|faulty|WithHistory/);
+    const [faulty] = ev.pauses[0]!.entities ?? [];
+    expect(ev.pauses[0]!.entities).toHaveLength(1);
+    expect(near(ev.adapter.measures(faulty!).midpoint as Vec3, [20, 10, 2.5])).toBe(true);
   });
 
   it('pauses on an edge in two sets', () => {
@@ -695,6 +714,17 @@ describe('variable fillet', () => {
 
 describe('chamfer', () => {
   const distance = (d: DocBuilder, v = '1 mm') => ({ distance: { d: d.val(v) } });
+
+  it('names the edges a size does not fit', () => {
+    const p = blockPicks();
+    const d = block();
+    chamfer(d, [p.verticals[2]!], distance(d, '12 mm'));
+    const ev = evaluate(d.document());
+    expect(ev.pauses.map((x) => x.message)).toEqual([
+      'the chamfer does not fit along 1 of its edges: try a smaller size or leave it out',
+    ]);
+    expect(near(ev.adapter.measures(ev.pauses[0]!.entities![0]!).midpoint as Vec3, [20, 10, 2.5])).toBe(true);
+  });
 
   it('cuts one edge at one distance, the face named after the edge', () => {
     const p = blockPicks();
