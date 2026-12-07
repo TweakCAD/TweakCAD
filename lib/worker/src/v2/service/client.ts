@@ -143,6 +143,14 @@ export class ServiceClient {
   /** The document last sent to evaluate and the id the worker keeps it under, so the next goes as a change from it. */
   private sent: { doc: unknown; id: number } | null = null;
   private sends = 0;
+  /**
+   * Added to the display generations the worker gives: each worker numbers
+   * its displays from 1, so after a restart this is the highest generation
+   * shown before, and no display of the new worker takes the number of one
+   * whose keys meant something else.
+   */
+  private generationBase = 0;
+  private highestGeneration = 0;
 
   /** A client over the workers `spawn` makes, each running `worker.ts`: one now, another at each restart. */
   constructor(private readonly spawnWorker: () => Worker) {
@@ -179,6 +187,7 @@ export class ServiceClient {
    * with the first call.
    */
   restart(): void {
+    this.generationBase = this.highestGeneration;
     this.stop(new WorkerRestarted());
     this.port.close();
     this.#remote[Comlink.releaseProxy]();
@@ -209,12 +218,27 @@ export class ServiceClient {
    * so `doc` must not change afterwards: pass a copy of one that will.
    */
   async evaluate(doc: unknown, options?: EvaluateServiceOptions): Promise<Display> {
-    const display = this.meshes.fill(await this.send(doc, { ...options, held: this.meshes.held() }));
-    if (display) return display;
+    const base = this.generationBase;
+    const sent: EvaluateServiceOptions = { ...options, held: this.meshes.held() };
+    // A restyle names a display of this worker; one from before a restart names nothing here.
+    if (sent.restyle !== undefined) {
+      if (sent.restyle > base) sent.restyle -= base;
+      else delete sent.restyle;
+    }
+    const display = this.meshes.fill(await this.send(doc, sent));
+    if (display) return this.numbered(display, base);
     // A geometry the worker took to be held is not: evaluate again, holding none, which sends every geometry.
-    const evaluate = { ...options, held: [] };
+    const evaluate = { ...sent, held: [] };
     delete evaluate.restyle;
-    return this.meshes.fill(await this.send(doc, evaluate)) as Display;
+    return this.numbered(this.meshes.fill(await this.send(doc, evaluate)) as Display, base);
+  }
+
+  /** `display` with the worker's generations moved past those of the workers before it. */
+  private numbered(display: Display, base: number): Display {
+    display.generation += base;
+    if (display.restyled !== undefined) display.restyled += base;
+    this.highestGeneration = Math.max(this.highestGeneration, display.generation);
+    return display;
   }
 
   /** Evaluates `doc` in the worker, sent as its change from the document sent before when the worker still keeps that one. */
@@ -247,8 +271,14 @@ export class ServiceClient {
   }
 
   /** The bodies of a part just before a feature, and where `records` land there; see `EvaluationService.bodiesBefore`. */
-  bodiesBefore(scope: BeforeScope, records?: EntityRecord[], options?: { picks?: boolean }): Promise<BodiesBefore> {
-    return this.#api.bodiesBefore(scope, records, options);
+  async bodiesBefore(
+    scope: BeforeScope,
+    records?: EntityRecord[],
+    options?: { picks?: boolean },
+  ): Promise<BodiesBefore> {
+    const base = this.generationBase;
+    const listed = await this.#api.bodiesBefore(scope, records, options);
+    return { ...listed, generation: listed.generation + base };
   }
 
   /** The bodies of the build a derive copies from, to choose among; see `EvaluationService.deriveSourceBodies`. */
