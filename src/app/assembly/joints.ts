@@ -37,6 +37,7 @@ import type { AppServices } from '../services';
 import { planarFrame } from '../modeling/picks';
 import { exprText, fieldReader, fieldText, optionOf } from '../modeling/feature';
 import type { Display } from '@tweakcad/worker/src/v2/service/types';
+import { compose, inverse, qaxis, type Rigid } from '@tweakcad/worker/src/v2/rigid';
 import {
   JOINT_KINDS,
   instanceLabel,
@@ -173,6 +174,27 @@ const ATTACH_MODES: Record<JointEnd['mode'], string> = {
   standard: '"plane"',
 };
 
+/** A number as a literal, to a billionth: what a frame computed from where parts stand is written with. */
+const fine = (n: number) => Math.round(n * 1e9) / 1e9 + 0;
+
+/**
+ * A rigid motion as a placement value's tree: its translation in mm, then a
+ * turn about an axis (12.1), the axis z for no turn.
+ */
+function placementTree(p: Rigid): PrintNode {
+  const [x, y, z, w] = p.rotation;
+  const half = Math.acos(Math.min(1, Math.abs(w)));
+  const s = Math.sin(half);
+  const sign = w < 0 ? -1 : 1;
+  const axis = s < 1e-12 ? [0, 0, 1] : [(sign * x) / s, (sign * y) / s, (sign * z) / s];
+  const degrees = s < 1e-12 ? 0 : (2 * half * 180) / Math.PI;
+  return call(
+    'placement',
+    call('vector', ...p.position.map((c) => signed(fine(c), 'mm'))),
+    call('rotate', call('vector', ...axis.map((c) => signed(fine(c)))), signed(fine(degrees), 'deg')),
+  );
+}
+
 /** A field's expression as bound and stored: its text and the names it refers to. */
 export interface BoundField {
   text: string;
@@ -205,18 +227,20 @@ const value = (editor: Editor, text: string, refs: Json = {}): Json => ({
 export function endFrame(
   editor: Editor,
   end: JointEnd,
-  o: { flip?: boolean; offset?: BoundField; angle?: BoundField } = {},
+  o: { flip?: boolean; offset?: BoundField; angle?: BoundField; placed?: Rigid } = {},
 ): Json {
   const [u, v] = end.mode === 'face' ? (end.centre ?? [0, 0]) : [0, 0];
-  const placement = call(
-    'placement',
-    call('vector', signed(u, 'mm'), signed(v, 'mm'), o.offset ? treeOf(o.offset) : numberNode('0', 'mm')),
-    call(
-      'rotate',
-      call('vector', numberNode('0'), numberNode('0'), numberNode('1')),
-      o.angle ? treeOf(o.angle) : numberNode('0', 'deg'),
-    ),
-  );
+  const placement = o.placed
+    ? placementTree(o.placed)
+    : call(
+        'placement',
+        call('vector', signed(u, 'mm'), signed(v, 'mm'), o.offset ? treeOf(o.offset) : numberNode('0', 'mm')),
+        call(
+          'rotate',
+          call('vector', numberNode('0'), numberNode('0'), numberNode('1')),
+          o.angle ? treeOf(o.angle) : numberNode('0', 'deg'),
+        ),
+      );
   return {
     attach: {
       support: end.supports,
@@ -237,9 +261,29 @@ export interface JointForm {
   angle: string;
   /** Limits per degree of freedom, as expressions; both empty: free. */
   limits: Record<string, { min: string; max: string }>;
+  /**
+   * As built: the parts stay where they stand. The
+   * first end's frame is the joint's; the second end is attached to its own
+   * pick with the offset that puts it on the first end's frame where the
+   * parts stand now (`asBuiltOffset`), so every degree of freedom starts at 0.
+   */
+  asBuilt?: boolean;
+  /** That offset, in the second end's support frame, with the two picks it was worked out for. */
+  built?: Built;
   /** The joint the form edits, as it read back; absent for a new joint. */
   editing?: JointEditing;
 }
+
+/** An as-built joint's second offset and the picks it belongs to. */
+export interface Built {
+  a: JointEnd;
+  b: JointEnd;
+  offset: Rigid;
+}
+
+/** The as-built offset of `form`, when it was worked out for the ends picked now. */
+export const builtOffset = (form: JointForm): Rigid | undefined =>
+  form.asBuilt && form.built && form.built.a === form.a && form.built.b === form.b ? form.built.offset : undefined;
 
 /** A joint being edited: its row, its two joint origins, and the form it read back as. */
 export interface JointEditing {
@@ -252,6 +296,8 @@ export interface JointEditing {
     flip: boolean;
     offset: string;
     angle: string;
+    asBuilt: boolean;
+    built?: Built;
     /** The expression the second end's flip is stored as, when it is not a literal. */
     flipBound?: string;
   };
@@ -276,7 +322,9 @@ const callOf = (node: Node | undefined, name: string, arity: number) =>
  * tree: the centre on the face, and the offset and angle expressions; null
  * for an offset written another way.
  */
-function readOffset(offset: unknown): { u: number; v: number; offset: Node; angle: Node; text: string } | null {
+function readOffset(
+  offset: unknown,
+): { u: number; v: number; offset: Node; angle: Node; text: string; turned: boolean } | null {
   const text = exprText(offset);
   const expr = isPlainObject(offset) && isPlainObject(offset.def) ? offset.def.expr : undefined;
   const refs = isPlainObject(expr) && isPlainObject(expr.refs) ? expr.refs : {};
@@ -292,8 +340,30 @@ function readOffset(offset: unknown): { u: number; v: number; offset: Node; angl
   const direction = callOf(axis, 'vector', 3)?.map((n) => literalIn(n, text, undefined));
   const u = x ? literalIn(x, text, 'mm') : null;
   const v = y ? literalIn(y, text, 'mm') : null;
-  if (!z || !angle || u === null || v === null || direction?.join() !== '0,0,1') return null;
-  return { u, v, offset: z, angle, text };
+  if (!z || !angle || u === null || v === null || !direction || direction.some((c) => c === null)) return null;
+  // Turned about another axis than z: an as-built end's offset.
+  return { u, v, offset: z, angle, text, turned: direction.join() !== '0,0,1' };
+}
+
+/** A placement value of literals only, as `placementTree` writes it: the rigid motion it states; null for anything else. */
+function readPlacement(offset: unknown): Rigid | null {
+  const text = exprText(offset);
+  let root: Node;
+  try {
+    root = astOf(text, {});
+  } catch {
+    return null;
+  }
+  const [at, turn] = callOf(root, 'placement', 2) ?? [];
+  const position = callOf(at, 'vector', 3)?.map((n) => literalIn(n, text, 'mm'));
+  const [axisNode, angleNode] = callOf(turn, 'rotate', 2) ?? [];
+  const axis = callOf(axisNode, 'vector', 3)?.map((n) => literalIn(n, text, undefined));
+  const degrees = angleNode ? literalIn(angleNode, text, 'deg') : null;
+  if (!position || !axis || degrees === null || [...position, ...axis].some((c) => c === null)) return null;
+  const length = Math.hypot(...(axis as number[]));
+  if (length === 0) return null;
+  const unit = (axis as number[]).map((c) => c / length) as [number, number, number];
+  return { position: position as [number, number, number], rotation: qaxis(unit, (degrees * Math.PI) / 180) };
 }
 
 /**
@@ -306,7 +376,16 @@ function readEnd(
   display: Display | null,
   assembly: string,
   frame: unknown,
-): { end: JointEnd; flip: boolean; offset: string; angle: string; moved: boolean; flipBound?: string } | null {
+): {
+  end: JointEnd;
+  flip: boolean;
+  offset: string;
+  angle: string;
+  moved: boolean;
+  /** The whole offset, when it is literals only (an as-built end's). */
+  placed: Rigid | null;
+  flipBound?: string;
+} | null {
   if (!isPlainObject(frame) || !isPlainObject(frame.attach)) return null;
   const attach = frame.attach;
   const supports = Array.isArray(attach.support) ? (attach.support as Json[]) : [];
@@ -315,9 +394,16 @@ function readEnd(
   const mode = read.choice(attach.mode);
   const bound = read.bound(attach.flip);
   const flip = bound ? optionOf(bound.value) : read.choice(attach.flip);
+  const whole = readPlacement(attach.offset);
+  if (flip !== 'true' && flip !== 'false') return null;
   const placed = readOffset(attach.offset);
-  if (!placed || (flip !== 'true' && flip !== 'false')) return null;
-  const { u, v, text } = placed;
+  if (!placed) return null;
+  const { text } = placed;
+  const moved =
+    placed.turned || literalIn(placed.offset, text, 'mm') !== 0 || literalIn(placed.angle, text, 'deg') !== 0;
+  // An as-built end's offset is its whole motion from its pick, the pick's centre included.
+  const asBuilt = moved && whole !== null && flip === 'false';
+  const [u, v] = asBuilt ? [0, 0] : [placed.u, placed.v];
   const printed = (node: Node) => printExpression(printTreeOf(node, text));
   const asm = assemblyOf(doc, assembly);
   const instances = rowsOf(asm, 'instances').map((r) => r.id as string);
@@ -331,7 +417,8 @@ function readEnd(
     offset: fieldText(printed(placed.offset), 'mm'),
     angle: fieldText(printed(placed.angle), 'deg'),
     // Whether the frame is moved off its pick: anything but a zero offset and angle.
-    moved: literalIn(placed.offset, text, 'mm') !== 0 || literalIn(placed.angle, text, 'deg') !== 0,
+    moved,
+    placed: whole,
     ...(bound ? { flipBound: bound.text } : {}),
   };
   if (supports.length === 1 && isPlainObject(supports[0]?.standard) && mode === 'plane' && u === 0 && v === 0) {
@@ -372,8 +459,10 @@ export function readJoint(doc: Json, display: Display | null, assembly: string, 
   if (!aId || !bId || !aRow || !bRow) return null;
   const a = readEnd(doc, display, assembly, aRow.frame);
   const b = readEnd(doc, display, assembly, bRow.frame);
-  // The first end carries the offset and angle; the second only the flip.
-  if (!a || !b || a.flip || b.moved) return null;
+  // The first end carries the offset and angle; the second only the flip, or, as built, its whole offset.
+  const asBuilt = !!b && b.moved && !b.flip && b.placed !== null;
+  if (!a || !b || a.flip || (b.moved && !asBuilt)) return null;
+  const built: Built | undefined = asBuilt ? { a: a.end, b: b.end, offset: b.placed as Rigid } : undefined;
   const limits: JointForm['limits'] = {};
   const stored = isPlainObject(row.limits) ? row.limits : {};
   for (const dof of JOINT_KINDS[kind].dofs) {
@@ -401,10 +490,34 @@ export function readJoint(doc: Json, display: Display | null, assembly: string, 
         flip: b.flip,
         offset,
         angle,
+        asBuilt,
+        ...(built ? { built } : {}),
         ...(b.flipBound !== undefined ? { flipBound: b.flipBound } : {}),
       },
     },
+    ...(built ? { asBuilt: true, built } : {}),
   };
+}
+
+/**
+ * The offset that puts the second end on the first end's frame where the
+ * parts stand now (As-built): both ends' frames resolved by the model
+ * service, the second's without an offset; a message where they do not resolve.
+ */
+export async function asBuiltOffset(
+  services: AppServices,
+  assembly: string,
+  a: JointEnd,
+  b: JointEnd,
+): Promise<{ ok: true; offset: Rigid } | { ok: false; message: string }> {
+  const editor = services.editor;
+  const frames = await services.client.assemblyFrames?.(assembly, [
+    endFrame(editor, a),
+    endFrame(editor, b.mode === 'face' ? { ...b, centre: [0, 0] } : b),
+  ]);
+  const [fa, fb] = frames ?? [];
+  if (!fa || !fb) return { ok: false, message: 'Where the two picks stand cannot be worked out; pick them again' };
+  return { ok: true, offset: compose(inverse(fb), fa) };
 }
 
 export function newJointForm(): JointForm {
@@ -435,6 +548,8 @@ export function jointCommands(
   if (!boundOffset.ok) return boundOffset;
   const boundAngle = bind('Angle', form.angle, 'angle');
   if (!boundAngle.ok) return boundAngle;
+  const placed = builtOffset(form);
+  if (form.asBuilt && !placed) return { ok: false, message: 'Working out where the parts stand' };
   const offset = boundOffset.field;
   const angle = boundAngle.field;
   const limits: Record<string, { min: Json; max: Json }> = {};
@@ -464,8 +579,14 @@ export function jointCommands(
       angle,
       limits,
     );
-  const a = jointOriginRow(editor, endFrame(editor, form.a, { offset, angle }));
-  const b = jointOriginRow(editor, endFrame(editor, form.b, { flip: form.flip }));
+  const a = jointOriginRow(
+    editor,
+    form.asBuilt ? endFrame(editor, form.a) : endFrame(editor, form.a, { offset, angle }),
+  );
+  const b = jointOriginRow(
+    editor,
+    placed ? endFrame(editor, form.b, { placed }) : endFrame(editor, form.b, { flip: form.flip }),
+  );
   const joint = jointRow(editor, form.kind, a.id as string, b.id as string, { limits });
   const names = { ...form.a.names, ...form.b.names };
   return {
@@ -518,16 +639,22 @@ function editCommands(
     } else commands.push({ type: 'editAssemblyRow', row: origin, set: { frame: frame() }, names });
   };
   const read = editing.read;
+  const asBuilt = form.asBuilt === true;
   end(
     'a',
-    form.a !== read.a || form.offset !== read.offset || form.angle !== read.angle,
-    () => endFrame(editor, form.a, { offset, angle }),
+    form.a !== read.a ||
+      asBuilt !== read.asBuilt ||
+      (!asBuilt && (form.offset !== read.offset || form.angle !== read.angle)),
+    () => (asBuilt ? endFrame(editor, form.a) : endFrame(editor, form.a, { offset, angle })),
     form.a.names,
   );
   end(
     'b',
-    form.b !== read.b || form.flip !== read.flip,
-    () => endFrame(editor, form.b, { flip: form.flip }),
+    form.b !== read.b || asBuilt !== read.asBuilt || (asBuilt ? form.built !== read.built : form.flip !== read.flip),
+    () => {
+      const placed = builtOffset(form);
+      return placed ? endFrame(editor, form.b, { placed }) : endFrame(editor, form.b, { flip: form.flip });
+    },
     form.b.names,
   );
   commands.push({ type: 'editAssemblyRow', row: editing.joint, set });

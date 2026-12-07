@@ -22,6 +22,7 @@ import {
   type CopyStep,
   type EntityRecord,
   type ShapeRef,
+  type ValueEvaluator,
 } from '@tweakcad/format';
 import {
   ANGLE,
@@ -103,6 +104,13 @@ export interface AssemblyResult extends PartResult {
   exploded: Map<string, Map<string, Rigid>>;
   /** How the joint an editor drives came out, when it is one of this assembly's. */
   drive?: DriveOutcome;
+  /**
+   * An attached frame of this assembly resolved as its joint origins are
+   * (on the instance its supports lie in), in the assembly at the solved
+   * placements, its values read by `values` (one that knows the frame's own
+   * value objects); throws a pause where it does not resolve.
+   */
+  frameAt?: (frame: Json, values: ValueEvaluator) => Rigid;
 }
 
 /** Joint kinds and their degrees of freedom (12.1). */
@@ -552,6 +560,12 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
     positions: positionRows,
     activePosition: active,
     exploded: new Map(),
+  };
+  result.frameAt = (frame: Json, read: ValueEvaluator) => {
+    const node = nodeOf(frame);
+    const where: Where = { ev: { ...ev, values: read }, part: node ? view(node.variant, node.steps) : ground };
+    const local = fromFrame(frameOf(where, frame));
+    return node ? compose(node.placement, local) : local;
   };
   const driven = ev.drive?.assembly === id ? joints.find((j) => j.id === ev.drive?.joint) : undefined;
   if (driven)

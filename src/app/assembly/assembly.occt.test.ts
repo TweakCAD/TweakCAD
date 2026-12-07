@@ -33,7 +33,7 @@ import { commitSolved } from './commit';
 import { addParameter, parametersOf, setParameterText } from '../parameters';
 import { followContextUpdates, inContextPick, contextsOf } from './contexts';
 import { buildDerive, newDeriveForm } from './derive';
-import { jointCommands, jointEnd, newJointForm, jointsOf, readJoint } from './joints';
+import { asBuiltOffset, jointCommands, jointEnd, newJointForm, jointsOf, readJoint } from './joints';
 import { writeMultiHole } from './multiHole';
 import { jointValues } from './pose';
 import { jointTimelineRows } from './jointActions';
@@ -85,6 +85,7 @@ function client(): AppServiceClient {
     externalCurves: (key, mode, frame) => Promise.resolve(service.externalCurves(key, mode, frame)),
     neighbours: (key) => Promise.resolve(service.neighbours(key)),
     updateContexts: (doc, requests, options) => Promise.resolve(service.updateContexts(doc as Json, requests, options)),
+    assemblyFrames: (assembly, frames) => Promise.resolve(service.assemblyFrames(assembly, frames as Json[])),
   };
 }
 
@@ -668,6 +669,59 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
       a: { mode: 'axis', index: 0 },
       b: { mode: 'face', index: 1 },
     });
+    s.dispose();
+  });
+
+  it('joins two parts as built: nothing moves, the joint starts at 0, and it reads back and drives from there', async () => {
+    const { s, base, arm } = await boot();
+    const made = newAssemblyCommands(s.editor, 'Assembly 1', [base]);
+    expect(await commitSolved(s, 'New Assembly', made.commands)).toEqual({ ok: true });
+    const assembly = made.assembly;
+    // The arm off to the side, raised and turned 30 degrees about z.
+    const turn = Math.PI / 12;
+    const where: Placement = { position: [100, 20, 30], rotation: [0, 0, Math.sin(turn), Math.cos(turn)] };
+    const row = instanceRow(s.editor, { part: { id: arm } }, { placement: where });
+    const insert = [{ type: 'addAssemblyRow' as const, assembly, table: 'instances', row }];
+    expect(await commitSolved(s, 'Insert Arm', insert)).toEqual({ ok: true });
+    let d = await settled(s);
+    const top = faceOf(d, base, [10, 5, 50], [0, 0, -1]);
+    const under = faceOf(d, arm, [5, 2, -50], [0, 0, 1]);
+    const a = await jointEnd(s, { key: top, instance: { assembly, index: 0 } }, 'Base:1');
+    const b = await jointEnd(s, { key: under, instance: { assembly, index: 1 } }, 'Arm:1');
+    if ('problem' in a || 'problem' in b) throw new Error('no joint end');
+    const worked = await asBuiltOffset(s, assembly, a, b);
+    if (!worked.ok) throw new Error(worked.message);
+    const form = {
+      ...newJointForm(),
+      kind: 'slider' as const,
+      a,
+      b,
+      asBuilt: true,
+      built: { a, b, offset: worked.offset },
+    };
+    // Until the offset is worked out for these picks, the joint is not ready.
+    expect(jointCommands(s.editor, assembly, { ...form, built: { ...form.built, b: a } }).ok).toBe(false);
+    const built = jointCommands(s.editor, assembly, form);
+    if (!built.ok) throw new Error(built.message);
+    expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
+    d = await settled(s);
+    expect(d.pauses).toEqual([]);
+    const placed = stored(s, row.id as string);
+    expect(near(placed.position, where.position)).toBe(true);
+    expect(near(placed.rotation, where.rotation)).toBe(true);
+    const joint = built.joint;
+    expect(d.assemblies[0]?.joints[joint]?.tz).toBeCloseTo(0, 6);
+
+    // Edit Joint reads it back as built; an unchanged edit writes the joint row only.
+    const read = readJoint(s.editor.document, d, assembly, joint);
+    expect(read).toMatchObject({ kind: 'slider', asBuilt: true });
+    const same = jointCommands(s.editor, assembly, read!);
+    expect(same.ok && same.commands.map((c) => c.type)).toEqual(['editAssemblyRow']);
+
+    // The slide runs along the base's top normal, from where the arm stood.
+    const drive = [{ type: 'editAssemblyRow' as const, row: joint, set: { state: { tz: 10 } } }];
+    expect(await commitSolved(s, 'Drive', drive)).toEqual({ ok: true });
+    expect(near(stored(s, row.id as string).position, [100, 20, 40])).toBe(true);
     s.dispose();
   });
 

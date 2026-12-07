@@ -32,6 +32,7 @@ import type {
   PickOptions,
   PickOutline,
   PickTarget,
+  Placement,
   Picked,
   PickedEntity,
   Progress,
@@ -352,6 +353,11 @@ export class ServiceClient {
   /** The faces an edge or vertex lies on. */
   neighbours(key: Key): Promise<Key[]> {
     return this.#api.neighbours(key);
+  }
+
+  /** Attached frames of an assembly where its instances stand; see `EvaluationService.assemblyFrames`. */
+  assemblyFrames(assembly: string, frames: unknown[]): Promise<(Placement | null)[]> {
+    return this.#api.assemblyFrames(assembly, frames as Record<string, unknown>[]);
   }
 
   /** Re-captures contexts of `doc` (12.4) apart from the kept evaluation; see `EvaluationService.updateContexts`. */

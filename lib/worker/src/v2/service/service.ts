@@ -2358,6 +2358,33 @@ export class EvaluationService {
     return { kind: entry.info.kind, measures, outerCentroid: v3(this.ev.adapter.outerCentroid(entry.key)) };
   }
 
+  /**
+   * Attached frames of an assembly (as a joint origin's `frame`), each in the
+   * assembly where the instances stand: resolved in the last evaluation that
+   * was not a panel's preview, so a preview's solve does not move them.
+   * Null for a frame that does not resolve.
+   */
+  assemblyFrames(assembly: string, frames: readonly Json[]): (Placement | null)[] {
+    const kept = (this.partial ? this.committed : this.recorded) ?? this.recorded;
+    const result = kept?.ev.assemblies.get(assembly);
+    if (!result?.frameAt || !this.doc) return frames.map(() => null);
+    // The frames' own value objects (mode, offset, flip) are read as the assembly's joint origins' would be.
+    const asked = frames.map((frame, i) => ({ id: `jor_asked${i}`, frame }));
+    const assemblies = ((this.doc.assemblies as Json[] | undefined) ?? []).map((a) =>
+      a.id === assembly ? { ...a, jointOrigins: [...((a.jointOrigins as Json[] | undefined) ?? []), ...asked] } : a,
+    );
+    const values = new ValueEvaluator({ ...this.doc, assemblies });
+    return frames.map((frame) => {
+      try {
+        const at = result.frameAt?.(frame, values);
+        return at ? { position: v3(at.position), rotation: [...at.rotation] } : null;
+      } catch (e) {
+        if (e instanceof FeaturePause) return null;
+        throw e;
+      }
+    });
+  }
+
   /** A shown body's volume, surface area, centre of mass and bounding box, in its part's frame; null for anything else. */
   bodyMeasures(key: Key): BodyMeasures | null {
     const entry = this.entries[key];

@@ -25,6 +25,7 @@ import type {
   Measured,
   PickOutline,
   PickTarget,
+  Placement,
   ResolveScope,
   BomLine,
   Resolved,
@@ -80,6 +81,8 @@ export interface AppServiceClient extends Evaluator, PickClient {
   externalCurves(key: Key, mode: 'project' | 'intersect', frame: FrameDisplay): Promise<ExternalCandidates>;
   /** The faces an edge or vertex of the shown evaluation lies on. */
   neighbours?(key: Key): Promise<Key[]>;
+  /** Attached frames of an assembly where its instances stand (not where a panel's preview solved them); absent where the client cannot resolve them. */
+  assemblyFrames?(assembly: string, frames: unknown[]): Promise<(Placement | null)[]>;
   /** Re-captures contexts of a document (12.4) apart from the shown evaluation. */
   updateContexts?(
     doc: unknown,
