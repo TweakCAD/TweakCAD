@@ -7,8 +7,19 @@
  * faces it leaves in the target never share a name with the kept tool's.
  */
 import { startFeature } from '@tweakcad/format';
-import { FLAG, FeaturePause, TEXT, registerBuilder, type Json } from '../context';
+import { FLAG, FeaturePause, TEXT, registerBuilder, type BuildContext, type Json } from '../context';
 import { copyInPlace, keptToolStep, liveBodies, namedBoolean, namedJoin } from '../operation';
+import { entitiesOf } from '../references';
+
+/** True when `ref` names nothing in the part as it stands: a body a feature before no longer makes. */
+function gone(ctx: BuildContext, ref: Json): boolean {
+  try {
+    return entitiesOf(ctx, ref, 'a body').length === 0;
+  } catch (e) {
+    if (e instanceof FeaturePause && / is gone$/.test(e.message)) return true;
+    throw e;
+  }
+}
 
 registerBuilder('core.boolean', (ctx) => {
   const { inputs, id, ordinal, part } = ctx;
@@ -17,8 +28,16 @@ registerBuilder('core.boolean', (ctx) => {
   const keep = values.literal(inputs.keepTools, FLAG) === true;
 
   const namer = startFeature(part.state, { feature: id, ordinal }, adapter, names);
-  const refs = [inputs.target as Json, ...((inputs.tools as Json).set as Json[])];
-  const bodies = liveBodies(ctx, namer, refs);
+  const toolRefs = (inputs.tools as Json).set as Json[];
+  // A tool a feature before no longer makes (a pattern made fewer copies) is named as a tool, with how many.
+  const lost = toolRefs.filter((r) => gone(ctx, r)).length;
+  if (lost > 0)
+    throw new FeaturePause(
+      `${lost} of its ${toolRefs.length} tool bodies ${lost === 1 ? 'is' : 'are'} gone: edit it to pick its tools again`,
+    );
+  if (gone(ctx, inputs.target as Json)) throw new FeaturePause('the target body is gone: edit it to pick it again');
+  const refs = [inputs.target as Json, ...toolRefs];
+  const bodies = liveBodies(ctx, namer, refs, 'a body it combines');
   if (bodies.length !== refs.length) throw new FeaturePause('a body is both the target and a tool');
   const [target, ...kept] = bodies;
   if (!target) throw new FeaturePause('the boolean has no target');

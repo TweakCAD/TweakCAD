@@ -12,6 +12,8 @@ import { OcctKernel } from 'occt-wasm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seededIds, type Json } from '@tweakcad/editor';
 import { DocBuilder } from '@tweakcad/worker/src/v2/docBuilder';
+import { bodyRef, primitive } from '@tweakcad/worker/src/v2/primitivesDocs';
+import { makeSet } from '@tweakcad/format';
 import { EvaluationService } from '@tweakcad/worker/src/v2/service/service';
 import { raycast } from '@tweakcad/worker/src/v2/service/testKit';
 import type { Display, Key } from '@tweakcad/worker/src/v2/service/types';
@@ -1505,6 +1507,60 @@ describe('picking bodies while the preview builds', { timeout: 60_000 }, () => {
     const next = await pickBody(s, target, { key: bodies[2]!.key });
     expect(next?.label).toBe(bodies[2]!.name);
     s.scheduler.setPreview(null);
+    s.dispose();
+  });
+});
+
+describe('a combine after a pattern', { timeout: 60_000 }, () => {
+  it('says its tool bodies are gone when the pattern makes fewer copies, not its target', async () => {
+    const { s } = await boot();
+    // A ball, a dot sunk into it and patterned 8 times about Y, as new bodies.
+    const d = new DocBuilder();
+    primitive(d, 'sphere', { radius: '30 mm' }, { at: [0, 30, 0] });
+    const dot = primitive(d, 'sphere', { radius: '4 mm' }, { at: [29, 30, 0] });
+    const pattern = d.feature('core.pattern', {
+      of: { bodies: makeSet([bodyRef(d, dot)]) },
+      layout: {
+        circular: {
+          axis: { along: { ref: { standard: { name: 'y' } }, reversed: d.val('false') } },
+          count: d.val('8'),
+          angle: d.val('360 deg'),
+          symmetric: d.val('false'),
+        },
+      },
+      skip: makeSet([]),
+      vary: [],
+      operation: { op: d.val('"new"'), targets: { all: {} }, keepTools: d.val('false') },
+    });
+    s.editor.store.replace(d.document());
+    const display = await settled(s);
+    const part = ((s.editor.document.root as Json).part as Json).id as string;
+    const bodies = display.definitions[display.parts[part] as number]!.bodies;
+    expect(bodies).toHaveLength(9);
+    // Combine: the ball cut by every dot.
+    const target = newTarget(s.editor, part, 'Combine');
+    const picks = await Promise.all(bodies.map((b) => pickBody(s, target, { key: b.key })));
+    const [ball, ...dots] = picks.map((p) => p!);
+    const values = new ValueSlots(() => s.editor.newId('val'));
+    const built = buildBoolean(
+      s.editor.document,
+      target,
+      { ...newBooleanForm('cut'), target: ball!, tools: dots },
+      values,
+    );
+    if (!built.ok) throw new Error(built.message);
+    ok(writeFeature(s.editor, target, 'core.boolean', built, 'Combine'));
+    expect((await settled(s)).pauses).toEqual([]);
+    // Six copies: two of the combine's tools no longer exist.
+    const doc = structuredClone(s.editor.document) as Json;
+    const row = (((doc.parts as Json[])[0]!.timeline as Json[]).find((f) => f.id === pattern)!.inputs as Json)
+      .layout as Json;
+    ((((row.circular as Json).count as Json).def as Json).expr as Json).text = '6';
+    s.editor.store.replace(doc);
+    const after = await settled(s);
+    const pause = after.pauses.find((p) => p.feature === target.feature);
+    expect(pause?.message).toMatch(/2 of its 8 tool bodies are gone/);
+    expect(pause?.message).not.toMatch(/target/);
     s.dispose();
   });
 });
