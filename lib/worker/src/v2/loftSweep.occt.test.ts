@@ -322,6 +322,80 @@ describe('core.loft', () => {
     expect(bodyVolume(ev, d)).toBeCloseTo(400 * 12 - 100 * 12, 4);
   });
 
+  it('joins a body it starts inside, twisting between its sections, or says the kernel lost a body', () => {
+    // A 40 x 20 rectangle extruded 5 up, and a loft from it to the same rectangle turned 45 degrees at z 60.
+    const corners = (deg: number): [number, number][] => {
+      const r = (deg * Math.PI) / 180;
+      const rect: [number, number][] = [
+        [-20, -10],
+        [20, -10],
+        [20, 10],
+        [-20, 10],
+      ];
+      return rect.map(([x, y]) => [x * Math.cos(r) - y * Math.sin(r), x * Math.sin(r) + y * Math.cos(r)]);
+    };
+    const d = new DocBuilder();
+    const quad = (deg: number, z: number) =>
+      d.sketch(
+        'xy',
+        (s) => {
+          const ids = corners(deg).map(([x, y]) => s.point(x, y));
+          ids.forEach((p, i) => s.line(p, ids[(i + 1) % 4] as string));
+        },
+        z,
+      );
+    const base = quad(0, 0);
+    d.extrude({ sketch: base.feature, profiles: [base.region([0, 0])], sides: [{ distance: '5 mm' }] });
+    loft(d, [profiles(base.region([0, 0])), profiles(quad(45, 60).region([0, 0]))], { op: 'join' });
+    const ev = evaluate(d.document());
+    // Where the kernel's boolean drops the loft and the block, the pause says so and nothing is built.
+    if (ev.pauses.length > 0) {
+      expect(ev.pauses.map((p) => p.message)).toEqual(['the kernel lost a body joining these']);
+      return;
+    }
+    // A section of the loft is its two end rectangles' corners mixed; the join adds the block outside it.
+    const [low, high] = [corners(0), corners(45)];
+    const section = (z: number) =>
+      low.map(([x, y], i) => {
+        const [u, v] = high[i] as [number, number];
+        return [x + ((u - x) * z) / 60, y + ((v - y) * z) / 60] as [number, number];
+      });
+    const area = (p: [number, number][]) =>
+      Math.abs(
+        p.reduce((s, [x, y], i) => {
+          const [u, v] = p[(i + 1) % p.length] as [number, number];
+          return s + x * v - u * y;
+        }, 0),
+      ) / 2;
+    // The part of a convex polygon inside the base rectangle.
+    const clip = (p: [number, number][]) =>
+      [
+        (q: [number, number]) => q[0] + 20,
+        (q: [number, number]) => 20 - q[0],
+        (q: [number, number]) => q[1] + 10,
+        (q: [number, number]) => 10 - q[1],
+      ].reduce((poly, side) => {
+        const out: [number, number][] = [];
+        poly.forEach((a, i) => {
+          const b = poly[(i + 1) % poly.length] as [number, number];
+          const [sa, sb] = [side(a), side(b)];
+          if (sa >= 0) out.push(a);
+          if (sa * sb < 0) out.push([a[0] + ((b[0] - a[0]) * sa) / (sa - sb), a[1] + ((b[1] - a[1]) * sa) / (sa - sb)]);
+        });
+        return out;
+      }, p);
+    const integrate = (f: (z: number) => number, z0: number, z1: number, n: number) => {
+      const h = (z1 - z0) / n;
+      let s = f(z0) + f(z1);
+      for (let i = 1; i < n; i++) s += (i % 2 ? 4 : 2) * f(z0 + i * h);
+      return (s * h) / 3;
+    };
+    const lofted = integrate((z) => area(section(z)), 0, 60, 2);
+    const shared = integrate((z) => area(clip(section(z))), 0, 5, 2000);
+    expect(bodies(ev, d)).toHaveLength(1);
+    expect(bodyVolume(ev, d) / (lofted + 4000 - shared)).toBeCloseTo(1, 6);
+  });
+
   it('keeps the outer loop of a section with a hole', () => {
     const d = new DocBuilder();
     const holed = d.sketch('xy', (s) => {
