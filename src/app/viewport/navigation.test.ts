@@ -1,6 +1,16 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { MIN_RADIUS, MOUSE_PRESETS, dragAction, dragZoom, wheelZoom, zoomCentre, zoomRadius } from './navigation';
+import { homeFraming } from '@tweakcad/viewport/src/cameraFraming';
+import {
+  MIN_RADIUS,
+  MOUSE_PRESETS,
+  dragAction,
+  dragZoom,
+  onPlane,
+  wheelZoom,
+  zoomCentre,
+  zoomRadius,
+} from './navigation';
 
 const press = (button: number, keys: { shift?: boolean; ctrl?: boolean } = {}) => ({
   button,
@@ -111,5 +121,27 @@ describe('zoom toward the pointer', () => {
   it('leaves the centre where it is when the zoom is at its limit', () => {
     const target = new THREE.Vector3(1, 2, 3);
     expect(zoomCentre(target, new THREE.Vector3(9, 9, 9), 50, 50).toArray()).toEqual([1, 2, 3]);
+  });
+});
+
+describe('looking at a sketch plane', () => {
+  it('centres the view on the plane, so zooming in on a plane high above the model nears it and never passes it', () => {
+    // A model 80 mm tall about the y axis, and a sketch plane 115 mm up facing +y.
+    const box = new THREE.Box3(new THREE.Vector3(-30, 0, -30), new THREE.Vector3(30, 80, 30));
+    const framing = onPlane(homeFraming(box, 45), [0, 115, 0], [0, 1, 0]);
+    expect(framing.target.toArray()).toEqual([0, 115, 0]);
+    // Zoom In clicks shrink the distance to the centre; the camera stays above the plane, looking at it.
+    let radius = framing.radius;
+    for (let i = 0; i < 30; i++) {
+      radius = Math.max(MIN_RADIUS, radius * 0.8);
+      const camera = framing.target.clone().add(new THREE.Vector3(0, radius, 0));
+      expect(camera.y).toBeGreaterThan(115);
+    }
+  });
+
+  it('moves the centre only along the normal, keeping where it is across the plane', () => {
+    const framing = onPlane({ target: new THREE.Vector3(3, 4, 5), radius: 50 }, [0, 0, 10], [0, 0, 1]);
+    expect(framing.target.toArray()).toEqual([3, 4, 10]);
+    expect(framing.radius).toBe(50);
   });
 });

@@ -12,20 +12,21 @@ function recorder(frame: FrameDisplay | null) {
     model: { sketchFrame: () => frame },
     setCameraUp: (up: unknown) => calls.push(['up', up]),
     goToView: (theta: number, phi: number, framed: boolean) => calls.push(['view', theta, phi, framed]),
+    goToPlane: (theta: number, phi: number, plane: FrameDisplay) => calls.push(['plane', theta, phi, plane]),
     restoreViewState: (state: unknown) => calls.push(['restore', state]),
   } as unknown as Viewport;
   return { viewport, calls };
 }
 
 describe('the sketch view', () => {
-  it('looks at a sketch head-on, its y axis up, framing the model (entering it, and Home while in it)', () => {
+  it('looks at a sketch head-on, its y axis up, framing the model about its plane (entering it, and Home while in it)', () => {
     const frame = STANDARD_FRAMES.xz;
     const { viewport, calls } = recorder(frame);
     lookAtSketch(viewport, 'feat_s');
     const { theta, phi } = viewAlong(frame.normal);
     expect(calls).toEqual([
       ['up', frame.y],
-      ['view', theta, phi, true],
+      ['plane', theta, phi, frame],
     ]);
   });
 
