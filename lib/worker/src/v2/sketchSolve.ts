@@ -347,6 +347,62 @@ const MAJOR_SHORTER = "an ellipse's major radius can't be shorter than its minor
 /** An ellipse whose minor radius is next to nothing beside its major one: a line, not an ellipse. */
 const flat = (minor: number, major: number) => !(minor > 1e-4 * major);
 
+/**
+ * Which point pairs the active constraints hold level (or plumb), and which
+ * lines they hold vertical (or horizontal): a pair held level is square to a
+ * vertical line already, so `symmetric` about one adds only the condition on
+ * the pair's middle, and planegcs counts no part of it redundant. A pair is
+ * held level by `horizontal` on its two points or on a line between them,
+ * or by both lying on the sketch's x axis; the sketch's y axis is vertical,
+ * and so is a line held `vertical`. Plumb and horizontal likewise.
+ */
+function heldSquare(
+  active: readonly Json[],
+  curves: ReadonlyMap<string, Curve>,
+  operand: (v: unknown) => Operand,
+  axes: { x: string; y: string },
+): { square: (a: string, b: string, axis: string) => boolean } {
+  const read = (v: unknown): Operand | null => {
+    try {
+      return operand(v);
+    } catch {
+      return null;
+    }
+  };
+  const level = new Set<string>();
+  const plumb = new Set<string>();
+  const onX = new Set<string>();
+  const onY = new Set<string>();
+  const vertical = new Set<string>([axes.y]);
+  const horizontal = new Set<string>([axes.x]);
+  for (const c of active) {
+    if (c.kind === 'horizontal' || c.kind === 'vertical') {
+      const isLevel = c.kind === 'horizontal';
+      const of = c.of as Json;
+      if ('curve' in of) {
+        const line = curves.get(read(of)?.id ?? '');
+        if (line?.kind !== 'line') continue;
+        (isLevel ? level : plumb).add(pairKey(line.row.start as string, line.row.end as string));
+        (isLevel ? horizontal : vertical).add(line.id);
+      } else {
+        const pts = of.points as Json;
+        const [a, b] = [read(pts.a), read(pts.b)];
+        if (a?.kind === 'point' && b?.kind === 'point') (isLevel ? level : plumb).add(pairKey(a.id, b.id));
+      }
+    } else if (c.kind === 'pointOnCurve') {
+      const [p, on] = [read(c.point), read(c.curve)];
+      if (p?.kind !== 'point' || on?.kind !== 'curve') continue;
+      if (on.id === axes.x) onX.add(p.id);
+      if (on.id === axes.y) onY.add(p.id);
+    }
+  }
+  return {
+    square: (a, b, axis) =>
+      (vertical.has(axis) && (level.has(pairKey(a, b)) || (onX.has(a) && onX.has(b)))) ||
+      (horizontal.has(axis) && (plumb.has(pairKey(a, b)) || (onY.has(a) && onY.has(b)))),
+  };
+}
+
 /** The fewest steps a moved dimension is cut into before the arrangement counts as lost. */
 const MOST_STEPS = 64;
 const DIMENSIONS = new Set(['distance', 'distanceX', 'distanceY', 'length', 'radius', 'diameter', 'angle']);
@@ -879,6 +935,7 @@ function solveOnce(
   const minorDims = new Map<string, number>();
   // Parameters of points held on B-splines, checked against the curve's ends after the solve.
   const onSplines: { param: string; curve: Curve }[] = [];
+  const squares = heldSquare(active, curves, operand, STANDARD);
 
   for (const c of active) {
     const id = c.id as string;
@@ -1052,7 +1109,9 @@ function solveOnce(
         const ends = { l2p1_id: axis.row.start as string, l2p2_id: axis.row.end as string };
         const mirrored = (n: number, a: string, b: string) => {
           push({ type: 'midpoint_on_line_pppp', id: part(n), l1p1_id: a, l1p2_id: b, ...ends });
-          push({ type: 'perpendicular_pppp', id: part(n + 1), l1p1_id: a, l1p2_id: b, ...ends });
+          // Points the sketch already holds square to the axis need only their middle on it.
+          if (!squares.square(a, b, axis.id))
+            push({ type: 'perpendicular_pppp', id: part(n + 1), l1p1_id: a, l1p2_id: b, ...ends });
         };
         if (isPoint(c.a) && isPoint(c.b)) mirrored(0, point(c.a), point(c.b));
         else if (!isPoint(c.a) && !isPoint(c.b)) {

@@ -226,6 +226,36 @@ describe('constraints', () => {
     expect(((q[0] - p[0]) * (e[0] - s[0]) + (q[1] - p[1]) * (e[1] - s[1])) / n).toBeCloseTo(0, 6);
   });
 
+  it('takes symmetric points already held level about an axis square to them, taking only the freedom left', () => {
+    const t = openTestSession(gcs);
+    // A horizontal line's two ends about the sketch Y axis.
+    const top = line(t, [-12, 30], [20, 30.2]);
+    expect(rowsOf(t.inputs(), 'constraints').map((c) => c.kind)).toEqual(['horizontal']);
+    const dof = t.session.getState().dof as number;
+    let inputs = constrain(t, 'symmetric', [top.start as string, top.end as string, 'std:y']);
+    let [p, q] = [pointXY(inputs, top.start as string), pointXY(inputs, top.end as string)];
+    expect(p[0] + q[0]).toBeCloseTo(0, 6);
+    expect(p[1] - q[1]).toBeCloseTo(0, 6);
+    // Only x₁ = −x₂ is new: one degree of freedom goes.
+    expect(t.session.getState().dof).toBe(dof - 1);
+    // Without the Horizontal the symmetry holds the pair square to the axis itself: as defined as before.
+    const horizontal = rowsOf(inputs, 'constraints').find((c) => c.kind === 'horizontal') as Json;
+    t.session.select([horizontal.id as string]);
+    expect(t.key('Delete')).toBe(true);
+    expect(rowsOf(t.inputs(), 'constraints').map((c) => c.kind)).toEqual(['symmetric']);
+    expect(t.session.getState().dof).toBe(dof - 1);
+    // Two points held on the X axis, about a drawn line held vertical.
+    const axis = line(t, [50, 5], [50.3, 40]);
+    const [a, b] = [line(t, [40, 3], [40, 10]), line(t, [65, -3], [65, 10])];
+    for (const s of [a, b]) constrain(t, 'coincident', [s.start as string, 'std:x']);
+    const before = t.session.getState().dof as number;
+    inputs = constrain(t, 'symmetric', [a.start as string, b.start as string, axis.id as string]);
+    [p, q] = [pointXY(inputs, a.start as string), pointXY(inputs, b.start as string)];
+    const x = pointXY(inputs, axis.start as string)[0];
+    expect((p[0] + q[0]) / 2).toBeCloseTo(x, 6);
+    expect(t.session.getState().dof).toBe(before - 1);
+  });
+
   it('picks the sketch origin and axes by hand: a point onto the origin, a line parallel to an axis', () => {
     const t = openTestSession(gcs);
     const a = line(t, [10, 10], [40, 25]);
