@@ -341,6 +341,38 @@ describe('solved curve kinds in profiles', () => {
       expect(offCurve(evB, b.d, b.sketch.feature, b.curve, found.entities[0]!.key)).toBeLessThan(1e-6);
   });
 
+  it('extrudes a gear tooth of two mirrored splines whose ends lines meet', () => {
+    // The flank's contact with the tip line lands a hair before the spline's end; the profile ends at the end itself.
+    const flank: [number, number][] = [
+      [18.712, 1.754],
+      [19.682, 1.635],
+      [20.709, 1.31],
+      [21.222, 1.09],
+      [21.989, 0.695],
+    ];
+    const d = new DocBuilder();
+    const splines: string[] = [];
+    const sketch = d.sketch('xy', (s) => {
+      const sides = [1, -1].map((sign) => {
+        const through = flank.map(([x, y]) => s.point(x, sign * y));
+        splines.push(s.curve('spline', { through }));
+        const root = s.point(17, sign * 1.6);
+        s.line(root, through[0] as string);
+        return { root, tip: through[4] as string };
+      });
+      const [upper, lower] = sides as [(typeof sides)[0], (typeof sides)[0]];
+      s.line(upper.tip, lower.tip);
+      s.line(upper.root, lower.root);
+    });
+    d.extrude({ sketch: sketch.feature, profiles: [sketch.region([19.5, 0])], sides: [{ distance: `${DEPTH} mm` }] });
+    const ev = build(d);
+    const detection = ev.parts.get(d.partId)!.sketches.get(sketch.feature)!.detection;
+    const [region] = detection.regions;
+    expect(detection.regions).toHaveLength(1);
+    expect(Math.abs(capArea(ev, d) - polygonArea(detection, region!)) / region!.area).toBeLessThan(1e-7);
+    for (const spline of splines) expect(sidesOf(ev, d, spline)).toHaveLength(1);
+  });
+
   /** A plate with a spline-sided boss joined on top and an elliptical hole cut through both. */
   function bossed(
     lift: number,
