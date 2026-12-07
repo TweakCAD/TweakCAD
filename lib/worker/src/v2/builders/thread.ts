@@ -212,21 +212,23 @@ function grooveOutputs(
   ctx: BuildContext,
   shape: ShapeRef,
   tag: string,
+  piece: number,
 ): { entity: ShapeKey; role: string; src: SrcFact[] }[] {
   const { adapter } = ctx.ev;
+  const from: SrcFact[] = piece === 0 ? [{ id: tag }] : [{ id: tag }, { index: piece }];
   const ends = ['start', 'end'];
   let strip = -1;
   let index = 0;
   let last: string | undefined;
   return adapter.topology(shape).faces.map((entity) => {
     const surface = adapter.surfaceKind(entity);
-    if (surface === 'plane') return { entity, role: ends.shift() as string, src: [{ id: tag }] };
+    if (surface === 'plane') return { entity, role: ends.shift() as string, src: from };
     if (surface !== last) {
       strip += 1;
       index = 0;
       last = surface;
     }
-    return { entity, role: STRIPS[strip] as string, src: [{ id: tag }, { index: index++ }] };
+    return { entity, role: STRIPS[strip] as string, src: [...from, { index: index++ }] };
   });
 }
 
@@ -250,6 +252,7 @@ export function cutThread(
   spec: ThreadSpec,
   run: ThreadRun,
   tag: string,
+  piece = 0,
 ): Live {
   const { kernel: k, adapter } = ctx.ev;
   const groove = grooveOf(spec, run.radius, run.length);
@@ -263,8 +266,8 @@ export function cutThread(
       ? k.mirror(right, { x: ox, y: oy, z: oz }, kv(cross(run.direction, kernelX(run.direction))))
       : right;
     if (handle !== right) k.release(right);
-    const shape = adapter.addShape(handle, `thread:${tag}`);
-    const outputs = grooveOutputs(ctx, shape, tag);
+    const shape = adapter.addShape(handle, `thread:${tag}:${piece}`);
+    const outputs = grooveOutputs(ctx, shape, tag, piece);
     namer.step(madeHistory(ctx, shape), { outputs, dividers: [] });
     // Telling each piece of the cylinder from every face of a long groove costs more than the cut.
     const flank = outputs
