@@ -622,6 +622,38 @@ describe('a panel closed while its preview builds', () => {
     expect(evaluator.calls.at(-1)?.doc).toBe(doc);
   });
 
+  it('two form changes while a preview builds: the worker stops, and only the newest is built and shown', async () => {
+    const evaluator = new RestartableEvaluator();
+    const doc = threeFeatures();
+    const scheduler = await open(evaluator, { document: doc });
+    const building = evaluator.calls.length;
+    scheduler.setPreview(withNew(doc, { thickness: '1 mm' }));
+    scheduler.setPreview(withNew(doc, { thickness: '3 mm' }));
+    await wait(STOP_AFTER * 3);
+    expect(evaluator.restarts).toBe(1);
+    // The middle form never builds; the newest builds as a preview on the fresh worker.
+    expect(evaluator.calls).toHaveLength(building + 1);
+    const newest = evaluator.calls.at(-1);
+    expect(newest?.options?.preview).toBe(true);
+    const thickness = (d: unknown) =>
+      (d as { parts: { timeline: { inputs?: { thickness?: string } }[] }[] }).parts[0]?.timeline.at(-1)?.inputs
+        ?.thickness;
+    expect(thickness(newest?.doc)).toBe('3 mm');
+    await evaluator.finish();
+    const state = scheduler.store.getState();
+    expect(state).toMatchObject({ evaluating: false, candidate: true, error: null });
+    expect(thickness(state.document)).toBe('3 mm');
+  });
+
+  it('a form change that keeps the feature as it builds leaves the build alone', async () => {
+    const evaluator = new RestartableEvaluator();
+    const doc = threeFeatures();
+    const scheduler = await open(evaluator, { document: doc });
+    scheduler.setPreview(withNew(doc));
+    await wait(STOP_AFTER * 3);
+    expect(evaluator.restarts).toBe(0);
+  });
+
   it('an edited feature whose preview is cancelled stops the worker too', async () => {
     const evaluator = new RestartableEvaluator();
     const base = withNew(threeFeatures(), { thickness: '1 mm' });

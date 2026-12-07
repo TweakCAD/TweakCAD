@@ -42,12 +42,14 @@
  * While busy, the status line shows what the worker reports it is doing
  * (`statusOf`), or what work run through `exclusive` reports (`report`).
  *
- * A panel let go without writing its feature (Cancel) while its preview
- * still builds leaves that build wanted by nothing; a kernel call cannot be
- * interrupted, so when the build has not ended `stopAfter` ms later the
- * worker is restarted (`Evaluator.restart`) and the editor's document is
- * built on the fresh one. A panel whose OK wrote the feature as previewed
- * waits for the build, which the committed document takes over.
+ * A preview build stops being wanted when the panel's feature, as it
+ * builds, is no longer in the document to show: the form changed (a newer
+ * preview, or one that cannot build), or the panel was let go without
+ * writing it (Cancel). A kernel call cannot be interrupted, so when such a
+ * build has not ended `stopAfter` ms later the worker is restarted
+ * (`Evaluator.restart`) and the newest document is built on the fresh one.
+ * A panel whose OK wrote the feature as previewed waits for the build, which
+ * the committed document takes over.
  */
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { canonicalize, type JsonValue } from '@tweakcad/format';
@@ -537,19 +539,20 @@ export class RebuildScheduler {
 
   /**
    * Whether the build in the worker is a preview nothing wants any more: the
-   * panel let go of it (no preview and no state named) and the editor's
-   * document does not hold its feature as the preview wrote it.
+   * document to show now (the newest preview, or the editor's) does not hold
+   * its feature as that preview wrote it.
    */
   private abandoned(): boolean {
     const running = this.current;
-    if (!running?.candidate || !running.scope || this.previewDoc || this.beforeScope || !this.base) return false;
+    const wanted = this.previewDoc ?? this.base?.document;
+    if (!running?.candidate || !running.scope || !wanted) return false;
     const { part, feature } = running.scope;
     const rowIn = (doc: Doc) => {
       const { timeline, index } = rowOf(doc, part, feature);
       return index < 0 ? undefined : canonicalize(timeline[index] as unknown as JsonValue);
     };
     const built = rowIn(running.document);
-    return built === undefined || built !== rowIn(this.base.document);
+    return built === undefined || built !== rowIn(wanted);
   }
 
   /** Restarts the worker if an abandoned preview build is still running `stopAfter` ms from now. */
