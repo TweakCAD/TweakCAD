@@ -60,16 +60,34 @@ const TOO_THICK = /with no result|nothing is left of the solid|the solid is too 
 /** The kernel's refusal of a result it built but found not to be a valid solid. */
 const NOT_VALID = /the result is not a valid solid/;
 
-/** A kernel call; a kernel failure pauses the feature. */
-function kernel(call: () => EvolutionData): EvolutionData {
+/**
+ * A kernel call; a kernel failure pauses the feature. A result the kernel found not valid is too
+ * thick only where the same call at half the thickness (`atHalf`) builds: the walls meet at the
+ * full thickness. Otherwise the kernel cannot build this body's shell at any thickness tried.
+ */
+function kernel(call: () => EvolutionData, atHalf?: () => void): EvolutionData {
   try {
     return call();
   } catch (e) {
     if (e instanceof OcctError) {
       if (TOO_THICK.test(e.message)) throw new FeaturePause('the shell is too thick for this body');
-      if (NOT_VALID.test(e.message)) throw new FeaturePause('the kernel cannot build a valid shell of this body');
+      if (NOT_VALID.test(e.message)) {
+        if (atHalf && builds(atHalf)) throw new FeaturePause('the shell is too thick for this body');
+        throw new FeaturePause('the kernel cannot build a valid shell of this body');
+      }
       throw new FeaturePause('the kernel cannot shell this body at this thickness');
     }
+    throw e;
+  }
+}
+
+/** Whether a kernel call builds. */
+function builds(call: () => void): boolean {
+  try {
+    call();
+    return true;
+  } catch (e) {
+    if (e instanceof OcctError) return false;
     throw e;
   }
 }
@@ -153,18 +171,17 @@ function step(
 /** A body hollowed through its opened faces, on one side or both. */
 function opened(ctx: BuildContext, namer: FeatureNamer, body: Live, faces: readonly ShapeKey[], walls: Walls): Live {
   const { kernel: k, adapter } = ctx.ev;
-  const shell = (thickness: number) =>
-    kernel(() =>
-      k.shellWithHistory(
-        body.handle,
-        faces.map((f) => adapter.handleOf(f)),
-        thickness,
-        TOLERANCE,
-        adapter.faceHashes([body.shape]),
-        HASH_BOUND,
-        JoinType.Intersection,
-      ),
+  const call = (thickness: number) => () =>
+    k.shellWithHistory(
+      body.handle,
+      faces.map((f) => adapter.handleOf(f)),
+      thickness,
+      TOLERANCE,
+      adapter.faceHashes([body.shape]),
+      HASH_BOUND,
+      JoinType.Intersection,
     );
+  const shell = (thickness: number) => kernel(call(thickness), () => k.release(call(thickness / 2)().result));
   const volume = volumeOf(ctx, body.handle);
   const rims = new Map<ShapeKey, ShapeKey>();
   let inside: EvolutionData | null = null;
@@ -260,17 +277,16 @@ function opened(ctx: BuildContext, namer: FeatureNamer, body: Live, faces: reado
 /** A body with no opening: hollowed around a sealed void. */
 function closed(ctx: BuildContext, namer: FeatureNamer, body: Live, walls: Walls): Live {
   const { kernel: k, adapter } = ctx.ev;
-  const offset = (distance: number) =>
-    kernel(() =>
-      k.offsetWithHistory(
-        body.handle,
-        distance,
-        TOLERANCE,
-        adapter.faceHashes([body.shape]),
-        HASH_BOUND,
-        JoinType.Intersection,
-      ),
+  const call = (distance: number) => () =>
+    k.offsetWithHistory(
+      body.handle,
+      distance,
+      TOLERANCE,
+      adapter.faceHashes([body.shape]),
+      HASH_BOUND,
+      JoinType.Intersection,
     );
+  const offset = (distance: number) => kernel(call(distance), () => k.release(call(distance / 2)().result));
   const volume = volumeOf(ctx, body.handle);
   const check = (e: EvolutionData, grows: boolean) => {
     const v = soundVolume(ctx, e.result);
