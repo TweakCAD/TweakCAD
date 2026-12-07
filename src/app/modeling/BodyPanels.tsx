@@ -71,7 +71,7 @@ import {
   Toggles,
 } from './panelKit';
 import { tangentFaces } from './edgeChains';
-import { bodyItem, bodyName, entityOf, inOtherPart, kindOf, OWN_GEOMETRY, pickFor } from './picks';
+import { bodyItem, bodyName, entityOf, inOtherPart, kindOf, OWN_GEOMETRY, pickFor, shownConstruction } from './picks';
 import type { AxisChoice, StandardAxis } from './revolve';
 import {
   useClicks,
@@ -548,14 +548,16 @@ export function PatternPanel(props: PanelProps) {
         setHint(typeof next === 'string' ? next : null);
         return;
       }
-      if ('feature' in item) return;
+      // A construction axis's row in the browser is that axis.
+      const line = shownConstruction(services.display.getState().display, item);
+      if ('feature' in line) return;
       let axis: AxisChoice;
-      if ('datum' in item) {
+      if ('datum' in line) {
         // A standard axis clicked in the browser is that axis; the origin is no direction.
-        if (item.datum === 'origin') return;
-        axis = { standard: item.datum };
+        if (line.datum === 'origin') return;
+        axis = { standard: line.datum };
       } else {
-        const picked = await pickFor(services, panel.target, item);
+        const picked = await pickFor(services, panel.target, line);
         if (!picked) {
           setHint('Pick a line that is there before this pattern');
           return;
@@ -794,12 +796,11 @@ export function MirrorPanel(props: PanelProps) {
         setHint(typeof next === 'string' ? next : null);
         return;
       }
-      const kind = kindOf(services.display.getState().display, item);
-      if (
-        kind === 'face' &&
-        'key' in item &&
-        (await services.client.properties(item.key))?.measures.surface !== 'plane'
-      ) {
+      // A construction plane's row in the browser is that plane.
+      const display = services.display.getState().display;
+      const at = shownConstruction(display, item);
+      const kind = kindOf(display, at);
+      if (kind === 'face' && 'key' in at && (await services.client.properties(at.key))?.measures.surface !== 'plane') {
         setHint('This face is not flat');
         return;
       }
@@ -807,7 +808,7 @@ export function MirrorPanel(props: PanelProps) {
         setHint('Pick a plane or a flat face');
         return;
       }
-      const plane = await pickFor(services, panel.target, item);
+      const plane = await pickFor(services, panel.target, at);
       if (!plane) return;
       setHint(null);
       panel.update({ plane });

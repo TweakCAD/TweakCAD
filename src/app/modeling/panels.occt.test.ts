@@ -35,7 +35,7 @@ import {
 } from './feature';
 import { buildHole, newHoleForm, readHole } from './hole';
 import { buildLoft, newLoftForm, readLoft, sectionProfiles, withProfiles } from './loft';
-import { pickFor, placeOn, planarFrame } from './picks';
+import { pickFor, placeOn, planarFrame, shownConstruction } from './picks';
 import { jointOriginCommand, newJointOriginForm } from './jointOrigin';
 import { candidateOf } from '../assembly/commit';
 import {
@@ -47,7 +47,7 @@ import {
   startingProfiles,
   toggleProfile,
 } from './profiles';
-import { startExtrude } from './commands';
+import { planeProblem, sketchOn, startExtrude } from './commands';
 import { beginSketchEditing } from './SketchMode';
 import { buildRevolve, newRevolveForm, readRevolve } from './revolve';
 import { buildSweep, newSweepForm, readSweep, type ChainPick } from './sweep';
@@ -1568,3 +1568,38 @@ describe('a combine after a pattern', { timeout: 60_000 }, () => {
 function ok(r: { ok: boolean; error?: { message: string } }): void {
   if (!r.ok) throw new Error(r.error?.message);
 }
+
+describe('the sketch plane picker', { timeout: 60_000 }, () => {
+  it('starts a sketch on a construction plane clicked in the browser', async () => {
+    const { s, part } = await boot();
+    const target = newTarget(s.editor, part, 'Plane');
+    const xy = { reference: { standard: { name: 'xy' } }, names: {}, label: 'XY plane' };
+    commit(
+      s,
+      target,
+      'core.constructionPlane',
+      buildConstruction(
+        s.editor.document,
+        target,
+        { ...newConstructionForm('plane'), supports: [xy], offset: '5' },
+        new ValueSlots(() => s.editor.newId('val')),
+      ),
+    );
+    const display = await settled(s);
+    // The browser's row names the feature; the picker takes the plane it shows.
+    const row = { feature: target.feature };
+    const plane = shownConstruction(display, row);
+    expect(plane).toHaveProperty('key');
+    expect(await planeProblem(s, plane)).toBeNull();
+    await sketchOn(s, plane);
+    const mode = s.app.getState().mode;
+    expect(mode.kind).toBe('sketch');
+    const feature = (mode as { feature: string }).feature;
+    const shown = (await settled(s)).definitions[display.parts[part] as number]?.sketches.find(
+      (k) => k.feature === feature,
+    );
+    // The sketch lies on the plane 5 mm above XY.
+    expect(shown?.frame.origin[2]).toBeCloseTo(5, 9);
+    s.dispose();
+  });
+});

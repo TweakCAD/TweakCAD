@@ -94,6 +94,21 @@ export function kindOf(display: Display | null, item: SelectionItem | null): str
   return entityOf(display, item)?.kind ?? null;
 }
 
+/**
+ * What a browser row stands for when a panel takes it as a pick: a
+ * construction feature's row is the plane, axis, point or frame it shows,
+ * shown or hidden, as a click on that in the view is. Any other item is
+ * itself.
+ */
+export function shownConstruction(display: Display | null, item: SelectionItem): SelectionItem {
+  if (!('feature' in item)) return item;
+  for (const d of display?.definitions ?? []) {
+    const c = d.construction.find((x) => x.feature === item.feature);
+    if (c) return { key: c.key };
+  }
+  return item;
+}
+
 /** The body item a face, edge or body item lies on (through the same instance). */
 export function bodyItem(display: Display | null, item: SelectionItem | null): SelectionItem | null {
   const info = entityOf(display, item);
