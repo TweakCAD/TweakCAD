@@ -727,6 +727,41 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     s.dispose();
   });
 
+  it('reads back an as-built joint whose second end is only shifted in its face, as a clip beside a rail end', async () => {
+    const { s, base, arm } = await boot();
+    const made = newAssemblyCommands(s.editor, 'Assembly 1', [base]);
+    expect(await commitSolved(s, 'New Assembly', made.commands)).toEqual({ ok: true });
+    const assembly = made.assembly;
+    // The arm's top (6 mm up its part) level with the base's top (10 mm), off its centre: two parallel faces.
+    const where: Placement = { position: [7, -3, 4], rotation: [0, 0, 0, 1] };
+    const row = instanceRow(s.editor, { part: { id: arm } }, { placement: where });
+    const insert = [{ type: 'addAssemblyRow' as const, assembly, table: 'instances', row }];
+    expect(await commitSolved(s, 'Insert Arm', insert)).toEqual({ ok: true });
+    let d = await settled(s);
+    const top = faceOf(d, base, [-20, -15, 50], [0, 0, -1]);
+    const armTop = faceOf(d, arm, [5, 2, 50], [0, 0, -1]);
+    const a = await jointEnd(s, { key: top, instance: { assembly, index: 0 } }, 'Base:1');
+    const b = await jointEnd(s, { key: armTop, instance: { assembly, index: 1 } }, 'Arm:1');
+    if ('problem' in a || 'problem' in b) throw new Error('no joint end');
+    const worked = await asBuiltOffset(s, assembly, a, b);
+    if (!worked.ok) throw new Error(worked.message);
+    const form = {
+      ...newJointForm(),
+      kind: 'slider' as const,
+      a,
+      b,
+      asBuilt: true,
+      built: { a, b, offset: worked.offset },
+    };
+    const built = jointCommands(s.editor, assembly, form);
+    if (!built.ok) throw new Error(built.message);
+    expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
+    d = await settled(s);
+    expect(near(stored(s, row.id as string).position, where.position)).toBe(true);
+    expect(readJoint(s.editor.document, d, assembly, built.joint)).toMatchObject({ kind: 'slider', asBuilt: true });
+    s.dispose();
+  });
+
   it("keeps a part joined to a pin's top face on the pin when an edit moves the pin", async () => {
     const d = new Docs(11);
     const plate = d.part('Plate');

@@ -391,8 +391,14 @@ function readEnd(
   const placed = readOffset(attach.offset);
   if (!placed) return null;
   const { text } = placed;
+  // Moved off its pick: turned, raised or turned about z, or, in every mode but a face's plane at a fixed point
+  // (whose centre is its in-plane offset), shifted within the plane.
+  const shifted = mode !== 'plane' && (placed.u !== 0 || placed.v !== 0);
   const moved =
-    placed.turned || literalIn(placed.offset, text, 'mm') !== 0 || literalIn(placed.angle, text, 'deg') !== 0;
+    placed.turned ||
+    shifted ||
+    literalIn(placed.offset, text, 'mm') !== 0 ||
+    literalIn(placed.angle, text, 'deg') !== 0;
   // An as-built end's offset is its whole motion from its pick, the pick's centre included.
   const asBuilt = moved && whole !== null && flip === 'false';
   const [u, v] = asBuilt ? [0, 0] : [placed.u, placed.v];
