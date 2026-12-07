@@ -1,9 +1,10 @@
 /**
  * The app's own keys: Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo, Ctrl+S save
  * (with Shift, Save As), Ctrl+O open, Ctrl+Alt+N new, the backtick toggles
- * the console, Escape steps back (closes the panel, ends the section view,
- * or clears the selection while modelling, the first that applies; in a
- * sketch it never leaves the sketch, which Finish Sketch ends),
+ * the console, Escape steps back (closes the panel, stops a build of the
+ * document that offers Stop, ends the section view, or clears the selection
+ * while modelling, the first that applies; in a sketch it stops no build and
+ * never leaves the sketch, which Finish Sketch ends),
  * Delete removes the selected features while modelling.
  *
  * With the cursor in a text field the Ctrl/Cmd keys still act on the
@@ -19,6 +20,7 @@ export type ShellAction =
   | 'new'
   | 'console'
   | 'closePanel'
+  | 'stopBuild'
   | 'endSection'
   | 'deselect'
   | 'delete';
@@ -35,6 +37,8 @@ export interface ShellState {
   panel: boolean;
   section: boolean;
   sketching: boolean;
+  /** A build of the document is running that Stop can end. */
+  stoppable?: boolean;
   /** The key goes to a text field. */
   typing?: boolean;
 }
@@ -50,7 +54,11 @@ export function shellAction(e: ShellKey, s: ShellState): ShellAction | null {
   if (mod && e.altKey && key === 'n') return 'new';
   if (s.typing) return e.key === 'Escape' && s.panel ? 'closePanel' : null;
   if (e.key === '`' && !mod) return 'console';
-  if (e.key === 'Escape') return s.panel ? 'closePanel' : s.section ? 'endSection' : s.sketching ? null : 'deselect';
+  if (e.key === 'Escape') {
+    if (s.panel) return 'closePanel';
+    if (s.stoppable && !s.sketching) return 'stopBuild';
+    return s.section ? 'endSection' : s.sketching ? null : 'deselect';
+  }
   if ((e.key === 'Delete' || e.key === 'Backspace') && !s.sketching) return 'delete';
   return null;
 }
@@ -76,7 +84,7 @@ export const SHELL_SHORTCUTS: readonly { press: KeyPress; action: ShellAction; l
   {
     press: { key: 'Escape' },
     action: 'closePanel',
-    label: 'Close the panel, end the section view or clear the selection',
+    label: 'Close the panel, stop the build, end the section view or clear the selection',
   },
   { press: { key: 'Delete' }, action: 'delete', label: 'Delete the selected features' },
 ];

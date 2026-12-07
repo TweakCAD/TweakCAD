@@ -153,7 +153,7 @@ const MARKER_ACTIONS: ReadonlySet<string> = new Set(['rollHere', 'rollEnd']);
 
 export function AppShell(props: AppShellProps) {
   const { services } = props;
-  const { editor, display: displayStore, selection, app } = services;
+  const { editor, display: displayStore, selection, app, scheduler } = services;
   const doc = useDocument(editor);
   const history = useHistory(editor);
   const display = useSlice(displayStore, (s) => s.display);
@@ -455,6 +455,7 @@ export function AppShell(props: AppShellProps) {
         panel: open !== null,
         section: state.section !== null,
         sketching: state.mode.kind === 'sketch',
+        stoppable: displayStore.getState().stoppable,
         typing: isEditableTarget(e.target),
       });
       switch (action) {
@@ -488,6 +489,10 @@ export function AppShell(props: AppShellProps) {
           e.preventDefault();
           app.setState({ panel: null });
           return;
+        case 'stopBuild':
+          e.preventDefault();
+          scheduler.stop();
+          return;
         case 'endSection':
           e.preventDefault();
           app.setState({ section: null });
@@ -511,7 +516,7 @@ export function AppShell(props: AppShellProps) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editor, selection, app, props]);
+  }, [editor, selection, app, props, displayStore, scheduler]);
 
   const selectedFeatures = new Set(items.flatMap((i) => ('feature' in i ? [i.feature] : [])));
   const selectedKeys = new Set(items.flatMap((i) => ('key' in i && !i.instance ? [i.key] : [])));
@@ -622,7 +627,7 @@ export function AppShell(props: AppShellProps) {
         rebuilding={
           <>
             <ImportBadges />
-            <BuildBadge scheduler={services.scheduler} />
+            <BuildBadge scheduler={scheduler} />
           </>
         }
         sidebarCollapsed={sidebarCollapsed}

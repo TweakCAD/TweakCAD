@@ -35,6 +35,19 @@ describe('shell keys', () => {
     expect(shellAction(press('Escape'), idle)).toBe('deselect');
   });
 
+  it('stops a build that offers Stop with Escape once no panel or sketch takes the key', () => {
+    const building: ShellState = { ...idle, stoppable: true };
+    // An open panel takes Escape first: it closes, and the build behind it goes on.
+    expect(shellAction(press('Escape'), { ...building, panel: true })).toBe('closePanel');
+    // In a sketch, Escape stays the sketch's.
+    expect(shellAction(press('Escape'), { ...building, sketching: true })).toBeNull();
+    // With nothing open, Escape stops the build, before the section view or the selection.
+    expect(shellAction(press('Escape'), building)).toBe('stopBuild');
+    expect(shellAction(press('Escape'), { ...building, section: true })).toBe('stopBuild');
+    // Typing in a field, Escape is the field's.
+    expect(shellAction(press('Escape'), { ...building, typing: true })).toBeNull();
+  });
+
   it('deletes selected features while modelling only', () => {
     expect(shellAction(press('Delete'), idle)).toBe('delete');
     expect(shellAction(press('Backspace'), idle)).toBe('delete');
