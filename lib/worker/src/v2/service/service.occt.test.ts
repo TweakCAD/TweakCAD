@@ -1273,6 +1273,46 @@ describe('a change only to what is shown', { timeout: 60_000 }, () => {
     }
   });
 
+  it('gives a face a cut keeps as it was the body shown, at the end and at a rollback before the cut', () => {
+    const d = new DocBuilder();
+    const s = d.sketch('xy', (x) => x.rect(0, 0, 20, 20));
+    d.extrude({ sketch: s.feature, profiles: [s.region([1, 1])], sides: [{ distance: '10 mm' }] });
+    const pocket = d.sketch('xy', (x) => x.rect(5, 5, 10, 10), 10);
+    d.extrude({
+      sketch: pocket.feature,
+      profiles: [pocket.region([6, 6])],
+      sides: [{ distance: '4 mm' }],
+      op: 'cut',
+      reversed: true,
+    });
+    const doc = d.document();
+    const own = new EvaluationService(k, gcs);
+    try {
+      const bottomOn = (display: Display) => {
+        const body = display.definitions[0]!.bodies[0]!.key;
+        const bottom = display.entities.find(
+          (e) => e.kind === 'face' && e.shown && own.properties(e.key)?.measures.normal?.[2] === -1,
+        );
+        return { body, on: bottom?.body };
+      };
+      const end = own.evaluate(doc);
+      expect(end.pauses).toEqual([]);
+      const atEnd = bottomOn(end);
+      expect(atEnd.on).toBe(atEnd.body);
+      const rolled = structuredClone(doc);
+      (rolled.parts as Json[])[0]!.rollback = {
+        before: { id: ((rolled.parts as Json[])[0]!.timeline as Json[])[2]!.id },
+      };
+      const back = own.evaluate(rolled, { restyle: end.generation, held: heldBy(end) });
+      expect(back.restyled).toBe(end.generation);
+      const atRollback = bottomOn(back);
+      expect(atRollback.body).not.toBe(atEnd.body);
+      expect(atRollback.on).toBe(atRollback.body);
+    } finally {
+      own.release();
+    }
+  });
+
   it('evaluates when the kept evaluation is not that display, and shows a moved rollback from the kept one', () => {
     const { d, doc } = twoCubes();
     const own = new EvaluationService(k, gcs);
