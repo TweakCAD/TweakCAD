@@ -395,7 +395,8 @@ export function externalStart(shape: CurveShape): Vec2 {
 /**
  * The curve an `intersect` or `silhouette` row selects: by `index` among the
  * curves sorted by start point, then end point, provided there are still
- * `count` of them and the selected one starts nearest `near` (8.1).
+ * `count` of them and the selected one starts nearest `near` (8.1), shared
+ * with others or not.
  */
 function selected(row: Json, shapes: CurveShape[]): CurveShape {
   if (row.index === undefined) throw new FeaturePause('an intersect or silhouette row carries index, count and near');
@@ -408,9 +409,10 @@ function selected(row: Json, shapes: CurveShape[]): CurveShape {
   if (!chosen) throw new FeaturePause('the external curve selects a curve past the last');
   const near = row.near as Vec2;
   const far = (p: Vec2) => Math.hypot(p[0] - near[0], p[1] - near[1]);
+  // Curves of a closed outline share their starts (two lines leave a rectangle's corner): the one `index` selects
+  // need only be among those starting nearest `near`, as the sort by end point orders them the same each time.
   const best = Math.min(...sorted.map((s) => far(s.ends[0])));
-  const nearest = sorted.filter((s) => level(far(s.ends[0]), best));
-  if (nearest.length !== 1 || nearest[0] !== chosen)
+  if (!level(far(chosen.ends[0]), best))
     throw new FeaturePause('the curves of the source changed order: reconnect the external curve');
   return chosen.shape;
 }

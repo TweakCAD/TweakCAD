@@ -357,6 +357,42 @@ describe('intersections and silhouettes', () => {
     expect(ev.pauses[0]!.message).toMatch(/yields 1 curves, not 2/);
   });
 
+  it('cuts a closed outline whose curves share their starts, each row to its own curve, and pauses a row moved', () => {
+    // The plate's section at half its thickness: four lines, two of them starting at its corner (0, 0).
+    const prefix = () => plate(WIDTH);
+    const ev0 = build(prefix());
+    const d0 = prefix();
+    const body = entities(ev0, d0).find((e) => e.kind === 'body') as NamedEntity;
+    const record = writeRecord(body, stateOf(ev0, d0), ev0.adapter);
+    const names = ev0.names.toJson() as Json;
+    const rows: [number, [number, number]][] = [
+      [0, [0, 0]],
+      [1, [0, 0]],
+      [2, [0, 30]],
+      [3, [WIDTH, 0]],
+    ];
+    const sketchWith = (order: [number, [number, number]][]) => {
+      const d = prefix();
+      carry(d, { names });
+      const s = d.sketch(
+        'xy',
+        (x) => {
+          for (const [index, at] of order)
+            x.external({ entity: record }, { mode: 'intersect', index, count: 4, near: at });
+        },
+        2.5,
+      );
+      return { d, sketch: s.feature };
+    };
+    const { d } = sketchWith(rows);
+    build(d);
+    // A row whose curve is no longer where it was (its index now names a curve starting elsewhere) still pauses.
+    const moved = sketchWith([[2, [0, 0]]]);
+    const ev = evaluate(moved.d.document());
+    expect(ev.pauses.map((p) => p.feature)).toEqual([moved.sketch]);
+    expect(ev.pauses[0]!.message).toMatch(/changed order: reconnect the external curve/);
+  });
+
   /** A cylinder of radius 4 lying along x at y = 2 and height 6, seen from above. */
   function lying(): DocBuilder {
     const d = new DocBuilder();
