@@ -25,6 +25,8 @@ export interface PanelRequest {
   feature?: string;
   /** A feature the new one starts from: the sketch an extrude takes its profiles from. */
   from?: string;
+  /** A new extrude or revolve with no sketch chosen: the panel guesses one once the newest document is shown (`panelStart`). */
+  guess?: true;
   /** Region keys of the shown display a new extrude or revolve starts with, in place of the selection. */
   regions?: readonly number[];
   /** A new move starts with Copy on: Duplicate. */

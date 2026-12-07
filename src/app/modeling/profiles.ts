@@ -4,6 +4,8 @@
  */
 import type { Doc, Json } from '@tweakcad/editor';
 import type { Display, Key, SketchDisplay, SketchRegionDisplay } from '@tweakcad/worker/src/v2/service/types';
+import type { PanelRequest } from '../appState';
+import { partOf } from '../features';
 import { isPickedRegion, regionReference } from '../picking';
 import type { AppServices } from '../services';
 import { regionRowOf, type ExtrudeProfile } from './extrude';
@@ -222,13 +224,18 @@ export async function toggleProfile(
   };
 }
 
-/** The profiles a new feature starts with: the selected regions of `sketch` (any sketch when absent), or its only region. */
+/**
+ * The profiles a new feature starts with: the selected regions of `sketch`
+ * (any sketch when absent), or its only region. Read once the display shows
+ * the editor's newest document.
+ */
 export async function startingProfiles(
   services: AppServices,
   part: string,
   sketch: string | undefined,
   regions?: readonly Key[],
 ): Promise<ExtrudeProfile[]> {
+  await services.whenShown();
   const display = services.display.getState().display;
   const keys = (
     regions && regions.length > 0
@@ -248,4 +255,39 @@ export async function startingProfiles(
     if (p && !found.some((q) => sameRegion(p, q))) found.push(p);
   }
   return found;
+}
+
+/**
+ * The last sketch of a part, in timeline order up to its rollback, that is
+ * shown and has a region: what Extrude and Revolve start from with nothing
+ * chosen. A sketch hidden (as adding a feature hides the sketch it used)
+ * is not guessed: only a profile in view is preselected.
+ */
+export function lastShownSketch(display: Display | null, doc: Doc, part: string): string | undefined {
+  const shown = new Set(
+    sketchesOf(display, part)
+      .filter((s) => s.visible && s.regions.length > 0)
+      .map((s) => s.feature),
+  );
+  const timeline = partOf(doc, part)?.timeline;
+  return (Array.isArray(timeline) ? (timeline as { id: string }[]) : []).filter((f) => shown.has(f.id)).at(-1)?.id;
+}
+
+/**
+ * What a new profile feature's panel starts with, read once the display
+ * shows the editor's newest document (a build started by Finish Sketch may
+ * still be running when the tool is clicked): the sketch it was started
+ * from, or with `guess` the last shown sketch with a region; and that
+ * sketch's starting profiles.
+ */
+export async function panelStart(
+  services: AppServices,
+  part: string,
+  request: Pick<PanelRequest, 'from' | 'guess' | 'regions'>,
+): Promise<{ from: string | undefined; profiles: ExtrudeProfile[] }> {
+  await services.whenShown();
+  const from =
+    request.from ??
+    (request.guess ? lastShownSketch(services.display.getState().display, services.editor.document, part) : undefined);
+  return { from, profiles: await startingProfiles(services, part, from, request.regions) };
 }

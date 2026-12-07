@@ -36,7 +36,17 @@ import { buildLoft, newLoftForm, readLoft, sectionProfiles, withProfiles } from 
 import { pickFor, placeOn, planarFrame } from './picks';
 import { jointOriginCommand, newJointOriginForm } from './jointOrigin';
 import { candidateOf } from '../assembly/commit';
-import { profileOf, sketchesOf, isMissingProfile, profilesLabel, startingProfiles, toggleProfile } from './profiles';
+import {
+  profileOf,
+  sketchesOf,
+  isMissingProfile,
+  panelStart,
+  profilesLabel,
+  startingProfiles,
+  toggleProfile,
+} from './profiles';
+import { startExtrude } from './commands';
+import { beginSketchEditing } from './SketchMode';
 import { buildRevolve, newRevolveForm, readRevolve } from './revolve';
 import { buildSweep, newSweepForm, readSweep, type ChainPick } from './sweep';
 import { connectedCurves } from './sweepChains';
@@ -1402,6 +1412,61 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
     const shown = display.definitions[display.parts[part] as number]!.jointOrigins?.find((o) => o.id === id);
     expect(shown?.frame.origin.map((v) => Math.round(v * 1e6) / 1e6)).toEqual([5, 6, 10]);
     expect(shown?.frame.normal.map((v) => Math.round(v * 1e6) / 1e6)).toEqual([0, 0, 1]);
+    s.dispose();
+  });
+});
+
+describe('Extrude with nothing chosen', { timeout: 60_000 }, () => {
+  /**
+   * Sketch 1 (a 10 × 4 tooth on XY) extruded as a new body, then Sketch 2 on
+   * XZ: empty, or with `disc` a Ø20 circle at the origin.
+   */
+  function gear(disc: boolean): { doc: Json; tooth: string; sketch: string } {
+    const d = new DocBuilder();
+    const tooth = d.sketch('xy', (x) => x.rect(20, 0, 10, 4));
+    d.extrude({ profiles: [tooth.region([25, 2])], sketch: tooth.feature });
+    const sketch = d.sketch('xz', (x) => {
+      if (disc) x.circle(0, 0, 10);
+    });
+    return { doc: d.document(), tooth: tooth.feature, sketch: sketch.feature };
+  }
+
+  const partOf = (s: AppServices) => ((s.editor.document.root as Json).part as Json).id as string;
+
+  /** What the panel Extrude opens now starts from, and the sketches of the profiles it starts with. */
+  async function extrudeNow(s: AppServices): Promise<{ from: string | undefined; profiles: string[] }> {
+    expect(startExtrude(s)).toEqual({ ok: true });
+    const request = s.app.getState().panel;
+    if (!request) throw new Error('no panel');
+    const start = await panelStart(s, partOf(s), request);
+    return { from: start.from, profiles: start.profiles.flatMap((p) => ('kept' in p ? [] : [p.sketch])) };
+  }
+
+  it("clicked right after Finish Sketch, starts on the finished sketch's region, not the one shown before", async () => {
+    const { s } = await boot();
+    s.editor.store.replace(gear(false).doc);
+    await settled(s);
+    // Editing Sketch 2 holds the model; the circle is drawn; Finish Sketch lets the build go, Extrude at once.
+    beginSketchEditing(s.scheduler);
+    const after = gear(true);
+    s.editor.store.replace(after.doc);
+    s.scheduler.hold(false);
+    const started = await extrudeNow(s);
+    expect(started.from).toBe(after.sketch);
+    expect(started.profiles).toEqual([after.sketch]);
+    s.dispose();
+  });
+
+  it('does not guess a sketch hidden after an extrude used it', async () => {
+    const { s } = await boot();
+    const { doc, tooth, sketch } = gear(true);
+    s.editor.store.replace(doc);
+    // Sketch 2 used and hidden, as adding its extrude does; Sketch 1 still shows.
+    ok(setVisible(s.editor, partOf(s), { feature: sketch }, false));
+    await settled(s);
+    const started = await extrudeNow(s);
+    expect(started.from).toBe(tooth);
+    expect(started.profiles).toEqual([tooth]);
     s.dispose();
   });
 });

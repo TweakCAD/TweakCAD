@@ -75,7 +75,7 @@ import {
 import { ProfileRow } from './ProfileRow';
 import { distanceArrow } from './extrudeArrow';
 import { useArrowHandle } from './arrowHandle';
-import { profileKey, profilesSketch, startingProfiles, toggleProfile } from './profiles';
+import { panelStart, profileKey, profilesSketch, toggleProfile } from './profiles';
 import { useProfileSketches } from './profileSketches';
 import { takeClicks } from './viewportClicks';
 import { TARGET_PICKING, TargetBodies, toggleTarget } from './TargetBodies';
@@ -247,20 +247,24 @@ export function ExtrudePanel({ services, request, viewport, close }: PanelProps)
   });
   useBeforeState(services, setup?.target ?? null, setup?.form ?? null, setForm);
   const part = setup?.target.part ?? null;
+  // The sketch a new extrude starts from: the one it was started on, or the one guessed once the model is shown.
+  const [from, setFrom] = useState(request.from);
   // The profiles' sketch shows while the panel is open; with every profile lost, the sketch the direction names.
-  useProfileSketches(services, part, { profiles, references: [setup?.target.base?.direction], from: request.from });
+  useProfileSketches(services, part, { profiles, references: [setup?.target.base?.direction], from });
 
   // A new extrude starts with the selected regions of its sketch, or the sketch's only region.
   useEffect(() => {
     if (!setup || request.feature || !part) return;
     let cancelled = false;
-    void startingProfiles(services, part, request.from, request.regions).then((found) => {
-      if (!cancelled && found.length > 0) setProfiles((now) => (now.length === 0 ? found : now));
+    void panelStart(services, part, request).then((start) => {
+      if (cancelled) return;
+      setFrom(start.from);
+      if (start.profiles.length > 0) setProfiles((now) => (now.length === 0 ? start.profiles : now));
     });
     return () => {
       cancelled = true;
     };
-  }, [setup, request.feature, request.from, request.regions, part, services]);
+  }, [setup, request, part, services]);
 
   // An edited extrude up to a construction plane shows the plane in the To list.
   useEffect(() => {
@@ -477,7 +481,7 @@ export function ExtrudePanel({ services, request, viewport, close }: PanelProps)
     }
   };
   const sketchName = (() => {
-    const id = profilesSketch(profiles) ?? request.from;
+    const id = profilesSketch(profiles) ?? from;
     const name = id ? findFeature(editor.document, id)?.name : undefined;
     return typeof name === 'string' ? name : 'Sketch';
   })();
