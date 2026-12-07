@@ -484,13 +484,13 @@ export function AppShell(props: AppShellProps) {
           toggleConsole();
           return;
         case 'closePanel':
+          // Escape steps back one thing: the sketch's tool stays.
+          e.preventDefault();
           app.setState({ panel: null });
           return;
         case 'endSection':
+          e.preventDefault();
           app.setState({ section: null });
-          return;
-        case 'finishSketch':
-          finishSketch();
           return;
         case 'deselect':
           clearSelection(selection);
@@ -511,7 +511,7 @@ export function AppShell(props: AppShellProps) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editor, selection, app, finishSketch, props]);
+  }, [editor, selection, app, props]);
 
   const selectedFeatures = new Set(items.flatMap((i) => ('feature' in i ? [i.feature] : [])));
   const selectedKeys = new Set(items.flatMap((i) => ('key' in i && !i.instance ? [i.key] : [])));

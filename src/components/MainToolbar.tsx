@@ -35,6 +35,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import { FinishSketchIcon } from '../icons/cadIcons.tsx';
+import { closeOnEscape } from './escape';
 // Logo as a Vite asset → content-hashed + base-prefixed (`/cad/assets/…` in the
 // embedded build, `/assets/…` standalone). Not a root-absolute `/500.png`,
 // which would 404 under /cad and couldn't cache-bust.
@@ -553,7 +554,7 @@ function AccountChip({
       }
     }
     function onEscape(e: KeyboardEvent) {
-      if (e.key === 'Escape') setOpen(false);
+      closeOnEscape(e, () => setOpen(false));
     }
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onEscape);
@@ -899,6 +900,14 @@ export function ToolRibbon({
       window.removeEventListener('keydown', onKey);
     };
   }, [hasTools]);
+
+  // Escape closes an open group menu, and only that.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => closeOnEscape(e, () => setOpen(null));
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
 
   useLayoutEffect(() => {
     const row = rowRef.current;
@@ -1369,7 +1378,7 @@ function ImportButton({
       }
     }
     function onEscape(e: KeyboardEvent) {
-      if (e.key === 'Escape') setOpen(false);
+      closeOnEscape(e, () => setOpen(false));
     }
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onEscape);
@@ -1520,7 +1529,7 @@ function ExportButton({
       }
     }
     function onEscape(e: KeyboardEvent) {
-      if (e.key === 'Escape') setOpen(false);
+      closeOnEscape(e, () => setOpen(false));
     }
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onEscape);

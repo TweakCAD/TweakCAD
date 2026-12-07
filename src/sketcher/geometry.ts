@@ -66,6 +66,21 @@ export class SketchGeometry {
     }
   }
 
+  private shortest: Map<string, number> | null = null;
+
+  /** The length of the shortest line or arc a point ends, or Infinity when it ends none. */
+  shortestEnding(point: string): number {
+    if (!this.shortest) {
+      this.shortest = new Map();
+      for (const c of this.curves.values()) {
+        if ((c.kind !== 'line' && c.kind !== 'arc') || !c.curve) continue;
+        for (const end of [c.row.start, c.row.end] as string[])
+          this.shortest.set(end, Math.min(this.shortest.get(end) ?? Infinity, c.curve.length));
+      }
+    }
+    return this.shortest.get(point) ?? Infinity;
+  }
+
   /** A sketch point, or the sketch origin by its selection id. */
   point(id: string): P2 | undefined {
     return id === STANDARD_IDS.origin ? [0, 0] : this.points.get(id);

@@ -49,6 +49,77 @@ describe('placing dimensions', () => {
     expect(readsClean(t.editor)).toBe(true);
   });
 
+  it('Dim H and Dim V of two picks follow the cursor, then place the label at the click with its value open', () => {
+    const t = openTestSession(gcs);
+    t.session.setTool('circle');
+    t.click(4, 4);
+    t.click(6, 4);
+    const circle = rowsOf(t.inputs(), 'curves').at(-1) as Json;
+    const constraints = () => rowsOf(t.inputs(), 'constraints').length;
+
+    t.session.setTool('dimensionX');
+    t.click(0, 0);
+    t.click(4, 4);
+    // Nothing is written until the label is placed; it follows the cursor meanwhile.
+    const before = constraints();
+    t.move(3, -6);
+    expect(t.session.labels()).toEqual([
+      { id: expect.any(String), at: [3, -6, 0], text: '4 mm', expression: '4 mm', unit: 'mm', placing: true },
+    ]);
+    expect(t.session.getState().prompt).toBe('Click where the label goes');
+    expect(constraints()).toBe(before);
+    t.click(3, -6);
+    const h = lastConstraint(t);
+    expect(h).toMatchObject({
+      kind: 'distanceX',
+      b: { point: { id: circle.center } },
+      solved: 4,
+      label: { at: { p: [3, -6] } },
+    });
+    expect(t.session.getState().editing).toBe(h.id);
+    expect(t.session.labels()).toEqual([{ id: h.id, at: [3, -6, 0], text: '4 mm', expression: '4 mm', unit: 'mm' }]);
+    expect(t.session.setDimension(h.id as string, '10').ok).toBe(true);
+    expect(pointXY(t.inputs(), circle.center as string)[0]).toBeCloseTo(10, 6);
+
+    t.session.setTool('dimensionY');
+    t.click(0, 0);
+    t.click(10, 4);
+    t.click(-8, 2);
+    const v = lastConstraint(t);
+    expect(v).toMatchObject({ kind: 'distanceY', solved: 4, label: { at: { p: [-8, 2] } } });
+    expect(t.session.getState().editing).toBe(v.id);
+    expect(readsClean(t.editor)).toBe(true);
+  });
+
+  it('a line a dozen pixels long is picked by its middle, its ends by clicks near them', () => {
+    const t = openTestSession(gcs);
+    line(t, [10, 10], [10, 30]);
+    const step = line(t, [10.05, 30], [11.2, 30]);
+    t.session.setTool('dimension');
+    t.click(10.6, 30);
+    expect(t.session.getState().selection).toEqual([step.id]);
+    t.click(10.6, 35);
+    expect(lastConstraint(t)).toMatchObject({ kind: 'distance', solved: expect.closeTo(1.2, 6) });
+    t.click(11.15, 30.05);
+    expect(t.session.getState().selection).toEqual([step.end]);
+    expect(readsClean(t.editor)).toBe(true);
+  });
+
+  it('Escape drops a dimension being placed', () => {
+    const t = openTestSession(gcs);
+    line(t, [10, 10], [40, 50]);
+    t.session.setTool('dimensionY');
+    const before = t.editor.save();
+    t.click(10, 10);
+    t.click(40, 50);
+    t.move(60, 30);
+    expect(t.session.labels()).toHaveLength(1);
+    t.key('Escape');
+    expect(t.session.labels()).toEqual([]);
+    expect(t.editor.save()).toBe(before);
+    expect(t.session.tool).toBe('dimensionY');
+  });
+
   it('measures along an axis, ordered so the value is positive', () => {
     const t = openTestSession(gcs);
     const l = line(t, [40, 25], [10, 10]);
@@ -95,6 +166,7 @@ describe('placing dimensions', () => {
     t.session.setTool('dimension');
     t.click(30, 60);
     t.click(25, 85);
+    t.click(60, 90);
     const angle = lastConstraint(t);
     expect(angle).toMatchObject({ kind: 'angle', a: { curve: { id: a.id } }, b: { curve: { id: b.id } } });
     expect(angle.solved as number).toBeCloseTo(45, 9);
@@ -105,6 +177,7 @@ describe('placing dimensions', () => {
     t.session.setTool('dimension');
     t.click(30, 130);
     t.click(30, 60);
+    t.click(60, 100);
     expect(lastConstraint(t)).toMatchObject({ kind: 'distance', b: { curve: { id: a.id } }, solved: 70 });
     expect(readsClean(t.editor)).toBe(true);
   });

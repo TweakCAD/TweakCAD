@@ -35,7 +35,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { TEST_SCENE } from '../sketcher/testKit';
+import { TEST_SCENE, knobDocument } from '../sketcher/testKit';
 import { make_gcs_wrapper, type GcsWrapper } from '@salusoft89/planegcs';
 import { OcctKernel } from 'occt-wasm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -56,6 +56,7 @@ import {
 } from './modeling/extrude';
 import { profileOf, sketchesOf } from './modeling/profiles';
 import { addSketch } from './modeling/sketch';
+import { beginSketchEditing, closeSketchSession } from './modeling/SketchMode';
 import type { LocateClient } from '@tweakcad/fcstd-import';
 import { importFreeCad } from './io/freecad';
 import { importGeometry, type GeometryClient } from './io/geometry';
@@ -92,6 +93,7 @@ import {
   parametersOf,
   setActiveConfiguration,
   setConfigurationOverride,
+  setParameterText,
 } from './parameters';
 
 let k: OcctKernel;
@@ -346,11 +348,19 @@ describe('sketch, extrude, sketch on a face, extrude, edit, undo, save', { timeo
     expect(shown.volume).toBeCloseTo(8000 + cylinder, 0);
     expect(close(shown.max, [40, 25, 10], 1e-2)).toBe(true);
 
-    // The rectangle's height becomes 30: the top face moves to y = 30, and the face sketch with it.
+    // The rectangle's height becomes 30 with the sketch open: the model stays as it was and
+    // nothing builds until the sketch is left, then it builds once; the top face moves to y = 30, the face sketch with it.
     const edit = open(s, part, first.feature);
+    beginSketchEditing(s.scheduler);
+    const generation = display.generation;
+    expect(edit.session.setDimension(height.id as string, '25 mm').ok).toBe(true);
     expect(edit.session.setDimension(height.id as string, '30 mm').ok).toBe(true);
-    edit.session.dispose();
+    expect(s.scheduler.busy).toBe(false);
+    expect((await settled(s)).generation).toBe(generation);
+    expect(bodies(s.display.getState().display as Display, part).volume).toBeCloseTo(8000 + cylinder, 0);
+    closeSketchSession(edit.session, s.scheduler);
     display = await settled(s);
+    expect(display.generation).toBe(generation + 1);
     expect(display.pauses).toEqual([]);
     const moved = sketchesOf(display, part).find((x) => x.feature === second.feature)?.frame as FrameDisplay;
     expect(close(moved.origin, [0, 30, 0]) && close(moved.normal, [0, 1, 0])).toBe(true);
@@ -365,13 +375,11 @@ describe('sketch, extrude, sketch on a face, extrude, edit, undo, save', { timeo
     shown = bodies(display, part);
     expect(shown.volume).toBeCloseTo(40 * 30 * 12 + cylinder, 0);
 
-    // Undo the extrude edit and the height, then redo both.
-    s.editor.undo();
-    s.editor.undo();
+    // Undo the extrude edit and both height edits, then redo them.
+    for (let i = 0; i < 3; i++) s.editor.undo();
     display = await settled(s);
     expect(bodies(display, part).volume).toBeCloseTo(8000 + cylinder, 0);
-    s.editor.redo();
-    s.editor.redo();
+    for (let i = 0; i < 3; i++) s.editor.redo();
     display = await settled(s);
     expect(bodies(display, part).volume).toBeCloseTo(40 * 30 * 12 + cylinder, 0);
 
@@ -385,6 +393,24 @@ describe('sketch, extrude, sketch on a face, extrude, edit, undo, save', { timeo
     expect(again.pauses).toEqual([]);
     expect(bodies(again, part).volume).toBeCloseTo(40 * 30 * 12 + cylinder, 0);
     s.dispose();
+  });
+});
+
+describe('a parameter edit keeps a sketch as drawn', () => {
+  it('lowers the knob through Parameters with the inner top still under the outer top', () => {
+    const knob = knobDocument(20, { height: true });
+    const editor = new Editor(knob.doc);
+    const scope = { part: knob.part };
+    const h = parametersOf(editor.document, scope).find((p) => p.name === 'h');
+    if (!h) throw new Error('no parameter h');
+    expect(setParameterText(editor, scope, h, '12 mm').ok).toBe(true);
+    const display = service.evaluate(editor.document as Json);
+    expect(display.pauses).toEqual([]);
+    const sketch = sketchesOf(display, knob.part).find((x) => x.feature === knob.feature);
+    const y = (id: string) => sketch?.points.find((p) => p.id === id)?.at[1];
+    expect(y(knob.points.outerTop)).toBeCloseTo(12, 6);
+    expect(y(knob.points.innerTop)).toBeCloseTo(10, 6);
+    expect(sketch?.regions).toHaveLength(1);
   });
 });
 

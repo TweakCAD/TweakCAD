@@ -1,5 +1,6 @@
 import type { GcsWrapper } from '@salusoft89/planegcs';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { labelAnchor } from './dimensions';
 import { dimensionLines, type DimensionLines } from './dimensionLines';
 import type { Json, P2 } from './rows';
 import { openTestSession, rowsOf, type TestSession } from './testKit';
@@ -18,7 +19,11 @@ function line(t: TestSession, a: P2, b: P2): Json {
   return rowsOf(t.inputs(), 'curves').at(-1) as Json;
 }
 
-/** Places a dimension with the tool `tool` by clicking `clicks`, and returns what it draws. */
+/**
+ * Places a dimension with the tool `tool` by clicking `clicks`, and returns
+ * what it draws. Two picks are followed by a click that places the label;
+ * what is returned is drawn for the label where the sketch puts it unplaced.
+ */
 function place(
   t: TestSession,
   tool: 'dimension' | 'dimensionX' | 'dimensionY',
@@ -29,6 +34,17 @@ function place(
   t.key('Escape');
   const row = rowsOf(t.inputs(), 'constraints').at(-1) as Json;
   return dimensionLines(t.session.shown, row);
+}
+
+/** Places a dimension of two picks, its label clicked anywhere, and returns what it draws with its label unplaced. */
+function placeTwo(t: TestSession, first: P2, second: P2): { lines: DimensionLines | null; row: Json } {
+  t.session.setTool('dimension');
+  t.click(...first);
+  t.click(...second);
+  t.click(200, 200);
+  t.key('Escape');
+  const row = { ...(rowsOf(t.inputs(), 'constraints').at(-1) as Json), label: { auto: {} } };
+  return { lines: dimensionLines(t.session.shown, row), row };
 }
 
 /** Rounded to a millionth, so float noise does not matter. */
@@ -84,7 +100,7 @@ describe('dimension lines', () => {
     line(t, [10, 60], [50, 60]);
     t.session.setTool('point');
     t.click(70, 30);
-    const d = place(t, 'dimension', [70, 30], [30, 60]);
+    const d = placeTwo(t, [70, 30], [30, 60]).lines;
     expect(rounded(d)).toEqual({
       lines: [
         [
@@ -174,14 +190,11 @@ describe('dimension lines', () => {
     const t = openTestSession(gcs);
     line(t, [10, 60], [50, 60]);
     line(t, [10, 70], [40, 100]);
-    const d = place(t, 'dimension', [30, 60], [25, 85]);
+    const { lines: d, row } = placeTwo(t, [30, 60], [25, 85]);
     // The lines cross at (0, 60); the label is as far out as the lines' middles, at 22.5 degrees.
     const radius = Math.hypot(27.5, 12.5);
     const half = Math.PI / 8;
-    const row = rowsOf(t.inputs(), 'constraints').at(-1) as Json;
-    expect(r(t.session.labels().find((l) => l.id === row.id)?.at)).toEqual(
-      r([radius * Math.cos(half), 60 + radius * Math.sin(half), 0]),
-    );
+    expect(r(labelAnchor(t.session.shown, row))).toEqual(r([radius * Math.cos(half), 60 + radius * Math.sin(half)]));
     // Both lines reach the arc, so the arc is all there is.
     expect(d?.lines).toHaveLength(1);
     const arc = d?.lines[0] as P2[];
@@ -200,8 +213,7 @@ describe('dimension lines', () => {
     const t = openTestSession(gcs);
     line(t, [10, 60], [50, 60]);
     line(t, [10, 70], [40, 100]);
-    place(t, 'dimension', [30, 60], [25, 85]);
-    const row = rowsOf(t.inputs(), 'constraints').at(-1) as Json;
+    const { row } = placeTwo(t, [30, 60], [25, 85]);
     const d = dimensionLines(t.session.shown, { ...row, label: { at: { p: [80, 70] } } });
     const radius = Math.hypot(80, 10);
     // The first line ends at x = 50, short of the arc.

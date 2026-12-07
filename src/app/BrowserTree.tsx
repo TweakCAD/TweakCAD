@@ -82,6 +82,7 @@ import { T, tint } from './theme/tokens';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { DEFAULT_BODY_COLORS } from './viewport/style';
 import { H } from './theme/hues';
+import { closeOnEscape } from '../components/escape';
 
 export type FeatureAction =
   | 'editSketch'
@@ -394,9 +395,7 @@ export function BrowserTree(props: BrowserTreeProps) {
     const close = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) closeMenus();
     };
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeMenus();
-    };
+    const key = (e: KeyboardEvent) => closeOnEscape(e, closeMenus);
     document.addEventListener('mousedown', close);
     document.addEventListener('keydown', key);
     return () => {

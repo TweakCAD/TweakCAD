@@ -236,6 +236,42 @@ describe('select and drag', () => {
     expect(rowsOf(t.inputs(), 'curves')).toHaveLength(4);
   });
 
+  it('deleting a line takes its own ends and the constraints holding them on the origin and an axis', () => {
+    const t = openTestSession(gcs);
+    const l = line(t, [0.2, 0.1], [30, 0.3]);
+    let inputs = t.inputs();
+    expect(rowsOf(inputs, 'points')).toHaveLength(2);
+    expect(kinds(inputs, 'constraints')).toEqual(expect.arrayContaining(['horizontal', 'vertical', 'pointOnCurve']));
+    t.session.setTool('select');
+    t.click(15, 0.1);
+    expect(t.session.getState().selection).toEqual([l.id]);
+    expect(t.key('Delete')).toBe(true);
+    inputs = t.inputs();
+    expect(rowsOf(inputs, 'curves')).toEqual([]);
+    expect(rowsOf(inputs, 'points')).toEqual([]);
+    expect(rowsOf(inputs, 'constraints')).toEqual([]);
+    expect(t.session.browse().constraints).toEqual([]);
+    expect(t.session.glyphs()).toEqual([]);
+    expect(t.session.getState().dof).toBe(0);
+    expect(readsClean(t.editor)).toBe(true);
+    t.editor.undo();
+    expect(rowsOf(t.inputs(), 'points')).toHaveLength(2);
+  });
+
+  it('a deleted line keeps an end another curve uses, with its constraints', () => {
+    const t = openTestSession(gcs);
+    const first = line(t, [0.2, 0.1], [30, 20]);
+    const second = line(t, [30.1, 19.9], [50, 40]);
+    expect(second.start).toBe(first.end);
+    t.session.select([first.id as string]);
+    expect(t.key('Delete')).toBe(true);
+    const inputs = t.inputs();
+    expect(rowsOf(inputs, 'points').map((p) => p.id)).toEqual(expect.arrayContaining([second.start, second.end]));
+    expect(rowsOf(inputs, 'points')).toHaveLength(2);
+    expect(rowsOf(inputs, 'constraints')).toEqual([]);
+    expect(readsClean(t.editor)).toBe(true);
+  });
+
   it('toggles construction on the selected curves', () => {
     const t = openTestSession(gcs);
     const l = line(t, [10, 10], [40, 30]);
@@ -606,5 +642,42 @@ describe('external curves moving', () => {
     expect(t.session.getState().selection).toEqual([]);
     t.click(40, 40);
     expect(t.session.getState().selection[0]).toMatch(/^region:/);
+  });
+});
+
+describe('the banner', () => {
+  it('drops a Project refusal when another tool is chosen', () => {
+    const t = openTestSession(gcs);
+    t.session.setTool('project');
+    t.session.refuseWith('A projected curve takes one edge');
+    expect(t.session.getState().message).toBe('A projected curve takes one edge');
+    t.key('Escape');
+    t.session.setTool('ellipse');
+    expect(t.session.getState().message).toBeNull();
+    expect(t.session.getState().prompt).toBe('Click the centre');
+  });
+
+  it('keeps saying why the sketch does not solve through a tool change', () => {
+    const t = openTestSession(gcs);
+    line(t, [10, 10], [40, 30]);
+    t.session.setTool('dimension');
+    t.click(25, 20);
+    t.click(25, 50);
+    t.session.setTool('dimensionX');
+    t.click(25, 20);
+    t.click(25, 0);
+    const dx = rowsOf(t.inputs(), 'constraints').at(-1) as Json;
+    expect(dx.kind).toBe('distanceX');
+    // Wider than the line is long, written past the session (as the Parameters dialog would).
+    const set = t.editor.dispatch({
+      type: 'setValueDef',
+      value: (dx.value as Json).id as string,
+      def: { expr: { grammar: 1, refs: {}, text: '50 mm' } },
+    });
+    expect(set.ok).toBe(true);
+    const unsolved = t.session.getState().message;
+    expect(unsolved).toBe('The sketch does not solve with that');
+    t.session.setTool('circle');
+    expect(t.session.getState().message).toBe(unsolved);
   });
 });

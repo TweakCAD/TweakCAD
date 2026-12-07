@@ -73,6 +73,7 @@ import { useReadOnly } from '../storage/preview';
 import { toggleNode, useTreeOpen } from '../treeOpen';
 import { T } from '../theme/tokens';
 import { H } from '../theme/hues';
+import { closeOnEscape } from '../../components/escape';
 
 type Menu = {
   x: number;
@@ -118,9 +119,7 @@ export function AssemblyTree({
     const close = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenu(null);
     };
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenu(null);
-    };
+    const key = (e: KeyboardEvent) => closeOnEscape(e, () => setMenu(null));
     document.addEventListener('mousedown', close);
     document.addEventListener('keydown', key);
     return () => {

@@ -47,6 +47,11 @@ export function planSketchCommit(target: SketchCommitTarget, change: Change): Pl
   const externals = target.externals ?? [];
   const known = new Set(table(stored, 'constraints').map((c) => c.id as string));
   const collapsedBefore = new Set(collapsedCurves(stored, new WorkingValues(doc)));
+  // A sketch a value change already folded (a parameter edited elsewhere) stays editable.
+  const foldedBefore = () => {
+    const before = solveInputs(gcs, new WorkingValues(doc), stored, externals);
+    return before.ok && before.folded;
+  };
   let attempt = change;
   for (;;) {
     let values: WorkingValues;
@@ -73,6 +78,7 @@ export function planSketchCommit(target: SketchCommitTarget, change: Change): Pl
       failure = 'That would over-constrain the sketch';
     else if (collapsedCurves(solved.inputs, values).some((id) => !collapsedBefore.has(id)))
       failure = 'That would shrink a curve to nothing';
+    else if (solved.folded && !foldedBefore()) failure = 'That would fold the outline over itself';
     if (solved.ok && failure === null) {
       if (optionalRedundant.length === 0) {
         const glyphs =

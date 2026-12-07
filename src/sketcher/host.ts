@@ -50,4 +50,6 @@ export interface SketchLabel {
   expression: string;
   /** The unit a plain number typed into the label is in. */
   unit: 'mm' | 'deg';
+  /** The label of a dimension being placed: it follows the cursor and takes no clicks. */
+  placing?: true;
 }
