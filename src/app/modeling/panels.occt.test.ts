@@ -12,6 +12,8 @@ import { OcctKernel } from 'occt-wasm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seededIds, type Json } from '@tweakcad/editor';
 import { DocBuilder } from '@tweakcad/worker/src/v2/docBuilder';
+import { bodyRef, primitive } from '@tweakcad/worker/src/v2/primitivesDocs';
+import { makeSet } from '@tweakcad/format';
 import { EvaluationService } from '@tweakcad/worker/src/v2/service/service';
 import { raycast } from '@tweakcad/worker/src/v2/service/testKit';
 import type { Display, Key } from '@tweakcad/worker/src/v2/service/types';
@@ -36,7 +38,17 @@ import { buildLoft, newLoftForm, readLoft, sectionProfiles, withProfiles } from 
 import { pickFor, placeOn, planarFrame } from './picks';
 import { jointOriginCommand, newJointOriginForm } from './jointOrigin';
 import { candidateOf } from '../assembly/commit';
-import { profileOf, sketchesOf, isMissingProfile, profilesLabel, startingProfiles, toggleProfile } from './profiles';
+import {
+  profileOf,
+  sketchesOf,
+  isMissingProfile,
+  panelStart,
+  profilesLabel,
+  startingProfiles,
+  toggleProfile,
+} from './profiles';
+import { startExtrude } from './commands';
+import { beginSketchEditing } from './SketchMode';
 import { buildRevolve, newRevolveForm, readRevolve } from './revolve';
 import { buildSweep, newSweepForm, readSweep, type ChainPick } from './sweep';
 import { connectedCurves } from './sweepChains';
@@ -1402,6 +1414,153 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
     const shown = display.definitions[display.parts[part] as number]!.jointOrigins?.find((o) => o.id === id);
     expect(shown?.frame.origin.map((v) => Math.round(v * 1e6) / 1e6)).toEqual([5, 6, 10]);
     expect(shown?.frame.normal.map((v) => Math.round(v * 1e6) / 1e6)).toEqual([0, 0, 1]);
+    s.dispose();
+  });
+});
+
+describe('Extrude with nothing chosen', { timeout: 60_000 }, () => {
+  /**
+   * Sketch 1 (a 10 × 4 tooth on XY) extruded as a new body, then Sketch 2 on
+   * XZ: empty, or with `disc` a Ø20 circle at the origin.
+   */
+  function gear(disc: boolean): { doc: Json; tooth: string; sketch: string } {
+    const d = new DocBuilder();
+    const tooth = d.sketch('xy', (x) => x.rect(20, 0, 10, 4));
+    d.extrude({ profiles: [tooth.region([25, 2])], sketch: tooth.feature });
+    const sketch = d.sketch('xz', (x) => {
+      if (disc) x.circle(0, 0, 10);
+    });
+    return { doc: d.document(), tooth: tooth.feature, sketch: sketch.feature };
+  }
+
+  const partOf = (s: AppServices) => ((s.editor.document.root as Json).part as Json).id as string;
+
+  /** What the panel Extrude opens now starts from, and the sketches of the profiles it starts with. */
+  async function extrudeNow(s: AppServices): Promise<{ from: string | undefined; profiles: string[] }> {
+    expect(startExtrude(s)).toEqual({ ok: true });
+    const request = s.app.getState().panel;
+    if (!request) throw new Error('no panel');
+    const start = await panelStart(s, partOf(s), request);
+    return { from: start.from, profiles: start.profiles.flatMap((p) => ('kept' in p ? [] : [p.sketch])) };
+  }
+
+  it("clicked right after Finish Sketch, starts on the finished sketch's region, not the one shown before", async () => {
+    const { s } = await boot();
+    s.editor.store.replace(gear(false).doc);
+    await settled(s);
+    // Editing Sketch 2 holds the model; the circle is drawn; Finish Sketch lets the build go, Extrude at once.
+    beginSketchEditing(s.scheduler);
+    const after = gear(true);
+    s.editor.store.replace(after.doc);
+    s.scheduler.hold(false);
+    const started = await extrudeNow(s);
+    expect(started.from).toBe(after.sketch);
+    expect(started.profiles).toEqual([after.sketch]);
+    s.dispose();
+  });
+
+  it('does not guess a sketch hidden after an extrude used it', async () => {
+    const { s } = await boot();
+    const { doc, tooth, sketch } = gear(true);
+    s.editor.store.replace(doc);
+    // Sketch 2 used and hidden, as adding its extrude does; Sketch 1 still shows.
+    ok(setVisible(s.editor, partOf(s), { feature: sketch }, false));
+    await settled(s);
+    const started = await extrudeNow(s);
+    expect(started.from).toBe(tooth);
+    expect(started.profiles).toEqual([tooth]);
+    s.dispose();
+  });
+});
+
+describe('picking bodies while the preview builds', { timeout: 60_000 }, () => {
+  it('takes a body clicked on the display shown before a new preview landed', async () => {
+    const { s } = await boot();
+    // Three bodies: the plate, and two 4 × 4 × 4 blocks beside it.
+    const d = new DocBuilder();
+    for (const x of [0, 50, 60]) {
+      const sk = d.sketch('xy', (k) => k.rect(x, 0, x === 0 ? 40 : 4, x === 0 ? 30 : 4));
+      d.extrude({ sketch: sk.feature, profiles: [sk.region([x + 1, 1])], sides: [{ distance: '4 mm' }] });
+    }
+    s.editor.store.replace(d.document());
+    const before = await settled(s);
+    const shownPart = ((s.editor.document.root as Json).part as Json).id as string;
+    const bodies = before.definitions[before.parts[shownPart] as number]!.bodies;
+    expect(bodies).toHaveLength(3);
+    const target = newTarget(s.editor, shownPart, 'Combine');
+    const values = new ValueSlots(() => s.editor.newId('val'));
+    const first = await pickBody(s, target, { key: bodies[0]!.key });
+    const tool = await pickBody(s, target, { key: bodies[1]!.key });
+    if (!first || !tool) throw new Error('not picked');
+    // The first tool's preview starts building; the next tool is clicked on the display still shown.
+    const built = buildBoolean(
+      s.editor.document,
+      target,
+      { ...newBooleanForm('cut'), target: first, tools: [tool] },
+      values,
+    );
+    const candidate = candidateFeature(s.editor.document, target, 'core.boolean', built, (kind) =>
+      s.editor.newId(kind),
+    );
+    if (!candidate.ok) throw new Error(candidate.message);
+    s.scheduler.setPreview(candidate.doc);
+    const next = await pickBody(s, target, { key: bodies[2]!.key });
+    expect(next?.label).toBe(bodies[2]!.name);
+    s.scheduler.setPreview(null);
+    s.dispose();
+  });
+});
+
+describe('a combine after a pattern', { timeout: 60_000 }, () => {
+  it('says its tool bodies are gone when the pattern makes fewer copies, not its target', async () => {
+    const { s } = await boot();
+    // A ball, a dot sunk into it and patterned 8 times about Y, as new bodies.
+    const d = new DocBuilder();
+    primitive(d, 'sphere', { radius: '30 mm' }, { at: [0, 30, 0] });
+    const dot = primitive(d, 'sphere', { radius: '4 mm' }, { at: [29, 30, 0] });
+    const pattern = d.feature('core.pattern', {
+      of: { bodies: makeSet([bodyRef(d, dot)]) },
+      layout: {
+        circular: {
+          axis: { along: { ref: { standard: { name: 'y' } }, reversed: d.val('false') } },
+          count: d.val('8'),
+          angle: d.val('360 deg'),
+          symmetric: d.val('false'),
+        },
+      },
+      skip: makeSet([]),
+      vary: [],
+      operation: { op: d.val('"new"'), targets: { all: {} }, keepTools: d.val('false') },
+    });
+    s.editor.store.replace(d.document());
+    const display = await settled(s);
+    const part = ((s.editor.document.root as Json).part as Json).id as string;
+    const bodies = display.definitions[display.parts[part] as number]!.bodies;
+    expect(bodies).toHaveLength(9);
+    // Combine: the ball cut by every dot.
+    const target = newTarget(s.editor, part, 'Combine');
+    const picks = await Promise.all(bodies.map((b) => pickBody(s, target, { key: b.key })));
+    const [ball, ...dots] = picks.map((p) => p!);
+    const values = new ValueSlots(() => s.editor.newId('val'));
+    const built = buildBoolean(
+      s.editor.document,
+      target,
+      { ...newBooleanForm('cut'), target: ball!, tools: dots },
+      values,
+    );
+    if (!built.ok) throw new Error(built.message);
+    ok(writeFeature(s.editor, target, 'core.boolean', built, 'Combine'));
+    expect((await settled(s)).pauses).toEqual([]);
+    // Six copies: two of the combine's tools no longer exist.
+    const doc = structuredClone(s.editor.document) as Json;
+    const row = (((doc.parts as Json[])[0]!.timeline as Json[]).find((f) => f.id === pattern)!.inputs as Json)
+      .layout as Json;
+    ((((row.circular as Json).count as Json).def as Json).expr as Json).text = '6';
+    s.editor.store.replace(doc);
+    const after = await settled(s);
+    const pause = after.pauses.find((p) => p.feature === target.feature);
+    expect(pause?.message).toBe('2 of its 8 tool bodies are gone; pick them again or remove them');
+    expect(pause?.message).not.toMatch(/target/);
     s.dispose();
   });
 });

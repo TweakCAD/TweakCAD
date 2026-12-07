@@ -1,94 +1,113 @@
 /**
- * Motion Link: a gear (two turning joints, the second turning `ratio` times
- * the first), a rack and pinion (a turn drives a slide, mm per degree) or a
- * screw (one cylindrical joint whose slide follows its turn). The first joint
- * drives (12.2).
+ * Motion Link: two motions, each a joint and its turn or its
+ * slide; the first drives (12.2). The link's kind follows from them and
+ * shows as a label: two turns make a gear, a turn and a slide of two joints
+ * a rack and pinion, the turn and slide of one cylindrical joint a screw. A
+ * pick that makes no link is refused at once, in words. The ratio is an
+ * expression; Reverse shows its evaluated sign, and turning it over negates
+ * the ratio. Opened on an existing link (Edit Motion Link), it reads the
+ * link back and rewrites it in place.
  */
+import { useState } from 'react';
 import { Cog } from 'lucide-react';
 import type { PanelProps } from '../AppShell';
-import { literal } from '../modeling/common';
-import { Actions, ErrorLine, ExprField, PanelCard, Select } from '../modeling/panelKit';
-import { RELATION_KINDS, assemblyOf, jointLabel, relationRow, rowsOf, type RelationKind } from './assembly';
-import { numberOf } from './joints';
+import { Actions, Check, ErrorLine, ExprField, Note, PanelCard, Row, Select } from '../modeling/panelKit';
+import { RELATION_KINDS } from './assembly';
+import {
+  defaultRatio,
+  linkOf,
+  motionsOf,
+  negatedRatio,
+  newRelationForm,
+  readRelation,
+  relationCommands,
+  reversed,
+  type Motion,
+  type RelationForm,
+} from './relations';
 import { useAssemblyPanel, type AssemblyPanelSpec } from './usePanel';
 import { T } from '../theme/tokens';
 import { H } from '../theme/hues';
 
-interface RelationForm {
-  kind: RelationKind;
-  first: string;
-  second: string;
-  ratio: string;
-}
-
-const KIND_OPTIONS = (Object.keys(RELATION_KINDS) as RelationKind[]).map((id) => ({
-  id,
-  label: RELATION_KINDS[id].label,
-}));
-
 const SPEC: AssemblyPanelSpec<RelationForm> = {
   title: 'Motion Link',
-  create(services, assembly) {
-    const joints = rowsOf(assemblyOf(services.editor.document, assembly), 'joints').map((j) => j.id as string);
-    return { kind: 'gear', first: joints[0] ?? '', second: joints[1] ?? '', ratio: '1' };
+  create(services, assembly, request) {
+    const doc = services.editor.document;
+    return request.from ? readRelation(doc, assembly, request.from) : newRelationForm(doc, assembly);
   },
-  build(editor, assembly, form) {
-    const ratio = numberOf(form.ratio);
-    if (ratio === null || ratio === 0) return { ok: false, message: 'The ratio is a number other than 0' };
-    const count = RELATION_KINDS[form.kind].joints;
-    const joints = count === 1 ? [form.first] : [form.first, form.second];
-    if (joints.some((j) => j === '')) return { ok: false, message: 'Choose the joints to link' };
-    if (count === 2 && form.first === form.second) return { ok: false, message: 'Link two different joints' };
-    const text = form.kind === 'gear' ? String(ratio) : `${ratio} [mm/deg]`;
-    const row = relationRow(editor, form.kind, joints, literal(editor, text));
-    return {
-      ok: true,
-      commands: [{ type: 'addAssemblyRow', assembly, table: 'relations', row }],
-      label: `Add ${RELATION_KINDS[form.kind].label}`,
-    };
-  },
+  refusal: 'This motion link names joints the Motion Link panel cannot read; it can be deleted',
+  build: (editor, assembly, form) => relationCommands(editor, assembly, form),
 };
+
+const keyOf = (m: Motion | null) => (m ? `${m.joint}:${m.move}` : '');
 
 export function RelationPanel(props: PanelProps) {
   const { services, close } = props;
   const panel = useAssemblyPanel(props, SPEC);
+  const [refusal, setRefusal] = useState<string | null>(null);
   if (!panel) return null;
   const { form } = panel;
-  const asm = assemblyOf(services.editor.document, panel.assembly);
-  const joints = rowsOf(asm, 'joints').map((j) => ({
-    id: j.id as string,
-    label: asm ? jointLabel(asm, j.id as string) : 'Joint',
-  }));
-  const two = RELATION_KINDS[form.kind].joints === 2;
+  const doc = services.editor.document;
+  const motions = motionsOf(doc, panel.assembly);
+  const options = [
+    { id: '', label: 'Choose a motion' },
+    ...motions.map((m) => ({ id: keyOf(m.motion), label: m.label })),
+  ];
+  const link = linkOf(doc, panel.assembly, form.first, form.second);
+  const kind = link.ok ? link.kind : null;
+
+  /** Takes a pick of one motion, or refuses it when the two make no link. */
+  const pick = (slot: 'first' | 'second', key: string) => {
+    const motion = motions.find((m) => keyOf(m.motion) === key)?.motion ?? null;
+    const next = { ...form, [slot]: motion };
+    const made = linkOf(doc, panel.assembly, next.first, next.second);
+    if (!made.ok && !made.missing) {
+      setRefusal(made.message);
+      return;
+    }
+    setRefusal(null);
+    // A ratio still at the old kind's default takes the new kind's.
+    const ratio = kind && made.ok && form.ratio === defaultRatio(kind) ? defaultRatio(made.kind) : form.ratio;
+    panel.update({ [slot]: motion, ratio });
+  };
+
+  const reverse = reversed(doc, panel.assembly, form);
+  const flipped = negatedRatio(doc, panel.assembly, form.ratio);
   return (
-    <PanelCard title="Motion Link" icon={<Cog size={14} color={H.indigo} />} onClose={close}>
-      <Select label="Type" value={form.kind} options={KIND_OPTIONS} onChange={(kind) => panel.update({ kind })} />
-      {joints.length === 0 ? (
-        <div style={{ fontSize: 12, color: T.textTertiary }}>Add joints first.</div>
+    <PanelCard
+      title={form.editing ? 'Edit Motion Link' : 'Motion Link'}
+      icon={<Cog size={14} color={H.indigo} />}
+      onClose={close}
+    >
+      {motions.length === 0 ? (
+        <div style={{ fontSize: 12, color: T.textTertiary }}>Add a joint that turns or slides first.</div>
       ) : (
         <>
-          <Select
-            label={two ? 'Driving joint' : 'Joint'}
-            value={form.first}
-            options={joints}
-            onChange={(first) => panel.update({ first })}
-          />
-          {two && (
-            <Select
-              label="Driven joint"
-              value={form.second}
-              options={joints}
-              onChange={(second) => panel.update({ second })}
-            />
-          )}
+          <Select label="Motion 1" value={keyOf(form.first)} options={options} onChange={(k) => pick('first', k)} />
+          <Select label="Motion 2" value={keyOf(form.second)} options={options} onChange={(k) => pick('second', k)} />
+          <Note message={refusal} />
         </>
       )}
+      <Row label="Type">
+        <span style={{ fontSize: 12, color: T.textSecondary }}>{kind ? RELATION_KINDS[kind].label : '—'}</span>
+      </Row>
       <ExprField
         label="Ratio"
         value={form.ratio}
-        unit={RELATION_KINDS[form.kind].unit}
-        onChange={(ratio) => panel.update({ ratio })}
+        unit={kind ? RELATION_KINDS[kind].unit : ''}
+        onChange={(ratio) => {
+          setRefusal(null);
+          panel.update({ ratio });
+        }}
         onEnter={panel.confirm}
+      />
+      <Check
+        label="Reverse"
+        checked={reverse === true}
+        onChange={() => {
+          setRefusal(null);
+          if (flipped !== null && reverse !== null) panel.update({ ratio: flipped });
+        }}
       />
       <ErrorLine message={panel.error} />
       <Actions onCancel={close} onOk={panel.confirm} />

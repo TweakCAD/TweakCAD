@@ -45,7 +45,7 @@ import {
   type MenuEntry,
   type TreeRowHooks,
 } from './BrowserTree';
-import { addPart, duplicateDerive } from './browserActions';
+import { addPart, duplicateDerive, withRange } from './browserActions';
 import { configurationsOf, setActiveConfiguration, shownParameters } from './parameters';
 import { ParametersDialog } from './ParametersDialog';
 import { clearConsole, consoleLog, consoleStore, rebuildMessage, toggleConsole } from './console';
@@ -734,6 +734,12 @@ export function AppShell(props: AppShellProps) {
             onSelectDatum={(name, additive) => treeClick({ datum: name }, additive)}
             onSelectFeature={(feature, additive) => treeClick({ feature }, additive)}
             onSelectBody={(key, additive) => treeClick({ key }, additive)}
+            onSelectBodies={(keys) => {
+              // In a panel a range only adds: the rows its picks already hold are left alone.
+              const take = app.getState().treeClicks;
+              if (take) for (const key of keys) take({ key }, true);
+              else selection.setState({ items: withRange(selection.getState().items, keys) });
+            }}
             onFeatureAction={runFeatureAction}
             onJointOrigin={(_part, origin, action) => {
               if (action === 'edit')

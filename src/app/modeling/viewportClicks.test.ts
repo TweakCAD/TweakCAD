@@ -107,4 +107,30 @@ describe('panel clicks in the viewport', () => {
     expect(click()).toEqual([false, true]);
     expect(got).toEqual([{ key: 4 }]);
   });
+
+  it('take an item chosen from the Select Other list as a click on it, waiting for nothing', () => {
+    const shown = { item: { key: 4 } as SelectionItem | null };
+    let handler: ((e: ViewportPointer) => boolean) | null = null;
+    const viewport = {
+      setPointerHandler: (h: typeof handler) => {
+        handler = h;
+      },
+      pickAt: () => shown.item,
+    } as unknown as Viewport;
+    const got: (SelectionItem | null)[] = [];
+    takeClicks(fakeServices(true).services, viewport, (item) => got.push(item));
+    const chosen: SelectionItem = { key: 9 };
+    const e: ViewportPointer = {
+      type: 'choose',
+      item: chosen,
+      clientX: 10,
+      clientY: 10,
+      button: 0,
+      shift: false,
+      ctrl: false,
+      alt: false,
+    };
+    expect(handler!(e)).toBe(true);
+    expect(got).toEqual([chosen]);
+  });
 });

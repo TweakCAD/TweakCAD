@@ -71,7 +71,7 @@ describe('bindExpression', () => {
 
     it('takes the unit of the quantity beside it, written into the text', () => {
       const { doc, scope } = setup();
-      expect(written(bindExpression(doc, scope, 'cols*width-0.2', LENGTH))).toEqual(['cols*width-0.2 mm', 159.8]);
+      expect(written(bindExpression(doc, scope, 'cols*width-0.2', LENGTH))).toEqual(['cols * width - 0.2 mm', 159.8]);
       expect(written(bindExpression(doc, scope, '(width - 1) * 2 + 3', LENGTH))).toEqual([
         '(width - 1 mm) * 2 + 3 mm',
         81,
@@ -91,6 +91,28 @@ describe('bindExpression', () => {
       expect(written(bindExpression(doc, scope, 'cols - 1', RATIO))).toEqual(['cols - 1', 3]);
       expect(written(bindExpression(doc, scope, 'width - 0.5 in', LENGTH))).toEqual(['width - 0.5 in', 27.3]);
       expect(written(bindExpression(doc, scope, 'cols * 2 + 1', RATIO))).toEqual(['cols * 2 + 1', 9]);
+    });
+
+    it("gives a whole expression with no unit the field's unit", () => {
+      const { doc, scope } = setup();
+      const LEAD = { type: 'number', quantity: 'lead' } as const;
+      const at = (b: ReturnType<typeof bindExpression>) => (b.ok ? [(b.def.expr as Json).text, b.stored] : b.message);
+      const [text, stored] = at(bindExpression(doc, scope, '16.2/sqrt(3)', LENGTH)) as [string, number];
+      expect(text).toBe('16.2 mm / sqrt(3)');
+      expect(stored).toBeCloseTo(16.2 / Math.sqrt(3), 12);
+      expect(at(bindExpression(doc, scope, '-(10 + 4) / 2', LENGTH))).toEqual(['-(10 mm + 4 mm) / 2', -7]);
+      expect(at(bindExpression(doc, scope, 'cols > 2 ? 90 : 45', ANGLE))).toEqual(['cols > 2 ? 90 deg : 45 deg', 90]);
+      expect(at(bindExpression(doc, scope, 'cols / 2', LENGTH))).toEqual(['cols / 2 * 1 mm', 2]);
+      expect(at(bindExpression(doc, scope, 'width / height', LENGTH))).toEqual(['width / height * 1 mm', 4]);
+      expect(at(bindExpression(doc, scope, 'sqrt(cols) + cols', LENGTH))).toEqual(['(sqrt(cols) + cols) * 1 mm', 6]);
+      const [lead, perDegree] = at(bindExpression(doc, scope, '1.25/360', LEAD)) as [string, number];
+      expect(lead).toBe('1.25 [mm/deg] / 360');
+      expect(perDegree).toBeCloseTo(1.25 / 360, 15);
+      // A ratio field keeps its ratio; a quantity with no field unit is still refused in words.
+      expect(at(bindExpression(doc, scope, '16.2/sqrt(3)', RATIO))).toEqual(['16.2/sqrt(3)', 16.2 / Math.sqrt(3)]);
+      expect(at(bindExpression(doc, scope, '2 / 4', { type: 'number', quantity: 'mass' }))).toBe(
+        'a mass is needed here, not a number with no unit',
+      );
     });
 
     it('names the unit to write where it gives none itself', () => {

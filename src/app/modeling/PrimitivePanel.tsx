@@ -117,6 +117,17 @@ export function usePlaneFrame(
   return [state?.key === key ? state.frame : null, (r, frame) => setState({ key: JSON.stringify(r), frame })];
 }
 
+/**
+ * The position row: the primitive's centre in the picked plane's own frame,
+ * named as such rather than as world axes, which they are not on most planes.
+ */
+export const POSITION_ROW = {
+  label: 'Position on plane',
+  axes: ['X', 'Y', 'Offset'],
+  title:
+    "Where the primitive's centre lies: X and Y along the plane's own axes, as a sketch on the plane shows them, and Offset along its normal (half the height puts the base on the plane)",
+} as const satisfies { label: string; axes: readonly [string, string, string]; title: string };
+
 export function PrimitivePanel(props: PanelProps) {
   const { services, viewport } = props;
   const panel = useFeaturePanel(props, SPECS[shapeOfKind(props.request.kind)]);
@@ -244,7 +255,7 @@ export function PrimitivePanel(props: PanelProps) {
     panel?.update((f) => withDims(f, { ...f.dims, height })),
   );
   useClicks(services, viewport, onClick, dragging, onMove);
-  useTreeClicks(services, onClick);
+  useTreeClicks(services, (item) => onClick(item));
   if (!panel) return null;
   const { form } = panel;
   /** A field typed in: the base is placed from the fields, centred on a first click if there was one. */
@@ -299,8 +310,7 @@ export function PrimitivePanel(props: PanelProps) {
         </Row>
       ) : (
         <XyzRow
-          label="Center"
-          title="Where the primitive's center sits, in the plane's frame"
+          {...POSITION_ROW}
           values={[form.x, form.y, form.z]}
           onChange={(i, text) => set(i === 0 ? { x: text } : i === 1 ? { y: text } : { z: text })}
           onEnter={panel.confirm}

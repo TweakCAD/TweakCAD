@@ -181,6 +181,8 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
     // and is abandoned when the window loses focus mid-gesture.
     let held: { uv: [number, number]; pixel: number; shift: boolean; ctrl: boolean; alt: boolean } | null = null;
     viewport.setPointerHandler((e) => {
+      // Select Other is not offered while a sketch is open.
+      if (e.type === 'choose') return false;
       const tool = session.tool;
       if ((tool === 'project' || tool === 'intersect') && e.type === 'down' && e.button === 0) {
         const item = viewport.pickAt(e.clientX, e.clientY);

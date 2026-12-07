@@ -31,10 +31,11 @@ import type { AppSettings } from '../../storage/appSettings';
 import type { ScenePalette } from '../theme/scene';
 import type { SelectionItem } from '../selection';
 import { backdropTexture } from './backdrop';
+import { HoldGesture } from './holdGesture';
 import { HOUSE_LOOK, sectionCapColor, type SceneLook } from './look';
 import { ModelScene, SECTION_STENCIL_ORDER } from './ModelScene';
 import { dragAction, dragZoom, onPlane, wheelZoom, zoomCentre, zoomRadius, type DragAction } from './navigation';
-import { pickInView, pixelSizeAt, viewRay } from './viewPick';
+import { pickAllInView, pickInView, pixelSizeAt, viewRay } from './viewPick';
 
 /** Pixels the pointer may move between press and release for a click. */
 const CLICK_DRAG_TOLERANCE = 3;
@@ -50,7 +51,9 @@ const RENDER_ON_INPUT = [
 ] as const;
 
 export interface ViewportPointer {
-  type: 'down' | 'move' | 'up';
+  /** `choose`: an item picked from the Select Other list, in `item`, at the point the press was held. */
+  type: 'down' | 'move' | 'up' | 'choose';
+  item?: SelectionItem | null;
   clientX: number;
   clientY: number;
   button: number;
@@ -62,6 +65,14 @@ export interface ViewportPointer {
 export interface PickModifiers {
   shift: boolean;
   ctrl: boolean;
+}
+
+/** A press held still (Select Other): everything under it, where it is, and the keys held. */
+export interface HeldPick {
+  items: SelectionItem[];
+  clientX: number;
+  clientY: number;
+  modifiers: PickModifiers;
 }
 
 const SECTION_FILL = 0x10b981;
@@ -216,6 +227,10 @@ export class Viewport {
   private hoverListener: ((item: SelectionItem | null) => void) | null = null;
   private clickListener: ((item: SelectionItem | null, modifiers: PickModifiers) => void) | null = null;
   private pointerHandler: ((e: ViewportPointer) => boolean) | null = null;
+  private holdListener: ((held: HeldPick) => void) | null = null;
+  /** The keys held at the press a hold opens the list for. */
+  private holdModifiers: PickModifiers = { shift: false, ctrl: false };
+  private readonly hold = new HoldGesture((x, y) => this.held(x, y));
   private section: SectionState | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -334,6 +349,48 @@ export class Viewport {
   /** A handler that sees pointer events first; returning true takes the event. */
   setPointerHandler(handler: ((e: ViewportPointer) => boolean) | null): void {
     this.pointerHandler = handler;
+  }
+
+  /** Hears a left press held still (Select Other); null turns the hold off. */
+  onHold(listener: ((held: HeldPick) => void) | null): void {
+    this.holdListener = listener;
+    if (!listener) this.hold.cancel();
+  }
+
+  /**
+   * An item chosen from the Select Other list, taken as a click on it: by
+   * the pointer handler when one is set (a panel), which may refuse it,
+   * otherwise by the click listener.
+   */
+  choose(item: SelectionItem, at: { clientX: number; clientY: number }, modifiers: PickModifiers): void {
+    if (this.pointerHandler) {
+      this.pointerHandler({ type: 'choose', item, ...at, button: 0, ...modifiers, alt: false });
+      return;
+    }
+    this.clickListener?.(item, modifiers);
+  }
+
+  /** The Select Other list closed: a press it opened for is over, wherever it was released. */
+  endHold(): void {
+    if (!this.hold.up()) return;
+    this.downAt = null;
+    this.drag = null;
+    this.orbitPivot = null;
+  }
+
+  /** Everything under a screen point the pick filter takes, hidden or not, nearest first. */
+  pickAllAt(clientX: number, clientY: number): SelectionItem[] {
+    if (!this.rayAt(clientX, clientY)) return [];
+    this.scene.updateMatrixWorld();
+    return pickAllInView(this.model, this.camera, this.raycaster, this.renderer.domElement.clientHeight, this.target);
+  }
+
+  /** The press was held still: the drag it started stops, and the listener hears what lies under it. */
+  private held(clientX: number, clientY: number): void {
+    this.drag = null;
+    this.orbitPivot = null;
+    this.hoverListener?.(null);
+    this.holdListener?.({ items: this.pickAllAt(clientX, clientY), clientX, clientY, modifiers: this.holdModifiers });
   }
 
   /** Scene units per screen pixel at `point` (default: the orbit target). */
@@ -653,6 +710,7 @@ export class Viewport {
 
   dispose(): void {
     this.disposed = true;
+    this.hold.cancel();
     this.setSection(null);
     for (const type of RENDER_ON_INPUT) window.removeEventListener(type, this.onInput, { capture: true });
     for (const c of this.cleanups) c();
@@ -782,6 +840,11 @@ export class Viewport {
         this.pointerTaken = true;
         return;
       }
+      // A left press held still opens the Select Other list.
+      if (e.button === 0 && this.picking && this.holdListener) {
+        this.holdModifiers = { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey };
+        this.hold.down(e.clientX, e.clientY);
+      }
       this.drag = dragAction(this.navigation.mouse, {
         button: e.button,
         shift: e.shiftKey,
@@ -797,6 +860,9 @@ export class Viewport {
     });
 
     on('mousemove', (e) => {
+      this.hold.move(e.clientX, e.clientY);
+      // While the Select Other list is open the press neither orbits nor hovers.
+      if (this.hold.opened) return;
       const taken = this.pointerEvent('move', e);
       if (!this.drag) {
         // A press that neither orbits, pans nor zooms still picks, and the pointer still hovers while it is held.
@@ -823,6 +889,14 @@ export class Viewport {
     });
 
     on('mouseup', (e) => {
+      // The release of a press that opened the Select Other list is no click.
+      if (e.button === 0 && this.hold.up()) {
+        this.pointerTaken = false;
+        this.downAt = null;
+        this.drag = null;
+        this.orbitPivot = null;
+        return;
+      }
       const taken = this.pointerEvent('up', e) || this.pointerTaken;
       this.pointerTaken = false;
       if (!taken && this.downAt && e.button === 0 && this.picking && this.clickListener) {
@@ -836,6 +910,7 @@ export class Viewport {
     });
 
     on('mouseleave', () => {
+      this.hold.cancel();
       this.drag = null;
       this.orbitPivot = null;
       this.downAt = null;
@@ -846,6 +921,7 @@ export class Viewport {
       'wheel',
       (e) => {
         e.preventDefault();
+        this.hold.cancel();
         this.animFraming = null;
         const radius = this.zoomTo(this.spherical.radius * wheelZoom(e.deltaY, this.navigation.invertZoom));
         if (this.navigation.zoomToPointer && this.rayAt(e.clientX, e.clientY)) {

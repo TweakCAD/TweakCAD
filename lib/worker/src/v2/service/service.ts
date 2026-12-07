@@ -1095,8 +1095,8 @@ export class EvaluationService {
     }
     const walk = (nodes: readonly AssemblyNode[], outer: Outer) => {
       for (const n of nodes) {
-        // A node that could not be placed has no bodies here; its pause says why.
-        if (n.shapes.length === 0) continue;
+        // A node that could not be placed is not drawn; its pause says why.
+        if (!n.placed) continue;
         const path = [...outer.path, ...((n.path.path as Json[]) ?? [])];
         const placement = compose(outer.placement, n.placement);
         const top = outer.top

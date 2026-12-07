@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Actions, enterIsOk, PANEL_WIDTH, PanelCard, Select, WIDE_PANEL_WIDTH, XyzRow } from './panelKit';
+import { POSITION_ROW } from './PrimitivePanel';
 
 const noop = () => undefined;
 
@@ -25,6 +26,17 @@ describe('panel layout', () => {
     );
     expect(html).not.toContain('width:44px');
     expect(html).toContain('width:100%');
+  });
+
+  it('names the fields after the axes it is given', () => {
+    const html = renderToStaticMarkup(
+      createElement(XyzRow, { ...POSITION_ROW, values: ['0', '20', '15'], onChange: noop }),
+    );
+    expect(html).toContain('aria-label="Position on plane X"');
+    expect(html).toContain('aria-label="Position on plane Y"');
+    expect(html).toContain('aria-label="Position on plane Offset"');
+    expect(html).not.toContain('>Z<');
+    expect(html).toContain('plane&#x27;s own axes');
   });
 
   it('lets a dropdown take the row rather than truncating at a fixed width', () => {

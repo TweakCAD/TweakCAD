@@ -135,7 +135,9 @@ export function labelOf(services: AppServices, item: SelectionItem): string {
     case 'edge':
       return info.body === null ? 'Edge' : `Edge of ${bodyName(display, info.body)}`;
     case 'vertex':
-      return 'Vertex';
+      return info.body === null ? 'Vertex' : `Vertex of ${bodyName(display, info.body)}`;
+    case 'region':
+      return `Profile of ${featureLabel(services, info.feature, 'Sketch')}`;
     case 'point':
     case 'plane':
     case 'axis':

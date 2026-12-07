@@ -118,6 +118,22 @@ describe('ModelScene', { timeout: 60_000 }, () => {
     expect(through && 'key' in through && kindOf(through.key)).toBe('region');
   });
 
+  it('lists everything under the ray the filter takes, hidden or not, nearest first', () => {
+    const all = scene.pickAll(ray([10, 10, 100], [0, 0, -1]), 0.01);
+    const kinds = all.map((i) => ('key' in i ? kindOf(i.key) : 'standard' in i ? 'standard' : '?'));
+    // The top face, then what the plate hides: its bottom face, the profile under it, the XY plane.
+    expect(kinds[0]).toBe('face');
+    expect(kinds.filter((k) => k === 'face')).toHaveLength(2);
+    expect(kinds).toContain('region');
+    expect(kinds).toContain('standard');
+    expect(new Set(all.map((i) => JSON.stringify(i))).size).toBe(all.length);
+    scene.setPickFilter(new Set(['region']));
+    const regions = scene.pickAll(ray([10, 10, 100], [0, 0, -1]), 0.01);
+    scene.setPickFilter(new Set(['face', 'edge', 'sketchCurve', 'sketchPoint', 'region', 'construction', 'standard']));
+    expect(regions.length).toBeGreaterThan(0);
+    expect(regions.every((i) => 'key' in i && kindOf(i.key) === 'region')).toBe(true);
+  });
+
   it('holds an edge to five screen pixels where it lies, so a click inside a face away from it picks the face', () => {
     // The ray runs 0.4 mm below the plate's top front edge (z = 10) into the front face.
     const at = ray([30, -50, 9.6], [0, 1, 0]);
@@ -223,7 +239,7 @@ describe('ModelScene', { timeout: 60_000 }, () => {
     const edge = scene.pick(ray([30, -50, 9.9], [0, 1, 0]), 0.5)!;
     scene.setSelection([face]);
     scene.setHover(edge);
-    expect(scene.overlayCount).toEqual({ selection: 1, hover: 1 });
+    expect(scene.overlayCount).toEqual({ selection: 1, hover: 1, faults: 0 });
     scene.setHover(face);
     expect(scene.overlayCount.hover).toBe(0);
     scene.setSelection([{ feature: extrude }]);
@@ -236,6 +252,24 @@ describe('ModelScene', { timeout: 60_000 }, () => {
     expect(glows((body.material as BodyMaterial[])[0]!)).toBe(false);
     scene.setSelection([]);
     expect(glows((body.material as BodyMaterial[])[0]!)).toBe(false);
+  });
+
+  it('draws red where a feature could not build, beside the selection, until told otherwise', () => {
+    const edge = scene.pick(ray([30, -50, 9.9], [0, 1, 0]), 0.5)!;
+    if (!('key' in edge)) throw new Error('no edge');
+    scene.setHover(null);
+    scene.setFaults([edge.key]);
+    expect(scene.overlayCount.faults).toBe(1);
+    const colors = scene.root
+      .getObjectsByProperty('type', 'LineSegments2')
+      .map((o) => (o as unknown as { material: { color: THREE.Color } }).material.color.getHex());
+    expect(colors).toContain(0xdc2626);
+    // A selection change keeps them.
+    scene.setSelection([edge]);
+    expect(scene.overlayCount).toEqual({ selection: 1, hover: 0, faults: 1 });
+    scene.setFaults([]);
+    scene.setSelection([]);
+    expect(scene.overlayCount).toEqual({ selection: 0, hover: 0, faults: 0 });
   });
 
   it('fits the standard planes and axes to the shown bodies', () => {
