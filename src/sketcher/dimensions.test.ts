@@ -307,6 +307,36 @@ describe('dimensions against the origin and axes', () => {
     expect(pointXY(t.inputs(), l.start as string)[1]).toBeCloseTo(0, 9);
     expect(readsClean(t.editor)).toBe(true);
   });
+
+  it.each([
+    ['X', 'line first', [60, 0]],
+    ['Y', 'line first', [0, 60]],
+    ['X', 'axis first', [60, 0]],
+    ['Y', 'axis first', [0, 60]],
+  ] as const)("dimensions a line's angle to the sketch %s axis (%s), and the angle drives it", (_, order, axisAt) => {
+    const t = openTestSession(gcs);
+    const l = line(t, [10, 20], [40, 35]);
+    t.session.setTool('dimension');
+    const picks: (readonly [number, number])[] = [axisAt, [25, 27.5]];
+    if (order === 'line first') picks.reverse();
+    for (const p of picks) t.click(...p);
+    t.click(50, 50);
+    expect(t.session.getState().message).toBeNull();
+    const dim = lastConstraint(t);
+    expect(dim.kind).toBe('angle');
+    t.session.clearEditing();
+    expect(t.session.setDimension(dim.id as string, '30').ok).toBe(true);
+    const inputs = t.inputs();
+    const [a, b] = [pointXY(inputs, l.start as string), pointXY(inputs, l.end as string)];
+    const turn = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+    // 30° from the X axis, or from the Y axis: 60° or 120° from X.
+    expect(
+      axisAt[1] === 0
+        ? [30, 150].some((x) => Math.abs(Math.abs(turn) - x) < 1e-6)
+        : [60, 120].some((x) => Math.abs(Math.abs(turn) - x) < 1e-6),
+    ).toBe(true);
+    expect(readsClean(t.editor)).toBe(true);
+  });
 });
 
 describe('editing dimensions', () => {
@@ -404,7 +434,8 @@ describe('editing dimensions', () => {
     expect(t.session.setDimension(dims[0] as string, '30 deg').ok).toBe(false);
     // The third side would have to be longer than the other two together.
     t.click(15, 17.5);
-    t.click(0, 20);
+    // Its label beside the Y axis, not on it: a click on the axis would take the angle to it.
+    t.click(3, 20);
     const third = lastConstraint(t).id as string;
     const withThird = t.editor.save();
     const refused = t.session.setDimension(third, '50 mm');

@@ -2246,16 +2246,30 @@ export class SketchSession {
    * to dimension the first alone with its label there.
    */
   /**
-   * Whether the dimension tool picks the sketch origin and axes now: freely
-   * first, or second after a point or round curve. After a line, a click by
-   * an axis places the label instead; an angle to an axis picks the axis first.
-   * Along an axis, only the origin is a target.
+   * What a dimension-tool click picks: a point or curve, or the sketch origin
+   * or an axis where `standardPickable` allows. After a line, an axis it runs
+   * along is no target (there is no angle between them): a click there places
+   * the line's label.
+   */
+  private dimensionTarget(uv: P2, first: string | null): string | null {
+    const picked = this.pick(uv, this.pixel, undefined, this.standardPickable(first));
+    const axis = picked === null ? null : standardName(picked);
+    if (first === null || (axis !== 'x' && axis !== 'y')) return picked;
+    const along = this.geometry.direction(first);
+    if (!along) return picked;
+    const across = axis === 'x' ? along[1] : along[0];
+    return Math.abs(across) < 1e-6 ? this.pick(uv, this.pixel, undefined, 'origin') : picked;
+  }
+
+  /**
+   * Whether the dimension tool picks the sketch origin and axes now: first, or
+   * second after a point or curve, so a line and an axis give the angle between
+   * them in either order. After the origin or an axis, the
+   * others are not targets. Along an axis, only the origin is a target.
    */
   private standardPickable(first: string | null): boolean | 'origin' {
     if (this.dimensionMode() !== 'free') return first !== STANDARD_IDS.origin ? 'origin' : false;
-    if (first === null) return true;
-    const kind = this.geometry.curves.get(first)?.kind;
-    return kind !== 'line' && !standardName(first);
+    return first === null || !standardName(first);
   }
 
   private dimensionPointer(e: SketchPointer, uv: P2): boolean {
@@ -2287,7 +2301,7 @@ export class SketchSession {
       this.changed();
       return true;
     }
-    const picked = this.pick(uv, this.pixel, undefined, this.standardPickable(s.kind === 'dimension' ? s.first : null));
+    const picked = this.dimensionTarget(uv, s.kind === 'dimension' ? s.first : null);
     if (s.kind !== 'dimension') {
       if (picked) {
         this.toolState = { kind: 'dimension', first: picked };
