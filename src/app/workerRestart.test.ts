@@ -16,7 +16,9 @@ class StandInWorker {
   generation = 0;
   picks: PickTarget[] = [];
   constructor(readonly hang: () => boolean) {}
-  init() {
+  /** Unanswered while `hang` is set, as the answer to init waits behind a build that does not end. */
+  init(): Promise<{ loadTimeMs: number }> | { loadTimeMs: number } {
+    if (this.hang()) return new Promise(() => undefined);
     return { loadTimeMs: 0 };
   }
   connect() {}
@@ -104,5 +106,29 @@ describe('a restart of the worker', () => {
     // The key came from a display of the old worker: the pick is refused, not asked of the new one.
     expect(await pick).toBeNull();
     expect(workers[1]?.picks).toEqual([]);
+  });
+
+  it('reports the kernel loaded once a fresh worker answers, when the build a new document stops held the first answer back', async () => {
+    let hang = true;
+    const { client, workers } = standInClient(() => hang);
+    const { services } = await bootApp({
+      client,
+      workingCopy: new MemoryWorkingCopy(),
+      localId: null,
+      ids: seededIds(11),
+      name: () => 'hung',
+    });
+    let failed: unknown = null;
+    services.ready.catch((e: unknown) => (failed = e));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(services.scheduler.evaluatingNow).toBe(true);
+    // New: the stuck worker is restarted, and the new document builds on a fresh one.
+    hang = false;
+    services.session.newDocument();
+    await services.whenShown();
+    expect(workers).toHaveLength(2);
+    await expect(services.ready).resolves.toEqual({ loadTimeMs: 0 });
+    expect(failed).toBeNull();
+    expect(services.display.getState().error).toBeNull();
   });
 });

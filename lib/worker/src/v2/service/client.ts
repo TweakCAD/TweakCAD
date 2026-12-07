@@ -207,8 +207,17 @@ export class ServiceClient {
     return new ServiceClient(() => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }));
   }
 
+  /**
+   * Loads the kernel, answered by the worker running when it is loaded. A
+   * worker's answer can wait behind a build that does not end; a restart then
+   * asks the fresh worker, so a restart never reads as a kernel that failed
+   * to load.
+   */
   init(): Promise<{ loadTimeMs: number }> {
-    return this.#api.init();
+    return this.#api.init().catch((e: unknown) => {
+      if (e instanceof WorkerRestarted) return this.init();
+      throw e;
+    });
   }
 
   /**
