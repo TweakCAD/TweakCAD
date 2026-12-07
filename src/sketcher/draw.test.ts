@@ -70,6 +70,23 @@ describe('drawing', () => {
     expect(t.session.glyphs()).toHaveLength(0);
   });
 
+  it('draws the grid and its axes under the curves: a line on the Y axis or on a grid line shows', () => {
+    const t = openTestSession(gcs);
+    t.session.setTool('line');
+    t.click(0, 0);
+    t.click(0, 45);
+    const root = t.host.group.children[0] as THREE.Group;
+    const grid = root.children.filter((o): o is THREE.LineSegments => o instanceof THREE.LineSegments);
+    // The minor lines, then the X and Y axes.
+    expect(grid).toHaveLength(3);
+    for (const g of grid) {
+      const material = g.material as THREE.LineBasicMaterial;
+      // Drawn first and writing no depth, so a curve lying on them a hair above is never hidden by them.
+      expect(material.depthWrite).toBe(false);
+      expect(g.renderOrder).toBeLessThan(drawn(t.host.group).lines[0]?.renderOrder as number);
+    }
+  });
+
   it('shades a picked region, and a constraint row hovered in the browser lights its geometry', () => {
     const t = openTestSession(gcs);
     t.session.setTool('rectangle');

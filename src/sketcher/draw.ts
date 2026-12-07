@@ -416,7 +416,10 @@ export class SketchDrawing {
     return line;
   }
 
-  /** The grid over at least the grid size, centred on the origin, grown to hold every point. */
+  /**
+   * The grid over at least the grid size, centred on the origin, grown to hold every point. Drawn before the
+   * curves and writing no depth, so a curve lying on an axis or a grid line is never hidden by it.
+   */
   private drawGrid(geometry: SketchGeometry, spacing: number, scene: SketchScene): void {
     const half = scene.gridSize / 2;
     let [x0, y0, x1, y1] = [-half, -half, half, half];
@@ -435,14 +438,19 @@ export class SketchDrawing {
     for (let y = y0; y <= y1 + 1e-9; y += step) if (Math.abs(y) > 1e-9) minor.push(x0, y, 0, x1, y, 0);
     const grid = new THREE.LineSegments(
       new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(minor, 3)),
-      new THREE.LineBasicMaterial({ color: scene.palette.grid, transparent: true, opacity: scene.palette.gridOpacity }),
+      new THREE.LineBasicMaterial({
+        color: scene.palette.grid,
+        transparent: true,
+        opacity: scene.palette.gridOpacity,
+        depthWrite: false,
+      }),
     );
     grid.renderOrder = 998;
     this.root.add(grid);
     const axis = (points: number[], color: number) => {
       const line = new THREE.LineSegments(
         new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(points, 3)),
-        new THREE.LineBasicMaterial({ color }),
+        new THREE.LineBasicMaterial({ color, depthWrite: false }),
       );
       line.renderOrder = 998;
       this.root.add(line);
