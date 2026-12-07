@@ -18,13 +18,28 @@ export interface DimensionPlan {
   value: number;
 }
 
+/** A curve's kind; a projected or intersected curve's is the kind of its built shape. */
+const kindOf = (g: SketchGeometry, id: string) => {
+  const c = g.curves.get(id);
+  return c?.kind === 'external' ? c.shape?.kind : c?.kind;
+};
 const LINE_LIKE = (g: SketchGeometry, id: string) =>
-  g.curves.get(id)?.kind === 'line' || standardName(id) === 'x' || standardName(id) === 'y';
+  kindOf(g, id) === 'line' || standardName(id) === 'x' || standardName(id) === 'y';
 const ref = (g: SketchGeometry, id: string) => operandFor(g, id);
 const ROUND = (g: SketchGeometry, id: string) => {
-  const k = g.curves.get(id)?.kind;
+  const k = kindOf(g, id);
   return k === 'circle' || k === 'arc';
 };
+
+/**
+ * Whether the picks are all fixed reference geometry, a projected or
+ * intersected curve among them (the rest the sketch's origin and axes). A dimension
+ * between them could only measure; it has nothing of the sketch's own to drive.
+ */
+export function onlyFixed(g: SketchGeometry, picks: readonly string[]): boolean {
+  const external = (id: string) => g.curves.get(id)?.kind === 'external';
+  return picks.some(external) && picks.every((id) => standardName(id) !== null || external(id));
+}
 
 function centerOf(g: SketchGeometry, id: string): string | undefined {
   const row = g.curves.get(id)?.row;
@@ -115,8 +130,9 @@ export function planDimension(
     if (!dx || !dy) return null;
     const cross = dx[0] * dy[1] - dx[1] * dy[0];
     if (Math.abs(cross) < 1e-9) {
-      // Parallel lines: the distance from one to the other, measured from a sketch line's start.
-      const [on, other] = standardName(y) ? [x, y] : [y, x];
+      // Parallel lines: the distance from one to the other, measured from a sketch line's own start.
+      const own = (id: string) => g.curves.get(id)?.kind === 'line';
+      const [on, other] = own(y) ? [y, x] : [x, y];
       const start = g.curves.get(on)?.row.start as string;
       const fields = { a: ref(g, start), b: ref(g, other) };
       const value = g.measure({ kind: 'distance', ...fields });

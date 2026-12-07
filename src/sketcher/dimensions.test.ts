@@ -277,6 +277,74 @@ describe('placing dimensions', () => {
   });
 });
 
+describe('dimensions to projected curves', () => {
+  /** A session on a sketch holding two projected lines, at y = 40 and y = -40, from -30 to 30. */
+  function projected() {
+    const made = sketchDocument();
+    const sketch = ((made.doc.parts as Json[])[0]?.timeline as Json[]).find((f) => f.id === made.feature) as Json;
+    const ids = [made.t.id('crv'), made.t.id('crv')];
+    for (const id of ids) {
+      ((sketch.inputs as Json).curves as Json[]).push({
+        id,
+        kind: 'external',
+        construction: made.t.flag(false),
+        origin: { drawn: {} },
+        source: { standard: { name: 'x' } },
+        defining: made.t.flag(false),
+        mode: made.t.val('"project"'),
+      });
+    }
+    const t = openTestSession(gcs, made.doc, made.part, made.feature);
+    t.session.setExternals(
+      ids.map((id, n) => ({
+        id: id as string,
+        shape: { kind: 'line' as const, start: [-30, n === 0 ? 40 : -40], end: [30, n === 0 ? 40 : -40] },
+        bounds: false,
+      })),
+    );
+    return { t, top: ids[0] as string, bottom: ids[1] as string };
+  }
+
+  it('dimensions a sketch line and a point to a projected line, driving only the sketch geometry', () => {
+    const { t, top } = projected();
+    const l = line(t, [-10, 20], [10, 20]);
+    t.session.setTool('dimension');
+    t.click(0, 40);
+    t.click(0, 20);
+    t.click(15, 30);
+    expect(t.session.getState().message).toBeNull();
+    const across = lastConstraint(t);
+    expect(across).toMatchObject({ kind: 'distance', b: { external: { id: top } }, solved: 20 });
+    t.session.clearEditing();
+    expect(t.session.setDimension(across.id as string, '12').ok).toBe(true);
+    expect(pointXY(t.inputs(), l.start as string)[1]).toBeCloseTo(28, 6);
+    // A free point to the projected line.
+    const free = line(t, [-20, 0], [-25, 10]);
+    t.session.setTool('dimension');
+    t.click(-25, 10);
+    t.click(-28, 40);
+    t.click(-35, 25);
+    expect(lastConstraint(t)).toMatchObject({ kind: 'distance', b: { external: { id: top } }, solved: 30 });
+    t.session.clearEditing();
+    expect(t.session.setDimension(lastConstraint(t).id as string, '25').ok).toBe(true);
+    expect(pointXY(t.inputs(), free.end as string)[1]).toBeCloseTo(15, 6);
+    expect(readsClean(t.editor)).toBe(true);
+  });
+
+  it('refuses a dimension between two projected curves in words: it would only measure', () => {
+    const { t } = projected();
+    const before = t.editor.save();
+    t.session.setTool('dimension');
+    t.click(0, 40);
+    t.click(0, -40);
+    expect(t.session.getState().message).toBe(
+      'Projected curves are fixed: dimension them to the sketch’s own geometry',
+    );
+    t.click(20, 0);
+    expect(t.editor.save()).toBe(before);
+  });
+});
+
 describe('dimensions against the origin and axes', () => {
   it('measures and labels them, and solves them when edited', () => {
     const t = openTestSession(gcs);

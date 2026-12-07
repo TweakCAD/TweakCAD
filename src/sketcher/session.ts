@@ -37,6 +37,7 @@ import {
   labelAnchor,
   labelExpression,
   labelText,
+  onlyFixed,
   planDimension,
   valueText,
   type DimensionMode,
@@ -286,6 +287,9 @@ const KIND_TITLES: Record<string, string> = {
   diameter: 'Diameter',
   angle: 'Angle',
 };
+
+/** Why a dimension between projected curves (and the sketch axes) is refused: it would only measure. */
+const FIXED_ONLY = 'Projected curves are fixed: dimension them to the sketch’s own geometry';
 
 /** What the sketch browser calls the sketch's own origin and axes. */
 const STANDARD_TITLES: Record<StandardName, string> = { origin: 'origin', x: 'X axis', y: 'Y axis' };
@@ -2313,10 +2317,11 @@ export class SketchSession {
     }
     if (picked && picked !== s.first) {
       // A second pick: the next click places the label.
-      if (!planDimension(this.geometry, [s.first, picked], this.dimensionMode())) {
+      const fixed = onlyFixed(this.geometry, [s.first, picked]);
+      if (fixed || !planDimension(this.geometry, [s.first, picked], this.dimensionMode())) {
         this.toolState = { kind: 'idle' };
         this.selection = [];
-        this.refuse('Those cannot be dimensioned together');
+        this.refuse(fixed ? FIXED_ONLY : 'Those cannot be dimensioned together');
         return true;
       }
       this.toolState = { kind: 'dimension', first: s.first, second: picked };
@@ -2351,6 +2356,7 @@ export class SketchSession {
 
   private placeDimension(picks: string[], labelAt: P2 | null): CommandResult {
     const plan = planDimension(this.geometry, picks, this.dimensionMode(), labelAt);
+    if (onlyFixed(this.geometry, picks)) return this.refuse(FIXED_ONLY);
     if (!plan)
       return this.refuse(
         picks.length === 1 ? 'That cannot be dimensioned alone' : 'Those cannot be dimensioned together',
