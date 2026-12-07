@@ -80,6 +80,11 @@ describe('placing dimensions', () => {
     expect(t.session.labels()).toEqual([{ id: h.id, at: [3, -6, 0], text: '4 mm', expression: '4 mm', unit: 'mm' }]);
     expect(t.session.setDimension(h.id as string, '10').ok).toBe(true);
     expect(pointXY(t.inputs(), circle.center as string)[0]).toBeCloseTo(10, 6);
+    // A whole expression with no unit is in the field's unit, as a bare number is.
+    expect(t.session.setDimension(h.id as string, '16.2/sqrt(3)').ok).toBe(true);
+    expect(pointXY(t.inputs(), circle.center as string)[0]).toBeCloseTo(16.2 / Math.sqrt(3), 6);
+    expect(t.session.labels()[0]?.expression).toBe('16.2 mm / sqrt(3)');
+    expect(t.session.setDimension(h.id as string, '10').ok).toBe(true);
 
     t.session.setTool('dimensionY');
     t.click(0, 0);
@@ -304,7 +309,7 @@ describe('editing dimensions', () => {
     const dim = lastConstraint(t);
     expect(t.session.setDimension(dim.id as string, 'width*2-0.2').ok).toBe(true);
     expect(length(t.inputs(), a)).toBeCloseTo(79.8, 9);
-    expect(((lastConstraint(t).value as Json).def as Json).expr).toMatchObject({ text: 'width*2-0.2 mm' });
+    expect(((lastConstraint(t).value as Json).def as Json).expr).toMatchObject({ text: 'width * 2 - 0.2 mm' });
     expect(readsClean(t.editor)).toBe(true);
   });
 
