@@ -1559,7 +1559,7 @@ describe('a combine after a pattern', { timeout: 60_000 }, () => {
     s.editor.store.replace(doc);
     const after = await settled(s);
     const pause = after.pauses.find((p) => p.feature === target.feature);
-    expect(pause?.message).toMatch(/2 of its 8 tool bodies are gone/);
+    expect(pause?.message).toBe('2 of its 8 tool bodies are gone; pick them again or remove them');
     expect(pause?.message).not.toMatch(/target/);
     s.dispose();
   });

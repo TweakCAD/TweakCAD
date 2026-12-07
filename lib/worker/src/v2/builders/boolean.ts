@@ -33,9 +33,11 @@ registerBuilder('core.boolean', (ctx) => {
   const lost = toolRefs.filter((r) => gone(ctx, r)).length;
   if (lost > 0)
     throw new FeaturePause(
-      `${lost} of its ${toolRefs.length} tool bodies ${lost === 1 ? 'is' : 'are'} gone: edit it to pick its tools again`,
+      lost === 1
+        ? `1 of its ${toolRefs.length} tool bodies is gone; pick it again or remove it`
+        : `${lost} of its ${toolRefs.length} tool bodies are gone; pick them again or remove them`,
     );
-  if (gone(ctx, inputs.target as Json)) throw new FeaturePause('the target body is gone: edit it to pick it again');
+  if (gone(ctx, inputs.target as Json)) throw new FeaturePause('the target body is gone; pick it again');
   const refs = [inputs.target as Json, ...toolRefs];
   const bodies = liveBodies(ctx, namer, refs, 'a body it combines');
   if (bodies.length !== refs.length) throw new FeaturePause('a body is both the target and a tool');
