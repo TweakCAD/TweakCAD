@@ -343,6 +343,10 @@ export function solverSystemSize(inputs: Json): number {
   return unknowns * equations;
 }
 
+const MAJOR_SHORTER = "an ellipse's major radius can't be shorter than its minor radius";
+/** An ellipse whose minor radius is next to nothing beside its major one: a line, not an ellipse. */
+const flat = (minor: number, major: number) => !(minor > 1e-4 * major);
+
 /** The fewest steps a moved dimension is cut into before the arrangement counts as lost. */
 const MOST_STEPS = 64;
 const DIMENSIONS = new Set(['distance', 'distanceX', 'distanceY', 'length', 'radius', 'diameter', 'angle']);
@@ -865,6 +869,14 @@ function solveOnce(
       if (!own.includes(p)) push({ type: 'point_on_line_pl', id: `${id}:${n}`, p_id: p, l_id: a.id });
     });
   };
+  // An ellipse's major and minor radius dimensions, by curve: its major is the distance from its centre to its major end.
+  const majorAxes = new Map<string, string>();
+  for (const e of curves.values()) {
+    if (ELLIPTIC.includes(e.kind) && !fixedCurves.includes(e))
+      majorAxes.set(pairKey(e.row.center as string, e.row.majorEnd as string), e.id);
+  }
+  const majorDims = new Map<string, number>();
+  const minorDims = new Map<string, number>();
   // Parameters of points held on B-splines, checked against the curve's ends after the solve.
   const onSplines: { param: string; curve: Curve }[] = [];
 
@@ -1094,7 +1106,10 @@ function solveOnce(
       }
       case 'distance': {
         if (isPoint(c.a) && isPoint(c.b)) {
-          push({ type: 'p2p_distance', id, p1_id: point(c.a), p2_id: point(c.b), distance: length() });
+          const [pa, pb] = [point(c.a), point(c.b)];
+          push({ type: 'p2p_distance', id, p1_id: pa, p2_id: pb, distance: length() });
+          const ellipse = majorAxes.get(pairKey(pa, pb));
+          if (ellipse !== undefined) majorDims.set(ellipse, length());
           break;
         }
         const [p, on] = isPoint(c.a) ? [point(c.a), curve(c.b)] : [point(c.b), curve(c.a)];
@@ -1131,7 +1146,14 @@ function solveOnce(
       case 'radius':
       case 'diameter': {
         const r = c.kind === 'radius' ? length() : length() / 2;
-        const on = curve(c.curve, ...ROUND);
+        const on = curve(c.curve, ...ROUND, ...ELLIPTIC);
+        if (ELLIPTIC.includes(on.kind)) {
+          // An ellipse's radius dimension holds its minor radius; its major is the distance from the centre to the major end.
+          if (c.kind === 'diameter') throw new SketchSolvePause('a diameter is of a circle or an arc');
+          push({ type: 'equal', id, param1: { o_id: on.id, prop: 'radmin' }, param2: r });
+          minorDims.set(on.id, r);
+          break;
+        }
         push(
           on.kind === 'circle'
             ? { type: 'circle_radius', id, c_id: on.id, radius: r }
@@ -1157,6 +1179,11 @@ function solveOnce(
     }
   }
 
+  // A major radius dimension shorter than the minor radius, dimensioned or as drawn, is refused: the minor stays.
+  for (const [ellipse, major] of majorDims) {
+    const minor = minorDims.get(ellipse) ?? (curves.get(ellipse)?.row.minorRadius as number);
+    if (major < minor - 1e-9 * Math.max(1, minor)) throw new SketchSolvePause(MAJOR_SHORTER);
+  }
   if (holding) {
     // Only a start that meets every constraint is taken: one held wishes left unmet (the solve merely converged)
     // would carry its unmet values into the solve proper, a blocked curve's among them.
@@ -1172,6 +1199,21 @@ function solveOnce(
     gcs.apply_solution();
     if (gcs.get_gcs_conflicting_constraints().length > 0) {
       throw new SketchSolvePause('the sketch has conflicting constraints');
+    }
+    // The solver's ellipse has its major radius at least its minor one: one asked to be shorter flattens to a line.
+    for (const e of curves.values()) {
+      if (!majorAxes.has(pairKey(e.row.center as string, e.row.majorEnd as string))) continue;
+      const solved = gcs.sketch_index.get_primitive(e.id);
+      const [o, m] = [
+        gcs.sketch_index.get_primitive(e.row.center as string),
+        gcs.sketch_index.get_primitive(e.row.majorEnd as string),
+      ];
+      if (!solved || !('radmin' in solved) || o?.type !== 'point' || m?.type !== 'point') continue;
+      const major = Math.hypot(m.x - o.x, m.y - o.y);
+      const [so, sm] = [at(e.row.center as string), at(e.row.majorEnd as string)];
+      const storedMajor = Math.hypot(sm[0] - so[0], sm[1] - so[1]);
+      if (flat(solved.radmin, major) && !flat(e.row.minorRadius as number, storedMajor))
+        throw new SketchSolvePause(MAJOR_SHORTER);
     }
   }
   for (const { param, curve: on } of onSplines) {

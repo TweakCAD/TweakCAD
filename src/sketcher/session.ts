@@ -2336,7 +2336,7 @@ export class SketchSession {
   }
 
   private placeDimension(picks: string[], labelAt: P2 | null): CommandResult {
-    const plan = planDimension(this.geometry, picks, this.dimensionMode());
+    const plan = planDimension(this.geometry, picks, this.dimensionMode(), labelAt);
     if (!plan)
       return this.refuse(
         picks.length === 1 ? 'That cannot be dimensioned alone' : 'Those cannot be dimensioned together',

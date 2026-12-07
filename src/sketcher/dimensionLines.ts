@@ -148,6 +148,18 @@ function linear(a: End, b: End, normal: P2, label: P2): DimensionLines | null {
 /** A radius from the centre out to the curve toward the label, or a diameter through the centre. */
 function round(g: SketchGeometry, row: Json, label: P2): DimensionLines | null {
   const o = operandOf(row.curve);
+  // An ellipse's minor radius: along its minor axis, on the side the label is.
+  const minor = o && !o.point && row.kind === 'radius' ? g.minorAxis(o.id) : undefined;
+  if (minor) {
+    if (minor.radius < EPS) return null;
+    const side = dot(sub(label, minor.center), minor.dir) < 0 ? -1 : 1;
+    const u = scale(minor.dir, side);
+    const reach = Math.max(minor.radius, Math.abs(dot(sub(label, minor.center), minor.dir)));
+    return {
+      lines: [[minor.center, along(minor.center, u, reach)]],
+      arrows: [{ at: along(minor.center, u, minor.radius), dir: u, span: Infinity }],
+    };
+  }
   const shape = o && !o.point ? g.curves.get(o.id)?.shape : undefined;
   const r = o ? g.radius(o.id) : undefined;
   if (!shape || r === undefined || r < EPS || (shape.kind !== 'circle' && shape.kind !== 'arc')) return null;

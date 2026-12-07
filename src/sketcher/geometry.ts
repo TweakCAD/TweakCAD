@@ -115,6 +115,20 @@ export class SketchGeometry {
     return undefined;
   }
 
+  /**
+   * An ellipse's or elliptical arc's minor radius at the stored positions,
+   * with its centre and the minor axis: the major axis turned a quarter
+   * counter-clockwise.
+   */
+  minorAxis(id: string): { center: P2; dir: P2; radius: number } | undefined {
+    const s = this.curves.get(id)?.shape;
+    if (s?.kind !== 'ellipse' && s?.kind !== 'ellipticalArc') return undefined;
+    const [dx, dy] = [s.majorEnd[0] - s.center[0], s.majorEnd[1] - s.center[1]];
+    const major = Math.hypot(dx, dy);
+    if (!(major > 0)) return undefined;
+    return { center: [s.center[0], s.center[1]], dir: [-dy / major, dx / major], radius: s.minorRadius };
+  }
+
   /** A line's direction from start to end, unit length. */
   direction(id: string): P2 | undefined {
     if (id === STANDARD_IDS.x) return [1, 0];
@@ -207,6 +221,9 @@ export class SketchGeometry {
       case 'radius':
       case 'diameter': {
         const c = crv(row.curve);
+        // An ellipse's radius dimension is its minor radius; its major is the distance from the centre to the major end.
+        const minor = c && row.kind === 'radius' ? this.minorAxis(c.id) : undefined;
+        if (minor) return minor.radius;
         const r = c ? this.radius(c.id) : undefined;
         return r === undefined ? null : row.kind === 'radius' ? r : 2 * r;
       }

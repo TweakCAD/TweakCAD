@@ -207,6 +207,64 @@ describe('placing dimensions', () => {
     expect(readsClean(t.editor)).toBe(true);
   });
 
+  it('an ellipse by its minor radius when the label is placed off its minor axis, both radii then driving it', () => {
+    const t = openTestSession(gcs);
+    t.session.setTool('ellipse');
+    t.click(40, 40);
+    t.click(60, 40);
+    t.click(40, 50);
+    const e = rowsOf(t.inputs(), 'curves').at(-1) as Json;
+    t.session.setTool('dimension');
+    t.click(40, 50);
+    t.click(42, 75);
+    const minor = lastConstraint(t);
+    expect(minor).toMatchObject({ kind: 'radius', curve: { curve: { id: e.id } }, solved: 10 });
+    expect(t.session.labels().find((l) => l.id === minor.id)?.text).toBe('R 10 mm');
+    t.session.clearEditing();
+    t.session.setTool('dimension');
+    t.click(40, 50);
+    t.click(85, 42);
+    const major = lastConstraint(t);
+    expect(major).toMatchObject({ kind: 'distance', a: { point: { id: e.center } }, b: { point: { id: e.majorEnd } } });
+    t.session.clearEditing();
+    expect(t.session.setDimension(minor.id as string, '7').ok).toBe(true);
+    expect(t.session.setDimension(major.id as string, '30').ok).toBe(true);
+    const inputs = t.inputs();
+    const row = rowsOf(inputs, 'curves').find((c) => c.id === e.id) as Json;
+    expect(row.minorRadius).toBeCloseTo(7, 6);
+    const [c, m] = [pointXY(inputs, e.center as string), pointXY(inputs, e.majorEnd as string)];
+    expect(Math.hypot(m[0] - c[0], m[1] - c[1])).toBeCloseTo(30, 6);
+    expect(readsClean(t.editor)).toBe(true);
+  });
+
+  it('refuses a major radius shorter than the minor one in words, with or without the minor dimensioned', () => {
+    const t = openTestSession(gcs);
+    t.session.setTool('ellipse');
+    t.click(40, 40);
+    t.click(60, 40);
+    t.click(40, 50);
+    const e = rowsOf(t.inputs(), 'curves').at(-1) as Json;
+    t.session.setTool('dimension');
+    t.click(40, 50);
+    t.click(85, 42);
+    const major = lastConstraint(t);
+    t.session.clearEditing();
+    const before = t.editor.save();
+    const refused = t.session.setDimension(major.id as string, '5');
+    expect(refused.ok).toBe(false);
+    expect(t.session.getState().message).toBe("An ellipse's major radius can't be shorter than its minor radius");
+    // Nothing flattened: the ellipse is as it was.
+    expect(t.editor.save()).toBe(before);
+    expect((rowsOf(t.inputs(), 'curves').find((c) => c.id === e.id) as Json).minorRadius).toBeCloseTo(10, 6);
+    // With the minor radius dimensioned too, the same words.
+    t.session.setTool('dimension');
+    t.click(40, 50);
+    t.click(42, 75);
+    t.session.clearEditing();
+    expect(t.session.setDimension(major.id as string, '5').ok).toBe(false);
+    expect(t.session.getState().message).toBe("An ellipse's major radius can't be shorter than its minor radius");
+  });
+
   it('refuses a dimension the sketch already sets', () => {
     const t = openTestSession(gcs);
     line(t, [10, 10], [40, 10]);
