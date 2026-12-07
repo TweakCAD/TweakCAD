@@ -24,6 +24,10 @@
  * turns an arc over or makes an outline cross itself is halved. When even
  * the smallest step cannot keep it, the plain solve is taken and marked
  * `folded`.
+ *
+ * The solver holds an ellipse's turn by points (its major end and focus), so
+ * a moved centre would turn it about its major end; each solve of a sketch
+ * with ellipses starts from one that holds their turns and minor radii.
  */
 import { Algorithm, SolveStatus, type GcsWrapper, type SketchPrimitive } from '@salusoft89/planegcs';
 import { prepareCurve, type CurveShape, type ValueEvaluator } from '@tweakcad/format';
@@ -431,12 +435,43 @@ function kindOf(inputs: Json, id: string): string {
   return ((inputs.constraints as Json[]).find((c) => c.id === id)?.kind as string | undefined) ?? '';
 }
 
+/**
+ * Solves the sketch at its stored positions. With an ellipse or elliptical
+ * arc in it, a first solve holds each one's turn and minor radius as the
+ * solver's lower-priority wishes, so a constraint that moves its centre
+ * carries it along unturned rather than turning it about its major end; the
+ * solve proper then starts from there.
+ */
 function solveAt(
   inputs: Json,
   values: ValueEvaluator,
   gcs: GcsWrapper,
   externals: readonly ExternalCurve[] = [],
   overrides: ReadonlyMap<string, number> = new Map(),
+): SolvedPositions {
+  let start = inputs;
+  if ((inputs.curves as Json[]).some((c) => ELLIPTIC.includes(c.kind as string))) {
+    try {
+      start = placed(inputs, solveOnce(inputs, values, gcs, externals, overrides, true));
+    } catch (e) {
+      if (!(e instanceof SketchSolvePause)) throw e;
+    }
+  }
+  return solveOnce(start, values, gcs, externals, overrides, false);
+}
+
+/**
+ * One planegcs solve. `holding` adds each ellipse's turn and minor radius at
+ * their stored values as temporary constraints, which the solver meets only as
+ * far as the others let it; such a solve is a starting point, not a result.
+ */
+function solveOnce(
+  inputs: Json,
+  values: ValueEvaluator,
+  gcs: GcsWrapper,
+  externals: readonly ExternalCurve[],
+  overrides: ReadonlyMap<string, number>,
+  holding: boolean,
 ): SolvedPositions {
   gcs.clear_data();
   // Too big to solve: it stays as stored, rather than the solver being lost.
@@ -688,6 +723,24 @@ function solveAt(
           ) {
             push({ type: 'arc_of_ellipse_rules', id: `${id}:rules`, a_id: id });
           }
+        }
+        if (holding) {
+          const turn = Math.atan2(u[1], u[0]);
+          push({
+            type: 'p2p_angle',
+            id: `${id}:holdTurn`,
+            p1_id: row.center as string,
+            p2_id: row.majorEnd as string,
+            angle: turn,
+            temporary: true,
+          });
+          push({
+            type: 'equal',
+            id: `${id}:holdMinor`,
+            param1: { o_id: id, prop: 'radmin' },
+            param2: minor,
+            temporary: true,
+          });
         }
         push({ type: 'point_on_ellipse', id: `${id}:major`, p_id: row.majorEnd as string, e_id: id });
         push({
@@ -1103,15 +1156,22 @@ function solveAt(
     }
   }
 
-  // A sketch DogLeg does not solve is tried again with Levenberg-Marquardt, then BFGS;
-  // only a solution that meets every constraint counts, not one that merely minimizes their error.
-  const solves = (algorithm: Algorithm) => gcs.solve(algorithm) === SolveStatus.Success;
-  if (![Algorithm.DogLeg, Algorithm.LevenbergMarquardt, Algorithm.BFGS].some(solves)) {
-    throw new SketchSolvePause('the sketch does not solve with these values');
-  }
-  gcs.apply_solution();
-  if (gcs.get_gcs_conflicting_constraints().length > 0) {
-    throw new SketchSolvePause('the sketch has conflicting constraints');
+  if (holding) {
+    // Held wishes the others outweigh leave the solve converged rather than met; the solve proper decides.
+    const status = gcs.solve(Algorithm.DogLeg);
+    if (status !== SolveStatus.Success && status !== SolveStatus.Converged) throw new SketchSolvePause('no held start');
+    gcs.apply_solution();
+  } else {
+    // A sketch DogLeg does not solve is tried again with Levenberg-Marquardt, then BFGS;
+    // only a solution that meets every constraint counts, not one that merely minimizes their error.
+    const solves = (algorithm: Algorithm) => gcs.solve(algorithm) === SolveStatus.Success;
+    if (![Algorithm.DogLeg, Algorithm.LevenbergMarquardt, Algorithm.BFGS].some(solves)) {
+      throw new SketchSolvePause('the sketch does not solve with these values');
+    }
+    gcs.apply_solution();
+    if (gcs.get_gcs_conflicting_constraints().length > 0) {
+      throw new SketchSolvePause('the sketch has conflicting constraints');
+    }
   }
   for (const { param, curve: on } of onSplines) {
     const u = gcs.get_sketch_param_value(param);
