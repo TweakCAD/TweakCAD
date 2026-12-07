@@ -16,7 +16,8 @@ beforeAll(async () => {
 
 function drawn(group: THREE.Group) {
   const root = group.children[0] as THREE.Group;
-  const lines = root.children.filter((o): o is Line2 => o instanceof Line2);
+  // The curves and dimension lines: the sketch's axes are drawn apart.
+  const lines = root.children.filter((o): o is Line2 => o instanceof Line2 && o.name !== 'axis');
   return {
     root,
     lines,
@@ -70,20 +71,22 @@ describe('drawing', () => {
     expect(t.session.glyphs()).toHaveLength(0);
   });
 
-  it('draws the grid and its axes under the curves: a line on the Y axis or on a grid line shows', () => {
+  it('draws the grid and its axes under the curves: a line on the Y axis or on a grid line shows, and so do the axes', () => {
     const t = openTestSession(gcs);
     t.session.setTool('line');
     t.click(0, 0);
     t.click(0, 45);
     const root = t.host.group.children[0] as THREE.Group;
-    const grid = root.children.filter((o): o is THREE.LineSegments => o instanceof THREE.LineSegments);
-    // The minor lines, then the X and Y axes.
-    expect(grid).toHaveLength(3);
-    for (const g of grid) {
-      const material = g.material as THREE.LineBasicMaterial;
+    const minor = root.children.filter((o): o is THREE.LineSegments => o instanceof THREE.LineSegments);
+    const axes = root.children.filter((o): o is Line2 => o instanceof Line2 && o.name === 'axis');
+    expect(minor).toHaveLength(1);
+    // The X and Y axes, as screen-space bands like the curves: a one-pixel line exactly on a pixel edge can vanish.
+    expect(axes.map((a) => (a.material as LineMaterial).color.getHex())).toEqual([COLORS.gridXAxis, COLORS.gridYAxis]);
+    const curve = drawn(t.host.group).lines[0] as Line2;
+    for (const g of [...minor, ...axes]) {
       // Drawn first and writing no depth, so a curve lying on them a hair above is never hidden by them.
-      expect(material.depthWrite).toBe(false);
-      expect(g.renderOrder).toBeLessThan(drawn(t.host.group).lines[0]?.renderOrder as number);
+      expect((g.material as THREE.Material).depthWrite).toBe(false);
+      expect(g.renderOrder).toBeLessThan(curve.renderOrder);
     }
   });
 

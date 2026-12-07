@@ -99,6 +99,16 @@ function makeLineMaterial(color: number, dashed = false, dash = 1): LineMaterial
   return new LineMaterial({ color, linewidth: LINE_WIDTH, resolution, dashed, dashSize: dash, gapSize: 1 });
 }
 
+/**
+ * A sketch axis: a screen-space band like the curves, so it shows however the
+ * view lines up with the pixels, and writing no depth, so a curve on it shows.
+ */
+function axisMaterial(color: number): LineMaterial {
+  const material = makeLineMaterial(color);
+  material.depthWrite = false;
+  return material;
+}
+
 /** A texture of a small rounded badge, or null where there is no canvas (tests). */
 function badge(symbol: string, fg: string, bg: string, border: string): THREE.Texture | null {
   if (typeof document === 'undefined') return null;
@@ -218,6 +228,8 @@ export class SketchDrawing {
     crossing: makeLineMaterial(COLORS.preview, true, 1.5),
     dimension: makeLineMaterial(0),
     dimensionDriven: makeLineMaterial(0),
+    axisX: axisMaterial(COLORS.gridXAxis),
+    axisY: axisMaterial(COLORS.gridYAxis),
   };
   private readonly arrowMaterials = new Map<number, THREE.MeshBasicMaterial>();
   private readonly pointMaterial = new THREE.ShaderMaterial({
@@ -447,16 +459,26 @@ export class SketchDrawing {
     );
     grid.renderOrder = 998;
     this.root.add(grid);
-    const axis = (points: number[], color: number) => {
-      const line = new THREE.LineSegments(
-        new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(points, 3)),
-        new THREE.LineBasicMaterial({ color, depthWrite: false }),
-      );
+    const axis = (points: P2[], material: LineMaterial) => {
+      const line = this.line(points, material, 0);
+      line.name = 'axis';
       line.renderOrder = 998;
       this.root.add(line);
     };
-    axis([x0, 0, 0, x1, 0, 0], COLORS.gridXAxis);
-    axis([0, y0, 0, 0, y1, 0], COLORS.gridYAxis);
+    axis(
+      [
+        [x0, 0],
+        [x1, 0],
+      ],
+      this.materials.axisX,
+    );
+    axis(
+      [
+        [0, y0],
+        [0, y1],
+      ],
+      this.materials.axisY,
+    );
   }
 
   private drawRegions(detection: Detection, view: DrawingView): void {
