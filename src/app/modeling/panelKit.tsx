@@ -83,7 +83,11 @@ export function Section({ label, children }: { label: string; children: React.Re
   );
 }
 
-/** A text field for an expression, with its unit beside it; Enter confirms. */
+/**
+ * A text field for an expression, with its unit beside it; Enter confirms.
+ * `second` puts a second field on the same row; `disabled` shows the value
+ * without taking edits, the row kept in its place.
+ */
 export function ExprField({
   label,
   value,
@@ -94,6 +98,8 @@ export function ExprField({
   autoFocus,
   placeholder,
   width = 80,
+  disabled = false,
+  second,
 }: {
   label: string;
   value: string;
@@ -104,6 +110,8 @@ export function ExprField({
   autoFocus?: boolean;
   placeholder?: string;
   width?: number;
+  disabled?: boolean;
+  second?: { label: string; value: string; onChange: (text: string) => void } | undefined;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -111,24 +119,43 @@ export function ExprField({
     ref.current?.focus();
     ref.current?.select();
   }, [autoFocus]);
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && onEnter) {
+      e.preventDefault();
+      onEnter();
+    }
+  };
+  const look = (bad: boolean): React.CSSProperties => ({
+    ...styles.input,
+    width: second ? width / 2 + 12 : width,
+    borderColor: bad ? T.danger : T.borderStrong,
+    ...(disabled ? { color: T.textFaint, background: 'transparent' } : {}),
+  });
   return (
     <Row label={label}>
       <div style={styles.inputGroup}>
         <input
           ref={ref}
           type="text"
-          aria-label={label}
+          aria-label={second ? `${label}, first` : label}
           value={value}
           placeholder={placeholder}
+          disabled={disabled}
           onChange={(e) => onChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && onEnter) {
-              e.preventDefault();
-              onEnter();
-            }
-          }}
-          style={{ ...styles.input, width, borderColor: invalid ? T.danger : T.borderStrong }}
+          onKeyDown={onKeyDown}
+          style={look(invalid === true)}
         />
+        {second && (
+          <input
+            type="text"
+            aria-label={second.label}
+            value={second.value}
+            disabled={disabled}
+            onChange={(e) => second.onChange(e.target.value)}
+            onKeyDown={onKeyDown}
+            style={look(false)}
+          />
+        )}
         {unit !== undefined && <span style={styles.unit}>{unit}</span>}
       </div>
     </Row>

@@ -54,11 +54,11 @@ export const REVOLVE_OPERATIONS: readonly Operation[] = ['new', 'join', 'cut', '
 const partialTurn = (deg: number): boolean => deg > 0 && deg < 360;
 const ANGLE_RANGE = 'Enter an angle between 0 and 360°; for a whole turn choose Full';
 
-/** A new revolve: about the Z axis, by half a turn. */
+/** A new revolve, by half a turn, with no axis until one is picked. */
 export function newRevolveForm(hasBody: boolean): RevolveForm {
   return {
     profiles: [],
-    axis: { standard: 'z' },
+    axis: null,
     reversed: false,
     extent: 'angle',
     angle: '180',
