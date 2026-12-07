@@ -2284,11 +2284,17 @@ export class EvaluationService {
     }
   }
 
-  /** The 9.7 measures of a model entity, in its part's frame; null for anything else. */
-  properties(key: Key): { kind: EntityKind; measures: Measures } | null {
+  /**
+   * The 9.7 measures of a model entity, in its part's frame; null for
+   * anything else. A planar face also gives `outerCentroid`, the centre of
+   * the area its outer loop bounds with its holes filled.
+   */
+  properties(key: Key): { kind: EntityKind; measures: Measures; outerCentroid?: Vec3 } | null {
     const entry = this.entries[key];
     if (!entry || entry.type !== 'model') return null;
-    return { kind: entry.info.kind, measures: this.ev.adapter.measures(entry.key) };
+    const measures = this.ev.adapter.measures(entry.key);
+    if (entry.info.kind !== 'face' || measures.surface !== 'plane') return { kind: entry.info.kind, measures };
+    return { kind: entry.info.kind, measures, outerCentroid: v3(this.ev.adapter.outerCentroid(entry.key)) };
   }
 
   /** A shown body's volume, surface area, centre of mass and bounding box, in its part's frame; null for anything else. */

@@ -348,6 +348,24 @@ export class NamingAdapter implements KernelFacts {
     return { surface: this.surface(entry), loops: this.loops(entry) };
   }
 
+  /**
+   * The centre of mass of the area a planar face's outer loop bounds, its
+   * holes filled: a face's centre that a hole, or a thread cut into one,
+   * does not pull aside.
+   */
+  outerCentroid(face: ShapeKey): Vec3 {
+    const entry = this.entryOf(face, 'face');
+    if (this.k.surfaceType(entry.handle) !== 'plane') throw new Error('outerCentroid: the face is not planar');
+    const wire = this.k.outerWire(entry.handle);
+    const filled = this.k.makeFace(wire);
+    try {
+      return toVec3(this.k.getSurfaceCenterOfMass(filled));
+    } finally {
+      this.k.release(filled);
+      this.k.release(wire);
+    }
+  }
+
   measures(entity: ShapeKey): Measures {
     const entry = this.entry(entity);
     switch (entry.kind) {

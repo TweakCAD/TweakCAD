@@ -1,8 +1,9 @@
-import { NameTable, contentHash, nameHash, readDocument, writeDocument } from '@tweakcad/format';
+import { NameTable, UNIT_NAMES, contentHash, nameHash, readDocument, writeDocument } from '@tweakcad/format';
 import { afterAll, describe, expect, it } from 'vitest';
 import { COMMAND_TYPES, Editor, type CommandResult } from './editor';
 import type { CommandType, EditorCommand } from './commands/types';
 import { seededIds } from './ids';
+import { UNIT_WORDS } from './names';
 import { getAt, idIndex, objectAt, type Json } from './rows';
 import { PLACEMENT_TEXT, standardDocument, type StandardIds, type TestDoc } from './testDocs';
 
@@ -693,6 +694,23 @@ describe('parameters', () => {
     expect(refused(editor, { type: 'editParameter', parameter: ids.width, unset: ['quantity'] }).error.code).toBe(
       'invalid',
     );
+  });
+
+  it('refuses a reserved word as a name, saying what the word is', () => {
+    const { editor, ids, t } = setup();
+    expect(
+      refused(editor, { type: 'addParameter', table: ids.docTable, parameter: t.parameter('m', '2') }).error.message,
+    ).toBe('"m" is a unit (metres) in expressions, so it cannot be a name');
+    expect(refused(editor, { type: 'editParameter', parameter: ids.width, set: { name: 'sin' } }).error.message).toBe(
+      '"sin" is a function in expressions, so it cannot be a name',
+    );
+    expect(refused(editor, { type: 'renameValue', value: ids.depth, name: 'pi' }).error.message).toBe(
+      '"pi" is a reserved word in expressions, so it cannot be a name',
+    );
+    expect(refused(editor, { type: 'renameValue', value: ids.depth, name: '2x' }).error.message).toBe(
+      'A name is letters, digits and _, not starting with a digit',
+    );
+    expect(Object.keys(UNIT_WORDS).sort()).toEqual([...UNIT_NAMES].sort());
   });
 
   it('refuses a cycle among table parameters', () => {

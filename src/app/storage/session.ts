@@ -48,8 +48,8 @@ export function snapshotOf(storage: DocumentStorage): StorageSnapshot {
 
 /**
  * Whether New or Open asks before replacing the document: not when it was
- * not edited since it was opened or made (there is nothing to lose), nor
- * for an unsaved document with nothing waiting to be written.
+ * not edited since it was opened, made or last saved (there is nothing to
+ * lose), nor for an unsaved document with nothing waiting to be written.
  */
 export function asksBeforeReplacing(o: {
   edited: boolean;
@@ -230,6 +230,8 @@ export class DocumentSession {
   private readonly onStorage: (storage: DocumentStorage, localId: string | null) => void;
   /** Counts preview requests and their ends, so a revision fetched after its preview was closed or replaced is not shown. */
   private previewTurn = 0;
+  /** The live document as it was opened, made or last saved. */
+  private saved: Doc;
 
   constructor(o: SessionOptions) {
     this.editor = o.editor;
@@ -242,10 +244,25 @@ export class DocumentSession {
     this.onRebound = o.onRebound ?? (() => undefined);
     this.onStorage = o.onStorage ?? (() => undefined);
     this.state = createStore<SessionState>(() => ({ storage: o.storage ?? { kind: 'unsaved' }, preview: null }));
+    this.saved = o.editor.store.liveDocument;
   }
 
   get storage(): DocumentStorage {
     return this.state.getState().storage;
+  }
+
+  /** Whether the live document changed since it was opened, made or last saved: Save has not written it. */
+  get edited(): boolean {
+    return this.editor.store.liveDocument !== this.saved;
+  }
+
+  /** Whether New or Open asks before replacing the live document (`asksBeforeReplacing`). */
+  asksBeforeReplacing(): boolean {
+    return asksBeforeReplacing({
+      edited: this.edited,
+      storage: this.storage.kind,
+      autosave: this.autosave?.getStatus().kind ?? 'idle',
+    });
   }
 
   /** The revision previewed, or null. */
@@ -271,6 +288,7 @@ export class DocumentSession {
     // The load ends a preview, with the live document it held.
     this.previewTurn++;
     this.editor.store.replace(doc);
+    this.saved = this.editor.store.liveDocument;
     this.state.setState({ preview: null });
     this.setStorage(storage);
     this.onRebound();
@@ -316,10 +334,12 @@ export class DocumentSession {
     const storage = this.storage;
     if (storage.kind === 'cloud') {
       if (!this.autosave) return { ok: false, message: 'Cloud saving is not available here.' };
+      const written = this.editor.store.liveDocument;
       this.autosave.changed();
       await this.autosave.flushNow();
       const problem = this.cloudProblem();
       if (problem) return { ok: false, message: problem };
+      this.saved = written;
       try {
         await this.keepVersion(storage.projectId);
       } catch (e) {
@@ -329,7 +349,9 @@ export class DocumentSession {
       return { ok: true };
     }
     if (storage.kind === 'disk' && storage.handle) {
-      const saved = await this.disk.writeToHandle(storage.handle, saveDocument(this.editor.store.liveDocument));
+      const written = this.editor.store.liveDocument;
+      const saved = await this.disk.writeToHandle(storage.handle, saveDocument(written));
+      this.saved = written;
       this.setStorage({ kind: 'disk', handle: saved.handle, filename: saved.filename });
       return { ok: true };
     }
@@ -343,8 +365,10 @@ export class DocumentSession {
     const name = (this.editor.document.metadata as { name?: unknown }).name;
     const suggested =
       storage.kind === 'disk' ? storage.filename : safeFileName(typeof name === 'string' ? name : '', 'cadjson');
-    const saved = await this.disk.saveFileAs(this.editor.save(), suggested);
+    const written = this.editor.store.liveDocument;
+    const saved = await this.disk.saveFileAs(saveDocument(written), suggested);
     if (!saved) return { ok: 'cancelled' };
+    this.saved = written;
     const next: DocumentStorage = { kind: 'disk', handle: saved.handle, filename: saved.filename };
     if (storage.kind === 'cloud' || isCloudRecord(this.autosave?.recordId ?? null)) {
       // A copy on disk is a separate document from the project: its own record from now on.
@@ -380,10 +404,12 @@ export class DocumentSession {
     this.autosave.reset(localId, snapshotOf(storage), true, created.id);
     this.state.setState({ storage });
     this.onStorage(storage, localId);
+    const written = this.editor.store.liveDocument;
     this.autosave.changed();
     await this.autosave.flushNow();
     const problem = this.cloudProblem();
     if (problem) return { ok: false, message: problem };
+    this.saved = written;
     try {
       await this.cloud.createVersion(created.id, 'Created');
     } catch (e) {
@@ -459,6 +485,7 @@ export class DocumentSession {
     if (opened.doc) {
       this.autosave?.skipNextReplace();
       this.editor.store.replace(opened.doc);
+      this.saved = this.editor.store.liveDocument;
     } else {
       this.editor.store.endReadOnly();
     }

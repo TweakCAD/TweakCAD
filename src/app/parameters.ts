@@ -16,6 +16,7 @@ import { ValueEvaluator, toStored, type ValueTarget } from '@tweakcad/format';
 import {
   CommandError,
   bindExpression,
+  nameProblem,
   withDefaultUnit,
   type CommandResult,
   type Doc,
@@ -231,8 +232,6 @@ function asResult(body: () => CommandResult): CommandResult {
   }
 }
 
-const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-
 /** The first `param_N` no parameter of the scope is named, N counting on from the parameters it has. */
 export function suggestedName(params: readonly { name: string }[]): string {
   const taken = new Set(params.map((p) => p.name));
@@ -251,11 +250,8 @@ export function addParameter(
   options: string[] = [],
   extra: { public?: boolean; description?: string } = {},
 ): CommandResult {
-  if (!NAME.test(name))
-    return {
-      ok: false,
-      error: { code: 'invalid', message: 'A name is letters, digits and _, not starting with a digit' },
-    };
+  const problem = nameProblem(name);
+  if (problem) return { ok: false, error: { code: 'invalid', message: problem } };
   const { type, quantity } = kindToType(kind);
   const row: Json = { type, ...(quantity ? { quantity } : {}), ...(kind === 'choice' ? { options } : {}) };
   const bound = bindParameter(editor.document, scope, row, kind, text);

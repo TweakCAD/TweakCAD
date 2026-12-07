@@ -1442,6 +1442,18 @@ describe('a sweep', () => {
     expect(history.caps?.last).toHaveLength(1);
   });
 
+  it('centres a face with an off-centre hole on its outer loop, the hole filled', () => {
+    start();
+    const outer = k.makeWire([k.makeCircleEdge({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, 10)]);
+    const inner = k.makeWire([k.makeCircleEdge({ x: 3, y: 2, z: 0 }, { x: 0, y: 0, z: 1 }, 4)]);
+    const face = k.addHolesInFace(k.makeFace(outer), [inner]);
+    const [key] = adapter.topology(adapter.addShape(face)).faces as ShapeKey[];
+    // The holed area's centre lies away from the hole; the outer loop's is the disc's.
+    const holed = adapter.measures(key as ShapeKey).centroid as readonly number[];
+    expect(Math.hypot(holed[0] as number, holed[1] as number)).toBeGreaterThan(0.5);
+    close([...adapter.outerCentroid(key as ShapeKey)], [0, 0, 0], 9);
+  });
+
   it('reports every wall of a full revolve, flat ones included, and no caps', () => {
     start();
     const face = k.translate(profile(), 10, 0, 0);

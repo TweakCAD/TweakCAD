@@ -36,7 +36,7 @@ import { buildLoft, newLoftForm, readLoft, sectionProfiles, withProfiles } from 
 import { pickFor, placeOn, planarFrame } from './picks';
 import { jointOriginCommand, newJointOriginForm } from './jointOrigin';
 import { candidateOf } from '../assembly/commit';
-import { profileOf, sketchesOf, isMissingProfile, profilesLabel, toggleProfile } from './profiles';
+import { profileOf, sketchesOf, isMissingProfile, profilesLabel, startingProfiles, toggleProfile } from './profiles';
 import { buildRevolve, newRevolveForm, readRevolve } from './revolve';
 import { buildSweep, newSweepForm, readSweep, type ChainPick } from './sweep';
 import { connectedCurves } from './sweepChains';
@@ -225,6 +225,38 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
     );
     expect(back).toMatchObject({ axis: { standard: 'z' }, extent: 'angle', angle: '90', operation: 'new' });
     expect(back.profiles).toHaveLength(1);
+    s.dispose();
+  });
+
+  it('starts a new revolve of a front-plane profile with no axis, then builds about the axis picked', async () => {
+    const { s } = await boot();
+    // A flange's half section on XY, against the Y axis.
+    const d = new DocBuilder();
+    const flange = d.sketch('xy', (x) => x.rect(0, 5, 10, 20));
+    s.editor.store.replace(d.document());
+    await settled(s);
+    const part = ((s.editor.document.root as Json).part as Json).id as string;
+    const profiles = await startingProfiles(s, part, flange.feature);
+    expect(profiles).toHaveLength(1);
+    const target = newTarget(s.editor, part, 'Revolve');
+    const values = new ValueSlots(() => s.editor.newId('val'));
+    const form = { ...newRevolveForm(false), profiles, extent: 'full' as const };
+    // Nothing is built about an axis the user did not pick: the panel asks for one.
+    expect(buildRevolve(s.editor.document, target, form, values)).toMatchObject({
+      ok: false,
+      field: 'axis',
+      quiet: true,
+    });
+    commit(
+      s,
+      target,
+      'core.revolve',
+      buildRevolve(s.editor.document, target, { ...form, axis: { standard: 'y' } }, values),
+    );
+    const display = await settled(s);
+    expect(display.pauses).toEqual([]);
+    // A 10 × 20 section from the axis, a full turn: a disc of radius 10, 20 high.
+    expect(volume(display, part)).toBeCloseTo(Math.PI * 100 * 20, 1);
     s.dispose();
   });
 

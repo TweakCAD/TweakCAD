@@ -1,7 +1,7 @@
 /**
  * The Joint panel: a joint kind, then where the first and the second instance
- * join (a flat face's centre or a round edge's centre, or a default plane of
- * the assembly), an offset and angle between them, and limits per degree of
+ * join (a flat face's centre, a round face's axis, a round edge's centre, or
+ * a default plane of the assembly), an offset and angle between them, and limits per degree of
  * freedom. The preview shows the second instance moved onto the first; OK
  * writes both joint origins and the joint, with the pose it solves to. Opened
  * on an existing joint (Edit Joint), it reads the joint back and rewrites
@@ -102,7 +102,7 @@ export function JointPanel(props: PanelProps) {
         armed={armed === 'a'}
         onArm={() => setArmed('a')}
         onRemove={() => panel.update({ a: null })}
-        empty="Click a flat face or round edge"
+        empty="Click a face or a round edge"
       />
       <PickList
         label="Component 2"

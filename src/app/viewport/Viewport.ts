@@ -33,7 +33,7 @@ import type { SelectionItem } from '../selection';
 import { backdropTexture } from './backdrop';
 import { HOUSE_LOOK, sectionCapColor, type SceneLook } from './look';
 import { ModelScene, SECTION_STENCIL_ORDER } from './ModelScene';
-import { dragAction, dragZoom, wheelZoom, zoomRadius, type DragAction } from './navigation';
+import { dragAction, dragZoom, wheelZoom, zoomCentre, zoomRadius, type DragAction } from './navigation';
 import { pickInView, pixelSizeAt, viewRay } from './viewPick';
 
 /** Pixels the pointer may move between press and release for a click. */
@@ -849,7 +849,7 @@ export class Viewport {
           const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(view, this.target);
           const point = new THREE.Vector3();
           if (this.raycaster.ray.intersectPlane(plane, point)) {
-            this.target.addScaledVector(point.sub(this.target), (1 - radius / this.spherical.radius) * 0.5);
+            this.target.copy(zoomCentre(this.target, point, this.spherical.radius, radius));
           }
         }
         this.spherical.radius = radius;
