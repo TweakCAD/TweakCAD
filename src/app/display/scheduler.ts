@@ -531,9 +531,10 @@ export class RebuildScheduler {
         // The document's last build times, for progress in time; a preview builds only part of it.
         const id = typeof document.id === 'string' ? document.id : undefined;
         const expected = id !== undefined && !candidate ? this.times.get(id) : undefined;
-        // A preview, and a build stopped short of a feature, are built only up to the parts' rollbacks.
+        // What is not the editor's document as it stands (a panel's preview, the state before a
+        // panel's feature, a build stopped short) is built only up to the parts' rollbacks.
         const options =
-          candidate || request.stopped
+          preview || candidate || request.stopped
             ? { ...restyled, preview: true }
             : { ...restyled, ...(expected ? { expected } : {}) };
         this.kept = null;
@@ -615,6 +616,17 @@ export class RebuildScheduler {
     const running = this.current;
     const at = this.building;
     if (!this.store.getState().stoppable || !running || !at || !this.evaluator.restart || !this.base) return false;
+    // A build of the feature an open panel previews gives way to that preview, the form as it stands now.
+    const scope = this.beforeScope;
+    if (this.previewDoc && scope && scope.part === at.part) {
+      const panelRow = rowOf(this.base.document, scope.part, scope.feature).index;
+      if (panelRow >= 0 && panelRow === rowOf(this.base.document, at.part, at.feature).index) {
+        const next = this.shown();
+        if (next) this.enqueue(next);
+        this.restartWorker();
+        return true;
+      }
+    }
     // A preview OK has written is stopped as the editor's document it now is.
     const source = running.candidate ? { ...this.base, preview: false } : { ...running };
     const { timeline, index } = rowOf(source.document, at.part, at.feature);

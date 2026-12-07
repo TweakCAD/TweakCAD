@@ -451,7 +451,8 @@ describe('the part a panel works in', () => {
     expect(evaluator.calls).toHaveLength(2);
     expect(shown()).toEqual({ before: { id: 'feat_b' } });
     expect(evaluator.calls.at(-1)?.options).toMatchObject({ restyle: 1 });
-    expect(evaluator.calls.at(-1)?.options?.preview).toBeUndefined();
+    // Built only up to the rollback, should the worker not show it from the evaluation it keeps.
+    expect(evaluator.calls.at(-1)?.options?.preview).toBe(true);
     await evaluator.finish();
     expect(scheduler.store.getState()).toMatchObject({ preview: true, candidate: false, committed });
 
@@ -783,5 +784,74 @@ describe('Stop after OK on a preview that still builds', () => {
     await evaluator.finish();
     expect(scheduler.store.getState().stopped).toMatchObject({ feature: 'feat_new' });
     expect(scheduler.store.getState().display?.pauses).toEqual([{ feature: 'feat_new', message: NOT_COMPUTED }]);
+  });
+});
+
+describe('a panel opened on a feature a stop left out', () => {
+  const STOP_AFTER = 20;
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  /** `threeFeatures` with a slow `feat_hole` at the end, its extent as given. */
+  const withHole = (extent: string): Doc => {
+    const doc = threeFeatures();
+    const part = (doc.parts as Json[])[0] as Json;
+    return {
+      ...doc,
+      parts: [{ ...part, timeline: [...(part.timeline as Json[]), { id: 'feat_hole', inputs: { extent } }] }],
+    } as Doc;
+  };
+  /** The document built and stopped at its hole, as Stop on the badge leaves it. */
+  const stoppedAtHole = async (evaluator: ReportingEvaluator) => {
+    const base = withHole('through');
+    const scheduler = new RebuildScheduler(evaluator, undefined, {}, undefined, STOP_AFTER);
+    scheduler.attach(fixedSource(base));
+    evaluator.building('feat_hole', 'Hole 1');
+    expect(scheduler.stop()).toBe(true);
+    await wait(0);
+    await evaluator.finish();
+    expect(scheduler.store.getState().stopped).toMatchObject({ feature: 'feat_hole' });
+    return { scheduler, base };
+  };
+
+  it('shows the state before the feature built only that far, so a changed form stops the stale preview', async () => {
+    const evaluator = new ReportingEvaluator();
+    const { scheduler } = await stoppedAtHole(evaluator);
+    const scope = { part: 'part_1', feature: 'feat_hole' };
+    scheduler.setBefore(scope);
+    // The part before the hole: what the worker does not keep whole is built only up to the rollback.
+    expect(rollbackOf(evaluator.calls.at(-1)?.doc)).toEqual({ before: { id: 'feat_hole' } });
+    expect(evaluator.calls.at(-1)?.options?.preview).toBe(true);
+    await evaluator.finish();
+    // The panel previews the hole as it stands: a slow build of its own.
+    scheduler.setPreview(withHole('through'));
+    evaluator.building('feat_hole', 'Hole 1');
+    expect(evaluator.calls.at(-1)?.options?.preview).toBe(true);
+    // Blind: the stale preview is stopped, and the new one builds.
+    const restarts = evaluator.restarts;
+    scheduler.setPreview(withHole('blind 8 mm'));
+    await wait(STOP_AFTER * 3);
+    expect(evaluator.restarts).toBe(restarts + 1);
+    const asked = evaluator.calls.at(-1);
+    expect(asked?.options?.preview).toBe(true);
+    expect(JSON.stringify(asked?.doc)).toContain('blind 8 mm');
+  });
+
+  it("previews the form again when Stop ends a build of the panel's own feature behind it", async () => {
+    const evaluator = new ReportingEvaluator();
+    const base = withHole('through');
+    const scheduler = new RebuildScheduler(evaluator, undefined, {}, undefined, STOP_AFTER);
+    scheduler.attach(fixedSource(base));
+    // The document's build reaches the hole, and the panel opens on it meanwhile with a new form.
+    evaluator.building('feat_hole', 'Hole 1');
+    scheduler.setBefore({ part: 'part_1', feature: 'feat_hole' });
+    scheduler.setPreview(withHole('blind 8 mm'));
+    expect(scheduler.store.getState().stoppable).toBe(true);
+    expect(scheduler.stop()).toBe(true);
+    await wait(0);
+    // Not the stopped view: the panel's form, as a preview.
+    const asked = evaluator.calls.at(-1);
+    expect(asked?.options?.preview).toBe(true);
+    expect(JSON.stringify(asked?.doc)).toContain('blind 8 mm');
+    await evaluator.finish();
+    expect(scheduler.store.getState()).toMatchObject({ candidate: true, stopped: null, evaluating: false });
   });
 });
