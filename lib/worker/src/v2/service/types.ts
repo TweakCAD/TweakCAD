@@ -407,7 +407,12 @@ export interface BodyMeasures {
 }
 
 /** The curves an external sketch row would take from a model entity (8.1), in the order its index counts them. */
-export type ExternalCandidates = { shapes: CurveShape[] } | { pause: string };
+/**
+ * The curves an external row would take. A face projected gives one curve per
+ * edge of its boundary, with each edge's key in `edges` (in the same order):
+ * the editor writes one `project` row per edge, each naming its edge.
+ */
+export type ExternalCandidates = { shapes: CurveShape[]; edges?: Key[] } | { pause: string };
 
 export type ExportFormat = 'stl' | '3mf' | 'step' | 'brep';
 

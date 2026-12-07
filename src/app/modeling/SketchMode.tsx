@@ -26,6 +26,7 @@ import {
 import type { SketchSlotProps } from '../AppShell';
 import { consoleLog } from '../console';
 import { isPickedRegion } from '../picking';
+import type { PickedRegion } from '@tweakcad/worker/src/v2/service/types';
 import type { RebuildScheduler } from '../display/scheduler';
 import type { AppServices } from '../services';
 import { settled, startExtrude } from './commands';
@@ -193,11 +194,18 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
             const shapes = await services.client.externalCurves(item.key, tool, frame);
             if (!live || session.tool !== tool) return;
             if ('pause' in shapes) return void session.refuseWith(capitalise(shapes.pause));
-            const picked = await services.pick(item, { before: feature });
+            // A face projected comes as the edges of its boundary: each row names its own edge.
+            const sources = shapes.edges ?? [item.key];
+            const picks = await Promise.all(sources.map((key) => services.pick({ ...item, key }, { before: feature })));
             if (!live || session.tool !== tool) return;
-            if (!picked || isPickedRegion(picked))
+            const models = picks.filter((p): p is Exclude<typeof p, null | PickedRegion> => !!p && !isPickedRegion(p));
+            if (models.length !== picks.length)
               return void session.refuseWith('That is not in the model before this sketch');
-            session.addExternal(picked, tool, shapes.shapes);
+            const per = shapes.edges ? shapes.shapes.map((s) => [s]) : [shapes.shapes];
+            session.addExternals(
+              models.map((picked, i) => ({ picked, shapes: per[i] ?? [] })),
+              tool,
+            );
           } catch (e: unknown) {
             if (live) session.refuseWith(e instanceof Error ? e.message : String(e));
           } finally {

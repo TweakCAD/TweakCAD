@@ -550,6 +550,25 @@ describe('measures', { timeout: 60_000 }, () => {
     expect(k.shapeCount).toBe(held);
   });
 
+  it("projects a face as its boundary's edges, outer loop and hole, each with the edge's key", () => {
+    const { d, doc } = plate();
+    const display = service.evaluate(doc);
+    const top = raycast(display, display.parts[d.partId]!, [5, 5, 50], [0, 0, -1])!.key;
+    const frame = { origin: [0, 0, 30], x: [1, 0, 0], y: [0, 1, 0], normal: [0, 0, 1] };
+    const projected = service.externalCurves(top, 'project', frame);
+    if (!('shapes' in projected)) throw new Error(projected.pause);
+    // The plate's top: four sides and the hole's circle, one projected curve per edge.
+    expect(projected.shapes.map((s) => s.kind).sort()).toEqual(['circle', 'line', 'line', 'line', 'line']);
+    expect(projected.edges).toHaveLength(5);
+    for (const [i, key] of (projected.edges ?? []).entries()) {
+      expect(display.entities[key]?.kind ?? service.entities([key])[0]?.kind).toBe('edge');
+      // Each edge projected alone gives the same curve, and its pick names that edge.
+      const alone = service.externalCurves(key, 'project', frame);
+      expect('shapes' in alone && alone.shapes).toEqual([projected.shapes[i]]);
+      expect(service.pick({ key })?.reference).toMatchObject({ entity: expect.any(Object) });
+    }
+  });
+
   it("reads a body's volume, surface area, centre of mass and bounding box", () => {
     const { d, doc } = plate();
     const display = service.evaluate(doc);

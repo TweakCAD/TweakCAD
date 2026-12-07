@@ -2,7 +2,8 @@
  * External curves of a sketch (8.1 `external`): model geometry brought into
  * the sketch plane, resolved in the part as it stands before the sketch.
  *
- * - `project` takes one edge and projects it along the sketch normal: a line
+ * - `project` takes one edge (a face is projected as one row per edge of its
+ *   boundary) and projects it along the sketch normal: a line
  *   stays a line, a circle or an ellipse becomes a circle, an ellipse or an
  *   arc of one, and a B-spline the B-spline over its projected poles (a
  *   parallel projection is affine, so all of these are exact).
@@ -377,7 +378,7 @@ export function externalCandidates(
   frame: Frame,
 ): CurveShape[] {
   if (mode === 'project') {
-    if (kind !== 'edge') throw new FeaturePause('a projected curve takes one edge');
+    if (kind !== 'edge') throw new FeaturePause('project takes an edge or a face');
     return [project(frame, edgeCurve(k, handle))];
   }
   if (kind !== 'face' && kind !== 'body') throw new FeaturePause('an intersection takes a face or a body');

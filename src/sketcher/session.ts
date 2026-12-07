@@ -953,18 +953,33 @@ export class SketchSession {
     mode: ExternalMode,
     shapes: readonly CurveShape[],
   ): CommandResult {
-    if (shapes.length === 0)
+    return this.addExternals([{ picked, shapes }], mode);
+  }
+
+  /**
+   * External rows from several picks as one edit: a face projected is one
+   * `project` row per edge of its boundary, each naming its own edge.
+   */
+  addExternals(
+    picks: readonly { picked: { reference: Json; names: Json }; shapes: readonly CurveShape[] }[],
+    mode: ExternalMode,
+  ): CommandResult {
+    if (picks.every((p) => p.shapes.length === 0))
       return this.refuse(
         mode === 'project' ? 'That edge has nothing to project' : 'The sketch plane does not cut that',
       );
-    const { rows, shapes: built } = externalRows(this.make, picked.reference, mode, shapes);
+    const rows: Json[] = [];
+    const built: ExternalShape[] = [];
+    const names: Json = {};
+    for (const { picked, shapes } of picks) {
+      const made = externalRows(this.make, picked.reference, mode, shapes);
+      rows.push(...made.rows);
+      built.push(...made.shapes);
+      Object.assign(names, picked.names);
+    }
     const before = this.externals;
     this.externals = [...this.externals, ...built];
-    const result = this.commit({
-      label: mode === 'project' ? 'Project' : 'Intersect',
-      add: { curves: rows },
-      names: picked.names,
-    });
+    const result = this.commit({ label: mode === 'project' ? 'Project' : 'Intersect', add: { curves: rows }, names });
     if (!result.ok) this.externals = before;
     return result;
   }
