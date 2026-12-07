@@ -473,7 +473,7 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
       'Add a constraint or a dimension to sketch rows (point and curve ids), as the sketch editor applies it to a selection. ' +
       "Geometric kinds: 'coincident' (points become one point; or a point onto a curve), 'horizontal', 'vertical', 'hv' (lines, or two points), " +
       "'parallel', 'perpendicular', 'collinear' (two lines), 'equal' (lines, or round curves), 'tangent' (two curves), 'concentric' (round curves), " +
-      "'midpoint' (a point and a curve), 'symmetric' (two points, or two circles or arcs, then a line), 'fix' (points or curves; again to unfix). " +
+      "'midpoint' (a point and a curve), 'symmetric' (two points, or two lines, circles or arcs, then a line), 'fix' (points or curves; again to unfix). " +
       "Dimension kinds: 'dimension' (a line's length, a circle's diameter, an arc's radius, the distance between two points or a point and a line, " +
       "the angle between two lines), 'dimensionX' and 'dimensionY' (along the sketch x or y). The sketch's own origin and axes are 'origin', " +
       "'xAxis' and 'yAxis' in `entities`. " +

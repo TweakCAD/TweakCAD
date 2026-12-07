@@ -256,6 +256,58 @@ describe('constraints', () => {
     expect(t.session.getState().dof).toBe(before - 1);
   });
 
+  it('takes two lines symmetric about a centre line, as lines: mirrored in turn and offset, their lengths free', () => {
+    const t = openTestSession(gcs);
+    const axis = line(t, [50, 5], [50.4, 60]);
+    const a = line(t, [20, 10], [35, 45]);
+    const b = line(t, [70, 15], [82, 50]);
+    const dof = t.session.getState().dof as number;
+    const inputs = constrain(t, 'symmetric', [a.id as string, b.id as string, axis.id as string]);
+    expect(rowsOf(inputs, 'constraints').at(-1)).toMatchObject({
+      kind: 'symmetric',
+      a: { curve: { id: a.id } },
+      b: { curve: { id: b.id } },
+      axis: { curve: { id: axis.id } },
+    });
+    // The axis was drawn held vertical: x = c. B's line is A's mirrored about it.
+    const c = pointXY(inputs, axis.start as string)[0];
+    const mirror = (p: [number, number]): [number, number] => [2 * c - p[0], p[1]];
+    const [a1, a2] = [pointXY(inputs, a.start as string), pointXY(inputs, a.end as string)].map(mirror) as [
+      [number, number],
+      [number, number],
+    ];
+    for (const p of [pointXY(inputs, b.start as string), pointXY(inputs, b.end as string)]) {
+      const cross = (a2[0] - a1[0]) * (p[1] - a1[1]) - (a2[1] - a1[1]) * (p[0] - a1[0]);
+      expect(cross / Math.hypot(a2[0] - a1[0], a2[1] - a1[1])).toBeCloseTo(0, 6);
+    }
+    // Two freedoms go: B's turn and its offset; its ends still slide along it.
+    expect(t.session.getState().dof).toBe(dof - 2);
+  });
+
+  it('takes two lines already held parallel to a vertical centre line, or sharing an end on it, taking only the freedom left', () => {
+    const t = openTestSession(gcs);
+    // Two vertical sides about the Y axis: only the offset is new.
+    const [a, b] = [line(t, [-20, 10], [-20.2, 40]), line(t, [25, 12], [25.3, 38])];
+    let dof = t.session.getState().dof as number;
+    let inputs = constrain(t, 'symmetric', [a.id as string, b.id as string, 'std:y']);
+    expect(pointXY(inputs, a.start as string)[0] + pointXY(inputs, b.start as string)[0]).toBeCloseTo(0, 6);
+    expect(t.session.getState().dof).toBe(dof - 1);
+    // A roof meeting at a peak held on the Y axis: only the turn is new.
+    t.session.setTool('line');
+    t.click(-30, 60);
+    t.click(0, 80);
+    t.click(28, 61);
+    t.key('Escape');
+    const [left, right] = rowsOf(t.inputs(), 'curves').slice(-2) as [Json, Json];
+    expect(rowsOf(t.inputs(), 'constraints').some((r) => r.kind === 'pointOnCurve')).toBe(true);
+    dof = t.session.getState().dof as number;
+    inputs = constrain(t, 'symmetric', [left.id as string, right.id as string, 'std:y']);
+    const [l, r] = [pointXY(inputs, left.start as string), pointXY(inputs, right.end as string)];
+    const peak = pointXY(inputs, left.end as string);
+    expect((l[1] - peak[1]) / (l[0] - peak[0])).toBeCloseTo(-(r[1] - peak[1]) / (r[0] - peak[0]), 6);
+    expect(t.session.getState().dof).toBe(dof - 1);
+  });
+
   it('picks the sketch origin and axes by hand: a point onto the origin, a line parallel to an axis', () => {
     const t = openTestSession(gcs);
     const a = line(t, [10, 10], [40, 25]);

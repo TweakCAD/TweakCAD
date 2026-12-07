@@ -361,7 +361,13 @@ function heldSquare(
   curves: ReadonlyMap<string, Curve>,
   operand: (v: unknown) => Operand,
   axes: { x: string; y: string },
-): { square: (a: string, b: string, axis: string) => boolean } {
+): {
+  square: (a: string, b: string, axis: string) => boolean;
+  /** `h` for a line held horizontal (the sketch's x axis too), `v` for one held vertical. */
+  turn: (line: string) => 'h' | 'v' | null;
+  /** Whether a point is held on a line: an end of it, or by `pointOnCurve`. */
+  on: (p: string, line: string) => boolean;
+} {
   const read = (v: unknown): Operand | null => {
     try {
       return operand(v);
@@ -373,6 +379,7 @@ function heldSquare(
   const plumb = new Set<string>();
   const onX = new Set<string>();
   const onY = new Set<string>();
+  const onLine = new Set<string>();
   const vertical = new Set<string>([axes.y]);
   const horizontal = new Set<string>([axes.x]);
   for (const c of active) {
@@ -392,6 +399,7 @@ function heldSquare(
     } else if (c.kind === 'pointOnCurve') {
       const [p, on] = [read(c.point), read(c.curve)];
       if (p?.kind !== 'point' || on?.kind !== 'curve') continue;
+      onLine.add(pairKey(p.id, on.id));
       if (on.id === axes.x) onX.add(p.id);
       if (on.id === axes.y) onY.add(p.id);
     }
@@ -400,6 +408,11 @@ function heldSquare(
     square: (a, b, axis) =>
       (vertical.has(axis) && (level.has(pairKey(a, b)) || (onX.has(a) && onX.has(b)))) ||
       (horizontal.has(axis) && (plumb.has(pairKey(a, b)) || (onY.has(a) && onY.has(b)))),
+    turn: (line) => (horizontal.has(line) ? 'h' : vertical.has(line) ? 'v' : null),
+    on: (p, line) => {
+      const row = curves.get(line)?.row;
+      return row?.start === p || row?.end === p || onLine.has(pairKey(p, line));
+    },
   };
 }
 
@@ -1107,6 +1120,43 @@ function solveOnce(
       case 'symmetric': {
         const axis = curve(c.axis, 'line');
         const ends = { l2p1_id: axis.row.start as string, l2p2_id: axis.row.end as string };
+        /**
+         * Two lines symmetric as lines: b lies on a's mirror image (through
+         * points of the solver's own, held as a's ends mirrored), so b's turn
+         * and offset follow a and the lengths stay free. An end of b on that
+         * image already, or b's turn already set by the sketch, is left out.
+         */
+        const mirroredLines = (a: Curve, b: Curve, axis: Curve) => {
+          const [s, e] = [at(axis.row.start as string), at(axis.row.end as string)];
+          const d: P2 = [e[0] - s[0], e[1] - s[1]];
+          const reflect = (p: P2): P2 => {
+            const t = ((p[0] - s[0]) * d[0] + (p[1] - s[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]);
+            const foot: P2 = [s[0] + d[0] * t, s[1] + d[1] * t];
+            return [2 * foot[0] - p[0], 2 * foot[1] - p[1]];
+          };
+          const image = [a.row.start, a.row.end].map((p, n) => {
+            // An end held on the axis is its own image.
+            if (squares.on(p as string, axis.id)) return p as string;
+            const m = `${id}:image${n}`;
+            const [x, y] = reflect(at(p as string));
+            push({ type: 'point', id: m, x, y, fixed: false });
+            push({ type: 'midpoint_on_line_pppp', id: part(n * 2), l1p1_id: p as string, l1p2_id: m, ...ends });
+            push({ type: 'perpendicular_pppp', id: part(n * 2 + 1), l1p1_id: p as string, l1p2_id: m, ...ends });
+            return m;
+          }) as [string, string];
+          const [ta, tb, tAxis] = [squares.turn(a.id), squares.turn(b.id), squares.turn(axis.id)];
+          // A line held parallel or square to a horizontal or vertical axis mirrors to the same turn.
+          const turned = ta !== null && ta === tb && tAxis !== null;
+          const shared = [b.row.start, b.row.end].find((p) => p === a.row.start || p === a.row.end) as
+            string | undefined;
+          const onImage = (p: string) => p === shared && squares.on(p, axis.id);
+          let needed = turned ? 1 : 2;
+          for (const [n, p] of ([b.row.start, b.row.end] as string[]).entries()) {
+            if (needed === 0 || onImage(p)) continue;
+            push({ type: 'point_on_line_ppp', id: part(4 + n), p_id: p, lp1_id: image[0], lp2_id: image[1] });
+            needed--;
+          }
+        };
         const mirrored = (n: number, a: string, b: string) => {
           push({ type: 'midpoint_on_line_pppp', id: part(n), l1p1_id: a, l1p2_id: b, ...ends });
           // Points the sketch already holds square to the axis need only their middle on it.
@@ -1116,8 +1166,12 @@ function solveOnce(
         if (isPoint(c.a) && isPoint(c.b)) mirrored(0, point(c.a), point(c.b));
         else if (!isPoint(c.a) && !isPoint(c.b)) {
           const [a, b] = [curve(c.a), curve(c.b)];
+          if (a.kind === 'line' && b.kind === 'line') {
+            mirroredLines(a, b, axis);
+            break;
+          }
           if (!ROUND.includes(a.kind) || a.kind !== b.kind) {
-            throw new SketchSolvePause('symmetric curves are solved for two circles or two arcs');
+            throw new SketchSolvePause('symmetric curves are solved for two lines, two circles or two arcs');
           }
           mirrored(0, a.row.center as string, b.row.center as string);
           if (a.kind === 'circle') equalRadius(part(2), a, b);

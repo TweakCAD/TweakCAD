@@ -128,13 +128,14 @@ export function sortSelection(geometry: SketchGeometry, selection: readonly stri
 const isStandard = (id: string) => standardName(id) !== null;
 const own = (p: Picked) => p.points.length + p.curves.length - p.standard;
 
-/** Two points, or two circles or arcs, symmetric about a line picked last. */
+/** Two points, or two lines, circles or arcs, symmetric about a line picked last. */
 function symmetricPicks(p: Picked): { a: string; b: string; axis: string } | null {
   if (p.lines.length < 1) return null;
   const axis = p.lines[p.lines.length - 1] as string;
   const others = p.curves.filter((id) => id !== axis);
   if (p.points.length === 2 && others.length === 0) return { a: p.points[0] as string, b: p.points[1] as string, axis };
-  if (p.points.length === 0 && others.length === 2 && others.every((id) => p.round.includes(id))) {
+  const same = (kind: readonly string[]) => others.every((id) => kind.includes(id));
+  if (p.points.length === 0 && others.length === 2 && (same(p.round) || same(p.lines))) {
     return { a: others[0] as string, b: others[1] as string, axis };
   }
   return null;
@@ -228,7 +229,7 @@ export const CONSTRAINT_PROMPTS: Record<ConstraintKind, string> = {
   tangent: 'Click a circle or arc, and a line or curve',
   concentric: 'Click two circles or arcs',
   midpoint: 'Click a point, then a line or arc',
-  symmetric: 'Click two points or circles, then the line between them',
+  symmetric: 'Click two points, lines or circles, then the line between them',
   fix: 'Click a point or curve to fix or unfix',
 };
 
@@ -261,7 +262,7 @@ const REASONS: Readonly<Record<ConstraintKind, string>> = {
   tangent: 'Select a circle, arc or ellipse and a line or another curve',
   concentric: 'Select two or more circles, arcs or ellipses',
   midpoint: 'Select points and one line or arc',
-  symmetric: 'Select two points, or two circles or arcs, then the line between them',
+  symmetric: 'Select two points, or two lines, circles or arcs, then the line between them',
   fix: 'Select points or curves',
 };
 
