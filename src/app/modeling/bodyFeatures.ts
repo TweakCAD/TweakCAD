@@ -761,18 +761,22 @@ export const BOOLEAN_OPS: { id: BooleanOp; label: string; title: string }[] = [
 /**
  * A body clicked in the Combine panel: with the target slot armed it
  * becomes the target (and leaves the tools); otherwise it is added to the
- * tools, or dropped from them when it is there already. The target is not
- * a tool; a string says why the click changed nothing.
+ * tools, or dropped from them when it is there already; with `add` (a
+ * range of browser rows) a body already picked stays as it is. The target
+ * is not a tool; a string says why the click changed nothing.
  */
 export function clickBooleanBody(
   form: Pick<BooleanForm, 'target' | 'tools'>,
   body: PickedRef,
   armed: 'target' | 'tools',
+  add = false,
 ): Pick<BooleanForm, 'target' | 'tools'> | string {
   if (armed === 'target')
     return { target: body, tools: form.tools.filter((t) => !sameReference(t.reference, body.reference)) };
-  if (form.target && sameReference(form.target.reference, body.reference)) return 'That body is the target';
+  if (form.target && sameReference(form.target.reference, body.reference))
+    return add ? { target: form.target, tools: form.tools } : 'That body is the target';
   const present = form.tools.find((t) => sameReference(t.reference, body.reference));
+  if (present && add) return { target: form.target, tools: form.tools };
   return { target: form.target, tools: present ? form.tools.filter((t) => t !== present) : [...form.tools, body] };
 }
 

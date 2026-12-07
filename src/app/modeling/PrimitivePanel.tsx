@@ -255,7 +255,7 @@ export function PrimitivePanel(props: PanelProps) {
     panel?.update((f) => withDims(f, { ...f.dims, height })),
   );
   useClicks(services, viewport, onClick, dragging, onMove);
-  useTreeClicks(services, onClick);
+  useTreeClicks(services, (item) => onClick(item));
   if (!panel) return null;
   const { form } = panel;
   /** A field typed in: the base is placed from the fields, centred on a first click if there was one. */

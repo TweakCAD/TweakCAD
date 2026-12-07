@@ -76,7 +76,7 @@ export interface AppState {
    * Set by a panel that takes features, bodies or standard planes clicked in
    * the browser or the timeline: those clicks go to it instead of selecting.
    */
-  treeClicks: ((item: SelectionItem) => void) | null;
+  treeClicks: ((item: SelectionItem, add?: boolean) => void) | null;
   sidebarCollapsed: boolean;
   /** The origin planes, axes and point drawn: the active part's, as its document keeps them. */
   originShown: ReadonlySet<OriginItem>;

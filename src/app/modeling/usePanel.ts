@@ -287,14 +287,14 @@ export function useClicks(
  * Features, bodies and standard planes clicked in the browser or the
  * timeline go to `onClick` instead of selecting, while the panel is open.
  */
-export function useTreeClicks(services: AppServices, onClick: (item: SelectionItem) => void): void {
+export function useTreeClicks(services: AppServices, onClick: (item: SelectionItem, add: boolean) => void): void {
   const { app } = services;
   const handler = useRef(onClick);
   useLayoutEffect(() => {
     handler.current = onClick;
   });
   useEffect(() => {
-    const take = (item: SelectionItem) => handler.current(item);
+    const take = (item: SelectionItem, add = false) => handler.current(item, add);
     app.setState({ treeClicks: take });
     return () => {
       if (app.getState().treeClicks === take) app.setState({ treeClicks: null });

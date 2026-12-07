@@ -152,6 +152,11 @@ export function toggled(list: readonly PickedRef[], pick: PickedRef): PickedRef[
   return present ? list.filter((p) => p !== present) : [...list, pick];
 }
 
+/** `list` with `pick` added, unless it is there already: a range of browser rows only ever adds. */
+export function added(list: readonly PickedRef[], pick: PickedRef): PickedRef[] {
+  return list.some((p) => sameReference(p.reference, pick.reference)) ? [...list] : [...list, pick];
+}
+
 /** The features selected when the panel opened, for a copy of features. */
 function selectedFeatures(services: AppServices): PickedRef[] {
   return services.selection.getState().items.flatMap((i) => ('feature' in i ? (pickFeature(services, i) ?? []) : []));
@@ -481,7 +486,9 @@ async function clickCopied(
   target: FeatureTarget,
   f: Copied,
   item: SelectionItem,
+  add = false,
 ): Promise<((now: Copied) => Copied) | string> {
+  const pickInto = add ? added : toggled;
   if (inOtherPart(item)) return OWN_GEOMETRY;
   const fromTree = 'feature' in item;
   const of: CopiedKind = fromTree && f.of === 'bodies' && f.items.length === 0 ? 'features' : f.of;
@@ -489,13 +496,13 @@ async function clickCopied(
   // Applied to the list as it is when the pick lands: picks that land together all count.
   if (of === 'bodies') {
     const body = await pickBody(services, target, item);
-    return body ? (now) => ({ of, items: toggled(now.of === of ? now.items : [], body) }) : 'Click a body';
+    return body ? (now) => ({ of, items: pickInto(now.of === of ? now.items : [], body) }) : 'Click a body';
   }
   const pick = pickFeature(services, item);
   const id = (pick?.reference.object as { feature?: { id?: string } } | undefined)?.feature?.id ?? null;
   if (!pick || id === null) return 'Click a feature, or geometry it made';
   if (!standsBefore(services.editor.document, target, id)) return 'Pick a feature before this one';
-  return (now) => ({ of, items: toggled(of === now.of ? now.items : [], pick) });
+  return (now) => ({ of, items: pickInto(of === now.of ? now.items : [], pick) });
 }
 
 // ---- Pattern ----
@@ -531,12 +538,12 @@ export function PatternPanel(props: PanelProps) {
     : [];
   useShownPicks(services, panel?.target.part ?? null, [...(form?.items ?? []).map((i) => i.reference), ...axisRefs]);
 
-  const onClick = (item: SelectionItem | null) => {
+  const onClick = (item: SelectionItem | null, add = false) => {
     if (!panel || !item) return;
     void (async () => {
       const f = panel.latest.current;
       if (armed === 'items') {
-        const next = await clickCopied(services, panel.target, f, item);
+        const next = await clickCopied(services, panel.target, f, item, add);
         if (typeof next !== 'string') panel.update((now) => next(now));
         setHint(typeof next === 'string' ? next : null);
         return;
@@ -564,7 +571,7 @@ export function PatternPanel(props: PanelProps) {
       setArmed('items');
     })();
   };
-  useClicks(services, viewport, onClick);
+  useClicks(services, viewport, (item) => onClick(item));
   useTreeClicks(services, onClick);
 
   if (!panel || !form) return null;
@@ -776,13 +783,13 @@ export function MirrorPanel(props: PanelProps) {
     ...(form?.plane ? [form.plane.reference] : []),
   ]);
 
-  const onClick = (item: SelectionItem | null) => {
+  const onClick = (item: SelectionItem | null, add = false) => {
     if (!panel || !item) return;
     void (async () => {
       const f = panel.latest.current;
       // A standard plane clicked in the browser is the mirror plane, whichever list is armed.
       if (armed === 'items' && !('standard' in item)) {
-        const next = await clickCopied(services, panel.target, f, item);
+        const next = await clickCopied(services, panel.target, f, item, add);
         if (typeof next !== 'string') panel.update((now) => next(now));
         setHint(typeof next === 'string' ? next : null);
         return;
@@ -807,7 +814,7 @@ export function MirrorPanel(props: PanelProps) {
       setArmed('items');
     })();
   };
-  useClicks(services, viewport, onClick);
+  useClicks(services, viewport, (item) => onClick(item));
   useTreeClicks(services, onClick);
 
   if (!panel || !form) return null;
@@ -905,9 +912,9 @@ export function BooleanPanel(props: PanelProps) {
   useShownPicks(services, panel?.target.part ?? null, references);
   const outlineAt = usePickOutlines(services, viewport, panel?.target ?? null, references);
 
-  const take = (body: PickedRef) => {
+  const take = (body: PickedRef, add = false) => {
     if (!panel) return;
-    const next = clickBooleanBody(panel.latest.current, body, armed);
+    const next = clickBooleanBody(panel.latest.current, body, armed, add);
     if (typeof next === 'string') {
       setHint(next);
       return;
@@ -915,12 +922,12 @@ export function BooleanPanel(props: PanelProps) {
     setHint(null);
     // Against the form as it is when the pick lands: picks that land together all count.
     panel.update((f) => {
-      const now = clickBooleanBody(f, body, armed);
+      const now = clickBooleanBody(f, body, armed, add);
       return typeof now === 'string' ? {} : now;
     });
     if (armed === 'target') setArmed('tools');
   };
-  const onClick = (item: SelectionItem | null, e?: ViewportPointer) => {
+  const onClick = (item: SelectionItem | null, e?: ViewportPointer, add = false) => {
     if (!panel) return;
     const dropped = e ? outlineAt(e) : null;
     if (dropped) {
@@ -935,11 +942,11 @@ export function BooleanPanel(props: PanelProps) {
     if (!item || 'feature' in item) return;
     void pickBody(services, panel.target, item).then((picked) => {
       if (!picked) setHint(inOtherPart(item) ? OWN_GEOMETRY : 'Click a body');
-      else take(picked);
+      else take(picked, add);
     });
   };
   useClicks(services, viewport, onClick);
-  useTreeClicks(services, onClick);
+  useTreeClicks(services, (item, add) => onClick(item, undefined, add));
   if (!panel || !form) return null;
   return (
     <PanelCard title="Combine" icon={<FuseIcon size={14} color={H.violet} />} onClose={close}>
@@ -1002,7 +1009,7 @@ export function RemoveBodyPanel(props: PanelProps) {
   const bodyRefs = (panel?.form.bodies ?? []).map((b) => b.reference);
   useShownPicks(services, panel?.target.part ?? null, bodyRefs);
   const outlineAt = usePickOutlines(services, viewport, panel?.target ?? null, bodyRefs);
-  const onClick = (item: SelectionItem | null, e?: ViewportPointer) => {
+  const onClick = (item: SelectionItem | null, e?: ViewportPointer, add = false) => {
     if (!panel) return;
     const dropped = e ? outlineAt(e) : null;
     if (dropped) {
@@ -1011,11 +1018,11 @@ export function RemoveBodyPanel(props: PanelProps) {
     }
     if (!item || 'feature' in item) return;
     void pickBody(services, panel.target, item).then((body) => {
-      if (body) panel.update((f) => ({ bodies: toggled(f.bodies, body) }));
+      if (body) panel.update((f) => ({ bodies: (add ? added : toggled)(f.bodies, body) }));
     });
   };
   useClicks(services, viewport, onClick);
-  useTreeClicks(services, onClick);
+  useTreeClicks(services, (item, add) => onClick(item, undefined, add));
   // Bodies selected in the browser when the panel opens are taken.
   useEffect(() => {
     if (!panel || props.request.feature) return;
@@ -1077,7 +1084,7 @@ export function SplitPanel(props: PanelProps) {
   const bodyRefs = (form?.bodies ?? []).map((b) => b.reference);
   useShownPicks(services, panel?.target.part ?? null, [...bodyRefs, ...(form?.tool ? [form.tool.reference] : [])]);
   const outlineAt = usePickOutlines(services, viewport, panel?.target ?? null, bodyRefs);
-  const onClick = (item: SelectionItem | null, e?: ViewportPointer) => {
+  const onClick = (item: SelectionItem | null, e?: ViewportPointer, add = false) => {
     if (!panel) return;
     const dropped = e && armed === 'bodies' ? outlineAt(e) : null;
     if (dropped) {
@@ -1089,7 +1096,7 @@ export function SplitPanel(props: PanelProps) {
       // A standard plane clicked in the browser is the split plane, whichever list is armed.
       if (armed === 'bodies' && !('standard' in item)) {
         const body = await pickBody(services, panel.target, item);
-        if (body) panel.update((f) => ({ bodies: toggled(f.bodies, body) }));
+        if (body) panel.update((f) => ({ bodies: (add ? added : toggled)(f.bodies, body) }));
         return;
       }
       const kind = kindOf(services.display.getState().display, item);
@@ -1113,7 +1120,7 @@ export function SplitPanel(props: PanelProps) {
     })();
   };
   useClicks(services, viewport, onClick);
-  useTreeClicks(services, onClick);
+  useTreeClicks(services, (item, add) => onClick(item, undefined, add));
   // Bodies selected in the browser when the panel opens are taken.
   useEffect(() => {
     if (!panel || props.request.feature) return;

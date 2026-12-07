@@ -187,7 +187,7 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
     }),
   );
   useClicks(services, viewport, onClick, dragging);
-  useTreeClicks(services, onClick);
+  useTreeClicks(services, (item) => onClick(item));
 
   // The preview follows the fields, and the document, a moment after they change.
   useEffect(() => {

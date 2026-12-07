@@ -46,6 +46,16 @@ describe('the Combine panel', () => {
     expect(form).toEqual({ target: body(3), tools: [] });
   });
 
+  it('only adds tools for a range of browser rows, leaving picked ones and the target as they are', () => {
+    const form = { target: body(1), tools: [body(2)] };
+    const ranged = [1, 2, 3].reduce<typeof form>((f, n) => {
+      const next = clickBooleanBody(f, body(n), 'tools', true);
+      return typeof next === 'string' ? f : next;
+    }, form);
+    expect(ranged.target).toEqual(body(1));
+    expect(ranged.tools.map((t) => t.label)).toEqual(['Body 2', 'Body 3']);
+  });
+
   it('offers Join, Cut and Intersect as one Operation', () => {
     expect(BOOLEAN_OPS.map((o) => o.label)).toEqual(['Join', 'Cut', 'Intersect']);
   });
