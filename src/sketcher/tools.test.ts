@@ -64,6 +64,33 @@ describe('line tool', () => {
     expect(rowsOf(t.inputs(), 'curves')).toHaveLength(4);
   });
 
+  it('goes on through the origin and through a point of other lines, ending only back at its own start', () => {
+    const t = openTestSession(gcs);
+    t.session.setTool('line');
+    // Another line first, whose end the chain will pass through.
+    t.click(60, 30);
+    t.click(80, 50);
+    t.key('Escape');
+    t.click(-20, 30);
+    t.click(0.2, 0.1);
+    t.click(30, -20);
+    t.click(80.2, 50.1);
+    t.click(60, 70);
+    const inputs = t.inputs();
+    const lines = rowsOf(inputs, 'curves');
+    expect(lines).toHaveLength(5);
+    // The origin's point starts the next segment, and so does the other line's end.
+    expect(lines[2]?.start).toBe(lines[1]?.end);
+    expect(pointXY(inputs, lines[2]?.start as string)).toEqual([0, 0]);
+    expect(lines[3]?.end).toBe(lines[0]?.end);
+    expect(lines[4]?.start).toBe(lines[0]?.end);
+    // Closing back on the chain's start ends it.
+    t.click(-20.2, 30.1);
+    expect(rowsOf(t.inputs(), 'curves')[5]?.end).toBe(lines[1]?.start);
+    t.click(-40, 0);
+    expect(rowsOf(t.inputs(), 'curves')).toHaveLength(6);
+  });
+
   it('cancels with Escape, then leaves the tool', () => {
     const t = openTestSession(gcs);
     t.session.setTool('line');
