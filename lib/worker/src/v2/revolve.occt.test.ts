@@ -643,6 +643,25 @@ describe('revolve', () => {
     });
     revolve(diamond, { profiles: [t.region([1, 0])] });
     expect(pauseOf(diamond)).toBe('the axis crosses the profile');
+
+    const oval = new DocBuilder();
+    const o = oval.sketch('xz', (x) =>
+      x.curve('ellipse', { center: x.point(0, 0), majorEnd: x.point(6, 0), minorRadius: 3 }),
+    );
+    revolve(oval, { profiles: [o.region([2, 0])] });
+    expect(pauseOf(oval)).toBe('the axis crosses the profile');
+  });
+
+  it('turns the half of an ellipse a line on the axis cuts off', () => {
+    const d = new DocBuilder();
+    const s = d.sketch('xz', (x) => {
+      x.curve('ellipse', { center: x.point(0, 0), majorEnd: x.point(6, 0), minorRadius: 3 });
+      x.line(x.point(0, -5), x.point(0, 5));
+    });
+    revolve(d, { profiles: [s.region([2, 0])] });
+    const ev = build(d);
+    // A quarter turn of the half ellipse: a quarter of the ellipsoid it sweeps.
+    expect(volume(ev, bodies(ev, d)[0] as NamedEntity)).toBeCloseTo((Math.PI * 36 * 3) / 3, 3);
   });
 
   it('pauses an axis outside the plane of the profile', () => {
