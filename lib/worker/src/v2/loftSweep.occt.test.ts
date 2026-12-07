@@ -535,6 +535,32 @@ describe('core.sweep', () => {
     expect(bodyVolume(build(tube), tube)).toBeCloseTo(Math.PI * 3 * 40, 3);
   });
 
+  it('follows a path with a slight corner where an arc meets a line, or says the corner cannot be mitred', () => {
+    // A paperclip bend: up 40, an R6 arc that stops 4.6° short of a half turn, then straight down.
+    const d = new DocBuilder();
+    const kink = (4.6 * Math.PI) / 180;
+    const end: [number, number] = [6 + 6 * Math.cos(kink), 40 + 6 * Math.sin(kink)];
+    let chain: string[] = [];
+    const sketch = d.sketch('xz', (s: SketchDraw) => {
+      const [a, b, c, e] = [s.point(0, 0), s.point(0, 40), s.point(...end), s.point(end[0], 0)];
+      chain = [s.line(a, b), s.curve('arc', { center: s.point(6, 40), start: c, end: b }), s.line(c, e)];
+    });
+    sweep(
+      d,
+      [{ circle: { diameter: d.val('2 mm'), hollow: d.val('0 mm') } }],
+      chain.map((id) => curveRef(d, sketch.feature, id)),
+    );
+    const ev = evaluate(d.document());
+    // Where the kernel's mitre fails beside an arc, the pause names the corner and nothing is built.
+    if (ev.pauses.length > 0) {
+      expect(ev.pauses.map((p) => p.message)).toEqual(['the kernel cannot mitre a corner of the path']);
+      expect(bodies(ev, d)).toEqual([]);
+      return;
+    }
+    const length = 40 + 6 * (Math.PI - kink) + end[1];
+    expect(bodyVolume(ev, d) / (Math.PI * length)).toBeCloseTo(1, 2);
+  });
+
   it('runs along the edges of a body', () => {
     const d = new DocBuilder();
     const base = d.sketch('xy', (s) => s.rect(0, 0, 20, 20));
