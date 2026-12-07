@@ -209,6 +209,34 @@ describe('configurations', () => {
   });
 });
 
+describe('configuration names', () => {
+  it('trims a name, refuses one with a control character in words, and writes any other as a text literal', () => {
+    const { editor, part } = setup();
+    ok(addConfiguration(editor, part));
+    const c = () => configurationsOf(editor.document, part)[0]!;
+    // A cell pasted from a spreadsheet brings its tab.
+    ok(renameConfigurationRow(editor, c(), 'Default', 'R5\t'));
+    expect(c()).toMatchObject({ active: 'R5', rows: [{ option: 'R5' }] });
+    expect(c().input.options).toEqual(['R5']);
+    clean(editor);
+    const refusal = 'A configuration name cannot hold a tab, a line break or another control character';
+    expect(renameConfigurationRow(editor, c(), 'R5', 'R\t6')).toEqual({
+      ok: false,
+      error: { code: 'invalid', message: refusal },
+    });
+    expect(addConfigurationRow(editor, c(), 'R\n7')).toEqual({
+      ok: false,
+      error: { code: 'invalid', message: refusal },
+    });
+    ok(renameConfigurationRow(editor, c(), 'R5', 'say "R5" \\ wide'));
+    expect(c().active).toBe('say "R5" \\ wide');
+    ok(addConfigurationRow(editor, c(), '  R6 '));
+    ok(setActiveConfiguration(editor, c(), 'R6'));
+    expect(c()).toMatchObject({ active: 'R6', input: { options: ['say "R5" \\ wide', 'R6'] } });
+    clean(editor);
+  });
+});
+
 describe('removing configurations', () => {
   it('removes a configuration and its input as one step, the part keeping the values its active row gives', () => {
     const { editor, part } = setup();

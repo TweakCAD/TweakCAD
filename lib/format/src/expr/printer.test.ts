@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseExpression } from './parser';
-import { negateExpression, printExpression, printTreeOf } from './printer';
+import { negateExpression, printExpression, printTreeOf, textLiteral } from './printer';
 
 const printed = (text: string, bound: string[] = []) =>
   printExpression(printTreeOf(parseExpression(text, bound), text));
@@ -66,5 +66,15 @@ describe('negateExpression', () => {
     expect(negateExpression('-(teeth / 20)', ['teeth'])).toBe('teeth / 20');
     expect(negateExpression('-a * b', ['a', 'b'])).toBe('-(-a * b)');
     expect(negateExpression('0.1 [mm/deg]')).toBe('-0.1 [mm/deg]');
+  });
+});
+
+describe('textLiteral', () => {
+  it('writes any text as a literal that parses back to it, escaping only a quote and a backslash', () => {
+    for (const value of ['R5', 'R5\t', 'say "hi"', 'C:\\parts', 'two\nlines', '', 'é ½ 🙂']) {
+      const text = textLiteral(value);
+      expect(parseExpression(text)).toMatchObject({ kind: 'text', value });
+    }
+    expect(textLiteral('a "b" \\c')).toBe('"a \\"b\\" \\\\c"');
   });
 });

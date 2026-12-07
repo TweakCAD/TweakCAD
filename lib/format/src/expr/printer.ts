@@ -19,6 +19,17 @@ export type PrintNode =
   | { kind: 'logical'; op: '&&' | '||'; left: PrintNode; right: PrintNode }
   | { kind: 'conditional'; test: PrintNode; then: PrintNode; otherwise: PrintNode };
 
+/**
+ * A text literal of `value`: quoted, with a quote and a backslash escaped
+ * (the grammar's only escapes); every other character is written as itself.
+ */
+export function textNode(value: string): PrintNode {
+  return { kind: 'literal', text: `"${value.replace(/["\\]/g, (c) => `\\${c}`)}"` };
+}
+
+/** `value` as grammar-1 text literal. */
+export const textLiteral = (value: string): string => printExpression(textNode(value));
+
 /** A number literal, with the unit written after it (`mm`, `[mm/deg]`) or none. */
 export function numberNode(digits: string, unit?: string): PrintNode {
   return unit === undefined ? { kind: 'number', digits } : { kind: 'number', digits, unit };

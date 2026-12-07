@@ -72,9 +72,12 @@ function CommitField({
   mono = true,
   placeholder,
   invalid,
+  revert = false,
 }: {
   value: string;
   onCommit: (text: string) => boolean;
+  /** A refused commit puts the field back to `value` (a name), rather than keeping the text to fix. */
+  revert?: boolean;
   /** Told the text being typed, and null once it is committed or dropped. */
   onDraft?: (text: string | null) => void;
   width?: number;
@@ -90,7 +93,7 @@ function CommitField({
   };
   const commit = () => {
     if (draft === null) return;
-    if (draft !== value && !onCommit(draft)) return;
+    if (draft !== value && !onCommit(draft) && !revert) return;
     setDraft(null);
   };
   return (
@@ -691,6 +694,7 @@ function Configurations({
                         value={r.option}
                         width={90}
                         mono={false}
+                        revert
                         onCommit={(to) => run('Rename', renameConfigurationRow(editor, c, r.option, to))}
                       />
                     </td>
