@@ -254,7 +254,7 @@ describe('ModelScene', { timeout: 60_000 }, () => {
     expect(glows((body.material as BodyMaterial[])[0]!)).toBe(false);
   });
 
-  it('draws red where a feature could not build, beside the selection, until told otherwise', () => {
+  it('draws red where a feature could not build, over the selection, until told otherwise', () => {
     const edge = scene.pick(ray([30, -50, 9.9], [0, 1, 0]), 0.5)!;
     if (!('key' in edge)) throw new Error('no edge');
     scene.setHover(null);
@@ -264,10 +264,18 @@ describe('ModelScene', { timeout: 60_000 }, () => {
       .getObjectsByProperty('type', 'LineSegments2')
       .map((o) => (o as unknown as { material: { color: THREE.Color } }).material.color.getHex());
     expect(colors).toContain(0xdc2626);
-    // A selection change keeps them.
-    scene.setSelection([edge]);
+    // A selection change keeps them, and a picked edge that fails shows red, not the selection's colour.
+    const face = scene.pick(ray([10, 10, 100], [0, 0, -1]), 0.5)!;
+    scene.setSelection([edge, face]);
     expect(scene.overlayCount).toEqual({ selection: 1, hover: 0, faults: 1 });
+    const edgeColors = () =>
+      scene.root
+        .getObjectsByProperty('type', 'LineSegments2')
+        .map((o) => (o as unknown as { material: { color: THREE.Color } }).material.color.getHex());
+    expect(edgeColors()).toEqual([0xdc2626]);
+    // Once it builds, the edge shows selected again.
     scene.setFaults([]);
+    expect(scene.overlayCount).toEqual({ selection: 2, hover: 0, faults: 0 });
     scene.setSelection([]);
     expect(scene.overlayCount).toEqual({ selection: 0, hover: 0, faults: 0 });
   });

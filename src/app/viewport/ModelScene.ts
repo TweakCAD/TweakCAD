@@ -1096,7 +1096,11 @@ export class ModelScene {
     disposeOverlays(this.hoverOverlays);
     disposeOverlays(this.faultOverlays);
     this.faultOverlays = this.overlays(this.faults, FAULT);
-    this.selectionOverlays = this.overlays(this.selection, SELECTION);
+    // What failed shows red, picked or not: its selection highlight would hide the colour.
+    this.selectionOverlays = this.overlays(
+      this.selection.filter((s) => !this.faults.some((f) => sameItem(f, s))),
+      SELECTION,
+    );
     this.hoverOverlays =
       this.hover && !this.selection.some((s) => sameItem(s, this.hover))
         ? this.overlays([this.hover], PRESELECTION)
