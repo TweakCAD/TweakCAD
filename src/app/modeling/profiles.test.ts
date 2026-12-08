@@ -8,6 +8,7 @@ import { ProfileRow } from './ProfileRow';
 import {
   clickedProfile,
   isMissingProfile,
+  profileOf,
   profilesLabel,
   regionKeysAt,
   toggleProfile,
@@ -120,20 +121,60 @@ describe('ProfileRow', () => {
   });
 });
 
+describe('profileOf', () => {
+  const boundary = (curve: string) => ({ loop: [{ curve, reversed: false }], holes: { set: [] } }) as never;
+  /** An editor document whose sketch `feat_s` holds the region rows `rows`. */
+  const editorWith = (rows: string[]) => ({
+    document: {
+      parts: [
+        {
+          id: 'part_1',
+          timeline: [{ id: 'feat_s', type: 'core.sketch', inputs: { regions: rows.map((id) => ({ id })) } }],
+        },
+      ],
+    },
+    newId: () => 'reg_new',
+  });
+
+  it("takes a region row the editor's document holds as that row", async () => {
+    const display = displayWith({
+      regions: [{ key: 7, row: 'reg_held', loops: [square(0, 0, 10, 10)], boundary: boundary('a') }],
+    });
+    const services = {
+      display: { getState: () => ({ display }) },
+      editor: editorWith(['reg_held']),
+    } as unknown as AppServices;
+    expect(await profileOf(services, 'part_1', 7)).toEqual({ sketch: 'feat_s', row: 'reg_held' });
+  });
+
+  it('takes a region whose row only a preview wrote by its boundary, under that row', async () => {
+    // The preview shown wrote reg_preview for a glyph picked, dropped and picked again: the editor's document has no such row.
+    const display = displayWith({
+      regions: [{ key: 7, row: 'reg_preview', loops: [square(0, 0, 10, 10)], boundary: boundary('a') }],
+    });
+    const services = { display: { getState: () => ({ display }) }, editor: editorWith([]) } as unknown as AppServices;
+    expect(await profileOf(services, 'part_1', 7)).toEqual({
+      sketch: 'feat_s',
+      row: 'reg_preview',
+      detected: { loop: [{ curve: 'a', reversed: false }], holes: { set: [] } },
+    });
+  });
+});
+
 describe('toggleProfile', () => {
   it("takes a detected region's boundary from the display, so a click never waits for a build", async () => {
     const detected = (curve: string) => ({ loop: [{ curve, reversed: false }], holes: { set: [] } }) as never;
     const display = displayWith({
       regions: [
-        { key: 7, row: null, loops: [square(0, 0, 10, 10)], detected: detected('a') },
-        { key: 9, row: null, loops: [square(20, 0, 30, 10)], detected: detected('b') },
+        { key: 7, row: null, loops: [square(0, 0, 10, 10)], boundary: detected('a') },
+        { key: 9, row: null, loops: [square(20, 0, 30, 10)], boundary: detected('b') },
       ],
     });
     let n = 0;
     // The worker is busy with a build that does not end: nothing asked of it is answered.
     const services = {
       display: { getState: () => ({ display }) },
-      editor: { newId: () => `reg_${++n}` },
+      editor: { newId: () => `reg_${++n}`, document: { parts: [] } },
       pick: () => new Promise(() => undefined),
     } as unknown as AppServices;
     let profiles: ExtrudeProfile[] = [];

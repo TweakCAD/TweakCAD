@@ -99,22 +99,35 @@ export function profileKey(display: Display | null, part: string, profile: Extru
 }
 
 /**
- * The profile a region key makes: its region row, or for a detected region
- * no row holds yet, its loops and the id its row will take, all read from the
- * display, so a click never waits for a build. Null when the key is not a
- * region or the display is gone.
+ * The profile a region key makes: the region row the editor's document holds,
+ * or the region's boundary and the id its row will take, all read from the
+ * display, so a click never waits for a build. A row the display shows that
+ * only a preview wrote (a region picked, dropped and picked again while the
+ * preview is shown) is written again from its boundary. Null when the key is
+ * not a region or the display is gone.
  */
 export async function profileOf(services: AppServices, part: string, key: Key): Promise<ExtrudeProfile | null> {
   const found = regionAt(services.display.getState().display, part, key);
   if (!found) return null;
-  if (found.region.row !== null) return { sketch: found.sketch.feature, row: found.region.row };
-  const detected = found.region.detected;
-  if (!detected) return null;
+  const sketch = found.sketch.feature;
+  const { row, boundary } = found.region;
+  if (row !== null && holdsRegionRow(services.editor.document, part, sketch, row)) return { sketch, row };
   return {
-    sketch: found.sketch.feature,
-    row: services.editor.newId('reg'),
-    detected: { loop: detected.loop as never, holes: detected.holes as never },
+    sketch,
+    row: row ?? services.editor.newId('reg'),
+    detected: { loop: boundary.loop as never, holes: boundary.holes as never },
   };
+}
+
+/** Whether `doc`'s sketch `sketch` in `part` has the region row `row`. */
+function holdsRegionRow(doc: Doc, part: string, sketch: string, row: string): boolean {
+  const timeline = (partOf(doc, part)?.timeline as Json[] | undefined) ?? [];
+  const regions = at(
+    timeline.find((f) => f.id === sketch),
+    'inputs',
+    'regions',
+  );
+  return Array.isArray(regions) && regions.some((r) => (r as Json).id === row);
 }
 
 /** The references a set of profiles writes, the names they need, and the region rows to add first. */

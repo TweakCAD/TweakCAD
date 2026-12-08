@@ -1625,7 +1625,7 @@ export class EvaluationService {
       const loops = [region.outer, ...region.inner].map((c) =>
         polyline(cyclePolyline(sketch.detection.arrangement, c, 1)),
       );
-      return { key, row, loops, ...(row === null ? { detected: { loop: region.loop, holes: region.holes } } : {}) };
+      return { key, row, loops, boundary: { loop: region.loop, holes: region.holes } };
     });
     const externals = sketch.externals.map((e) => ({ id: e.id, shape: e.shape, bounds: e.bounds }));
     return {
