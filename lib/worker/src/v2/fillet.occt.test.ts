@@ -480,6 +480,42 @@ describe('fillet shapes', () => {
     fillet(d2, [smooth], '1 mm');
     expect(evaluate(d2.document()).pauses[0]?.message).toBe('the fillet cannot be built on these edges');
   });
+  it('fillets where a web meets its boss tangentially, ending flush with the web sides', () => {
+    // A lever: Ø40 boss 20 tall, Ø24 boss 14 tall, a web 8 tall between lines tangent to both.
+    const lever = () => {
+      const d = new DocBuilder();
+      const [r1, r2, c] = [20, 12, 100];
+      const a = Math.asin((r1 - r2) / c);
+      const s = d.sketch('xz', (x) => {
+        x.circle(0, 0, r1);
+        x.circle(c, 0, r2);
+        for (const side of [1, -1])
+          x.line(
+            x.point(r1 * Math.sin(a), side * r1 * Math.cos(a)),
+            x.point(c + r2 * Math.sin(a), side * r2 * Math.cos(a)),
+          );
+      });
+      d.extrude({ sketch: s.feature, profiles: [s.region([0, 0])], sides: [{ distance: '20 mm' }] });
+      d.extrude({ sketch: s.feature, profiles: [s.region([c / 2, 0])], sides: [{ distance: '8 mm' }], op: 'join' });
+      d.extrude({ sketch: s.feature, profiles: [s.region([c, 0])], sides: [{ distance: '14 mm' }], op: 'join' });
+      return d;
+    };
+    const d0 = lever();
+    const ev0 = build(d0);
+    // The concave edge where the web's top meets the Ø40 boss ends where the web's sides are tangent
+    // to the boss. The fillet runs round the boss over the web and stops flush with the web's side
+    // planes: it adds the quarter-round section swept round the boss within the web's outline,
+    // 45.664 mm³ by quadrature.
+    const junction = pick(ev0, d0, edgeAt(ev0, d0, [20, 8, 0]));
+    const d = lever();
+    fillet(d, [junction], '2 mm');
+    const ev = build(d);
+    const bodies = all(ev, d).filter((e) => e.kind === 'body');
+    expect(bodies).toHaveLength(1);
+    expect(k.isValid(ev.adapter.handleOf(bodies[0]!.key))).toBe(true);
+    expect(withRole(ev, d, 'blend')).toHaveLength(1);
+    expect(volumeOf(ev, d) - volumeOf(ev0, d0)).toBeCloseTo(45.664, 2);
+  });
 });
 
 describe('fillet pauses', () => {
@@ -539,36 +575,6 @@ describe('fillet pauses', () => {
     const [faulty] = ev.pauses[0]!.entities ?? [];
     expect(ev.pauses[0]!.entities).toHaveLength(1);
     expect(near(ev.adapter.measures(faulty!).midpoint as Vec3, [20, 10, 2.5])).toBe(true);
-  });
-
-  it('pauses in plain words where a web meets its boss tangentially and the edge chain turns convex', () => {
-    // A lever: Ø40 boss 20 tall, Ø24 boss 14 tall, a web 8 tall between lines tangent to both.
-    const lever = () => {
-      const d = new DocBuilder();
-      const [r1, r2, c] = [20, 12, 100];
-      const a = Math.asin((r1 - r2) / c);
-      const s = d.sketch('xz', (x) => {
-        x.circle(0, 0, r1);
-        x.circle(c, 0, r2);
-        for (const side of [1, -1])
-          x.line(
-            x.point(r1 * Math.sin(a), side * r1 * Math.cos(a)),
-            x.point(c + r2 * Math.sin(a), side * r2 * Math.cos(a)),
-          );
-      });
-      d.extrude({ sketch: s.feature, profiles: [s.region([0, 0])], sides: [{ distance: '20 mm' }] });
-      d.extrude({ sketch: s.feature, profiles: [s.region([c / 2, 0])], sides: [{ distance: '8 mm' }], op: 'join' });
-      d.extrude({ sketch: s.feature, profiles: [s.region([c, 0])], sides: [{ distance: '14 mm' }], op: 'join' });
-      return d;
-    };
-    const d0 = lever();
-    const ev0 = build(d0);
-    // The concave edge where the web's top meets the Ø40 boss runs on into the web's convex top edges.
-    const junction = pick(ev0, d0, edgeAt(ev0, d0, [20, 8, 0]));
-    const d = lever();
-    fillet(d, [junction], '2 mm');
-    const { message } = pauseOf(d);
-    expect(message).toBe('the fillet cannot be built on these edges');
   });
 
   it('pauses before the kernel on an edge ending where two bodies touch along a line, naming it', () => {
