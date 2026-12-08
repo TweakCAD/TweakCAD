@@ -80,7 +80,7 @@ import { motionOf } from '../contexts';
 import { runMotion } from '../copies';
 import { updateContexts as recapture } from '../capture';
 import { FreezeError, freezeFeature } from '../freeze';
-import { documentKey, evaluateCached, namesHeld, stepsOf, valuesFor, type Recorded } from './cache';
+import { documentSetup, evaluateCached, namesHeld, stepsOf, valuesFor, type Recorded } from './cache';
 import { EXPORT_DEFAULT_COLOR, PartStyles, inheritable, readProperties, type Properties } from './styles';
 import { asciiStl, binaryStl } from './stl';
 import { meshWhole } from './meshFill';
@@ -646,7 +646,7 @@ export class EvaluationService {
       }
     }
     const previous = this.recorded;
-    const sameDocument = previous !== undefined && previous.documentKey === documentKey(doc);
+    const sameDocument = previous !== undefined && previous.documentKey === documentSetup(doc).key;
     // Every few evaluations that resume from the same shapes, what superseded ones registered is let go.
     if (this.cache && previous && sameDocument && previous.carried >= MAX_CARRIED) this.sweep(previous);
     const afresh = !this.cache

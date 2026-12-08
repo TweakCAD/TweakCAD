@@ -8,9 +8,10 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { make_gcs_wrapper, type GcsWrapper } from '@salusoft89/planegcs';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OcctKernel } from 'occt-wasm';
 import { canonicalize, type JsonValue } from '@tweakcad/format';
+import type * as Format from '@tweakcad/format';
 import { BASE, attachmentModels, type Params } from '../attachmentDocs';
 import { Docs } from '../assemblyDocs';
 import { evaluateDocument, type Evaluation } from '../evaluate';
@@ -19,6 +20,19 @@ import { BUILD_STOPPED, evaluateSliced } from './slicing';
 import type { Json } from '../context';
 import { EvaluationService } from './service';
 import { evaluateCached } from './cache';
+
+/** How many times the document reader has run, to show what a sliced build reads once. */
+const reads = vi.hoisted(() => ({ count: 0 }));
+vi.mock('@tweakcad/format', async (original) => {
+  const format = await original<typeof Format>();
+  return {
+    ...format,
+    readDocument: (...args: Parameters<typeof format.readDocument>) => {
+      reads.count++;
+      return format.readDocument(...args);
+    },
+  };
+});
 
 let k: OcctKernel;
 let gcs: GcsWrapper;
@@ -123,6 +137,19 @@ describe('a build that gives way at feature boundaries', { timeout: 300_000 }, (
       expect(display.pauses).toEqual([]);
       const ev = fresh(structuredClone(doc));
       expect(fingerprint(service.evaluation as Evaluation, base.d.partId)).toEqual(fingerprint(ev, base.d.partId));
+    } finally {
+      service.release();
+    }
+  });
+
+  it('reads the document once for the whole build, not once a slice', async () => {
+    const service = new EvaluationService(k, gcs);
+    try {
+      const doc = structuredClone(models.documentOf(models.model(BASE)));
+      reads.count = 0;
+      const { slices } = await sliced(service, doc);
+      expect(slices).toBeGreaterThan(20);
+      expect(reads.count).toBe(1);
     } finally {
       service.release();
     }

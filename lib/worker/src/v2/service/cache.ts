@@ -197,7 +197,11 @@ export class RecordingNames extends NameTable {
 
   /** A document's table; malformed or mismatched entries are refused. */
   static load(table: unknown): RecordingNames {
-    const checked = NameTable.fromJson(table);
+    return RecordingNames.from(NameTable.fromJson(table));
+  }
+
+  /** A table already checked (`NameTable.fromJson`), to record on. */
+  static from(checked: NameTable): RecordingNames {
     const names = new RecordingNames();
     for (const name of Object.values(checked.toJson())) NameTable.prototype.intern.call(names, name);
     return names;
@@ -401,6 +405,42 @@ export interface CachedOptions {
   slice?: () => boolean;
 }
 
+/**
+ * What an evaluation reads of a document before it builds anything: the
+ * reader's findings and the features they pause, the document-wide key, the
+ * name table, and the keys of its features as they are taken over. The same
+ * for every evaluation of the same document object (each slice of a build
+ * that gives way, `EvaluateOptions.slice`), so read once per document;
+ * the document must not change afterwards, as `EvaluationService.evaluate`
+ * asks anyway.
+ */
+interface DocumentSetup {
+  diagnostics: ReturnType<typeof readDocument>['diagnostics'];
+  unread: Map<Json, string>;
+  key: string;
+  names: NameTable;
+  featureKeys: Map<Json, string>;
+}
+
+const setups = new WeakMap<Json, DocumentSetup>();
+
+/** `doc`'s setup (`DocumentSetup`), read at its first evaluation. */
+export function documentSetup(doc: Json): DocumentSetup {
+  let setup = setups.get(doc);
+  if (!setup) {
+    const diagnostics = readDocument(doc).diagnostics;
+    setup = {
+      diagnostics,
+      unread: readerPauses(doc, diagnostics),
+      key: documentKey(doc),
+      names: NameTable.fromJson(doc.names),
+      featureKeys: new Map(),
+    };
+    setups.set(doc, setup);
+  }
+  return setup;
+}
+
 /** The ordinal of the feature a part row is rolled back to just before; undefined at the end. */
 function rollbackOrdinal(row: Json): number | undefined {
   const before = (row.rollback as Json | undefined)?.before as Json | undefined;
@@ -422,12 +462,11 @@ export function evaluateCached(
 ): Recorded {
   const { progress } = options;
   const values = new RecordingValues(doc);
-  const names = RecordingNames.load(doc.names);
-  const docNames = NameTable.fromJson(doc.names);
+  const setup = documentSetup(doc);
+  const names = RecordingNames.from(setup.names);
+  const docNames = setup.names;
   const assets = new AssetReads(isPlainObject(doc.assets) ? doc.assets : {});
-  const diagnostics = readDocument(doc).diagnostics;
-  const unread = readerPauses(doc, diagnostics);
-  const key = documentKey(doc);
+  const { diagnostics, unread, key } = setup;
   const from = previous && previous.documentKey === key ? previous : undefined;
   const misses: string[] = [];
   const order: string[] = [];
@@ -438,7 +477,7 @@ export function evaluateCached(
   const sources = from
     ? [from, ...(other && other !== from && other.documentKey === key && other.adapter === adapter ? [other] : [])]
     : [];
-  const keyOf = new Map<Json, string>();
+  const keyOf = setup.featureKeys;
   const featureKeyOf = (feature: Json) => {
     let k = keyOf.get(feature);
     if (k === undefined) keyOf.set(feature, (k = featureKey(values, docNames, feature).key));
