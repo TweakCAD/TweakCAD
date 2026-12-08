@@ -610,6 +610,46 @@ describe('a panel closed while its preview builds', () => {
     expect(evaluator.calls.at(-1)?.doc).toBe(committed);
   });
 
+  it('Cancel after the preview is shown builds nothing of the preview, whatever order the panel lets go in', async () => {
+    const evaluator = new RestartableEvaluator();
+    const doc = threeFeatures();
+    const scheduler = await open(evaluator, { document: doc });
+    // The preview is built and shown: nothing runs in the worker.
+    await evaluator.finish();
+    expect(scheduler.evaluatingNow).toBe(false);
+    const before = evaluator.calls.length;
+    // Cancel: the panel names no state, then drops its preview, in one go.
+    scheduler.setBefore(null);
+    scheduler.setPreview(null);
+    await wait(STOP_AFTER * 3);
+    // Only the document as it is builds; the preview, unrolled, never does.
+    expect(evaluator.calls.slice(before).map((c) => c.doc)).toEqual([doc]);
+    expect(evaluator.restarts).toBe(0);
+  });
+
+  it('Cancel during previews made pick after pick stops the worker, and the badge times the build after it from its start', async () => {
+    const evaluator = new RestartableEvaluator();
+    const doc = threeFeatures();
+    const scheduler = await open(evaluator, { document: doc });
+    // Picks: each preview replaces the one building, which the worker stops.
+    for (const thickness of ['1 mm', '3 mm']) {
+      scheduler.setPreview(withNew(doc, { thickness }));
+      await wait(STOP_AFTER * 3);
+    }
+    const restarts = evaluator.restarts;
+    const busySince = scheduler.store.getState().busySince as number;
+    await wait(STOP_AFTER);
+    // Cancel: the preview building stops, and the document as it was builds.
+    scheduler.setBefore(null);
+    scheduler.setPreview(null);
+    await wait(STOP_AFTER * 3);
+    expect(evaluator.restarts).toBe(restarts + 1);
+    expect(evaluator.calls.at(-1)?.doc).toBe(doc);
+    expect(scheduler.store.getState().busySince).toBeGreaterThan(busySince);
+    await evaluator.finish();
+    expect(scheduler.store.getState()).toMatchObject({ evaluating: false, busySince: null });
+  });
+
   it('a preview that ends soon after Cancel is not stopped', async () => {
     const evaluator = new RestartableEvaluator();
     const doc = threeFeatures();

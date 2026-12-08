@@ -549,6 +549,8 @@ export class RebuildScheduler {
         this.kept = null;
         // Parts shown early belong to the build they came from.
         if (this.store.getState().early) this.store.setState({ early: null });
+        // The badge times the build running now, not those before it that a newer one replaced or a restart ended.
+        this.store.setState({ busySince: Date.now() });
         this.evaluatingNow = true;
         this.current = request;
         this.building = null;
