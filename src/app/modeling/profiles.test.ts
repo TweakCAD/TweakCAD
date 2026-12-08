@@ -121,27 +121,29 @@ describe('ProfileRow', () => {
 });
 
 describe('toggleProfile', () => {
-  it('counts every click when the picks of two clicks overlap', async () => {
+  it("takes a detected region's boundary from the display, so a click never waits for a build", async () => {
+    const detected = (curve: string) => ({ loop: [{ curve, reversed: false }], holes: { set: [] } }) as never;
     const display = displayWith({
       regions: [
-        { key: 7, row: null, loops: [square(0, 0, 10, 10)] },
-        { key: 9, row: null, loops: [square(20, 0, 30, 10)] },
+        { key: 7, row: null, loops: [square(0, 0, 10, 10)], detected: detected('a') },
+        { key: 9, row: null, loops: [square(20, 0, 30, 10)], detected: detected('b') },
       ],
     });
-    const waiting: (() => void)[] = [];
     let n = 0;
+    // The worker is busy with a build that does not end: nothing asked of it is answered.
     const services = {
       display: { getState: () => ({ display }) },
       editor: { newId: () => `reg_${++n}` },
-      pick: ({ key }: { key: number }) =>
-        new Promise((resolve) => waiting.push(() => resolve({ region: { sketch: 'feat_s', loop: [key], holes: [] } }))),
+      pick: () => new Promise(() => undefined),
     } as unknown as AppServices;
     let profiles: ExtrudeProfile[] = [];
-    const first = toggleProfile(services, 'part_1', profiles, 7);
-    const second = toggleProfile(services, 'part_1', profiles, 9);
-    waiting[1]!();
-    waiting[0]!();
-    for (const r of [await second, await first]) if (r && 'toggle' in r) profiles = r.toggle(profiles);
-    expect(profiles.map((p) => ('detected' in p ? p.detected?.loop : null))).toEqual([[9], [7]]);
+    for (const key of [7, 9]) {
+      const r = await toggleProfile(services, 'part_1', profiles, key);
+      if (r && 'toggle' in r) profiles = r.toggle(profiles);
+    }
+    expect(profiles.map((p) => ('detected' in p ? [p.row, p.detected?.loop] : null))).toEqual([
+      ['reg_1', [{ curve: 'a', reversed: false }]],
+      ['reg_2', [{ curve: 'b', reversed: false }]],
+    ]);
   });
 });
