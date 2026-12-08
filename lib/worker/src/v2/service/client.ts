@@ -11,6 +11,7 @@ import type { FcstdExport } from '../fcstd/export';
 import type { ImportFormat, ImportedShape, ImportProgress } from './importShape';
 import type { SurfaceSpec } from './onSurfaces';
 import { diffDocs } from './docPatch';
+import { BUILD_STOPPED } from './slicing';
 import type {
   BeforeScope,
   BodiesBefore,
@@ -119,6 +120,16 @@ export class MeshStore {
     if (this.recent.length > KEPT_DISPLAYS) this.recent.shift();
     for (const id of this.geometries.keys()) if (!this.recent.some((r) => r.has(id))) this.geometries.delete(id);
     return display;
+  }
+}
+
+/**
+ * How an evaluate ends when `ServiceClient.stopBuild` stopped it at a
+ * feature boundary: the worker kept what it built, for the next evaluate.
+ */
+export class BuildStopped extends Error {
+  constructor() {
+    super(BUILD_STOPPED);
   }
 }
 
@@ -276,17 +287,32 @@ export class ServiceClient {
     const before = this.sent;
     const id = ++this.sends;
     this.sent = { doc, id };
-    if (before) {
-      const changed = await this.#api.evaluateChange(
-        before.id,
-        diffDocs(before.doc, doc),
-        id,
-        options,
-        this.progress.start(),
-      );
-      if (changed) return changed;
+    try {
+      if (before) {
+        const changed = await this.#api.evaluateChange(
+          before.id,
+          diffDocs(before.doc, doc),
+          id,
+          options,
+          this.progress.start(),
+        );
+        if (changed) return changed;
+      }
+      return await this.#api.evaluate(doc as Record<string, unknown>, options, this.progress.start(), id);
+    } catch (e) {
+      if (e instanceof Error && !(e instanceof WorkerRestarted) && e.message === BUILD_STOPPED)
+        throw new BuildStopped();
+      throw e;
     }
-    return this.#api.evaluate(doc as Record<string, unknown>, options, this.progress.start(), id);
+  }
+
+  /**
+   * Ends the evaluate the worker is running at its next feature boundary:
+   * it fails with `BuildStopped`, and the worker keeps what it built. A
+   * single feature that runs on is ended only by `restart`.
+   */
+  stopBuild(): void {
+    this.#api.stopBuild().catch(() => undefined);
   }
 
   pick(target: PickTarget, options?: PickOptions): Promise<Picked | null> {
