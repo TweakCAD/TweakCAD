@@ -4,10 +4,10 @@
  * answer fails here first. Expected values come from the models' own numbers.
  */
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { BooleanOp, OcctKernel, type EvolutionData, type ShapeHandle } from 'occt-wasm';
+import { BooleanOp, OcctError, OcctKernel, type EvolutionData, type ShapeHandle } from 'occt-wasm';
 import type { OperationHistory, ShapeKey, ShapeRef, Vec3 } from '@tweakcad/format';
 import { HASH_BOUND, NamingAdapter, NamingAdapterError } from './namingAdapter.ts';
-import { cross, dot, firstClearPoint, sub } from './namingAdapterGeometry.ts';
+import { agreedSign, cross, distance, dot, firstClearPoint, sub } from './namingAdapterGeometry.ts';
 import { sampleSequence } from '@tweakcad/format';
 
 let k: OcctKernel;
@@ -1599,5 +1599,115 @@ describe('retain', () => {
     a.addShape(box(2, 0, 0, 1, 1, 1));
     a.retain((ref) => ref !== one);
     expect(() => a.addShape(box(4, 0, 0, 1, 1, 1))).not.toThrow();
+  });
+});
+
+describe('the normal side of a point', () => {
+  const CONFUSION = 1e-7;
+  const xyz = (p: Vec3) => ({ x: p[0], y: p[1], z: p[2] });
+  const toVec = (p: { x: number; y: number; z: number }): Vec3 => [p.x, p.y, p.z];
+  const unlessRefused = <T>(project: () => T): T | undefined => {
+    try {
+      return project();
+    } catch (e) {
+      if (e instanceof OcctError) return undefined;
+      throw e;
+    }
+  };
+  const wrap = (value: number, min: number, max: number): number => {
+    let w = value;
+    while (w < min - CONFUSION) w += 2 * Math.PI;
+    while (w > max + CONFUSION) w -= 2 * Math.PI;
+    return w;
+  };
+
+  /** 9.6 taken at every candidate closest point of the face, none left out: the side the adapter must give. */
+  const everyCandidate = (point: Vec3, face: ShapeHandle): 1 | -1 | 0 | null => {
+    const foot = unlessRefused(() => toVec(k.projectPointOnFace(face, xyz(point))));
+    if (foot && distance(point, foot) <= CONFUSION) return 0;
+    const type = k.surfaceType(face);
+    const onFace = (q: Vec3): boolean => {
+      const { uMin, uMax, vMin, vMax } = k.uvBounds(face);
+      const uv = unlessRefused(() => k.uvFromPoint(face, xyz(q)));
+      if (!uv) return false;
+      const u = ['cylinder', 'cone', 'sphere', 'torus'].includes(type) ? wrap(uv.u, uMin, uMax) : uv.u;
+      const v = type === 'torus' ? wrap(uv.v, vMin, vMax) : uv.v;
+      return k.classifyPointOnFace(face, u, v) !== 'out';
+    };
+    const candidates: Vec3[] = [];
+    if (foot && onFace(foot)) candidates.push(foot);
+    for (const edge of k.getSubShapes(face, 'edge')) {
+      if (k.curveLength(edge) <= CONFUSION) continue;
+      const on = unlessRefused(() => toVec(k.projectPointOnEdge(edge, xyz(point)).point));
+      if (on) candidates.push(on);
+    }
+    for (const vertex of k.getSubShapes(face, 'vertex')) candidates.push(toVec(k.vertexPosition(vertex)));
+    const nearest = Math.min(...candidates.map((q) => distance(point, q)));
+    const vertex = k.makeVertex(...point);
+    if (nearest > k.distanceBetween(vertex, face) + CONFUSION) return null;
+    return agreedSign(
+      candidates
+        .filter((q) => distance(point, q) <= nearest + CONFUSION)
+        .map((q) => {
+          const normal = unlessRefused(() => {
+            const { u, v } = k.uvFromPoint(face, xyz(q));
+            return toVec(k.surfaceNormal(face, u, v));
+          });
+          if (!normal) return 0;
+          const side = dot(sub(point, q), normal);
+          return side > 0 ? 1 : side < 0 ? -1 : 0;
+        }),
+    );
+  };
+
+  /** A slab whose side is a B-spline swept straight, as an extruded text glyph's is. */
+  const glyph = (): ShapeHandle => {
+    const curve = k.interpolatePoints([
+      { x: 10, y: 0, z: 0 },
+      { x: 6, y: 4, z: 0 },
+      { x: 2, y: 1, z: 0 },
+      { x: 0, y: 0, z: 0 },
+    ]);
+    return k.extrude(
+      k.makeFace(k.makeWire([curve, k.makeLineEdge({ x: 0, y: 0, z: 0 }, { x: 10, y: 0, z: 0 })])),
+      0,
+      0,
+      0.6,
+    );
+  };
+
+  it.each([
+    ['a box', () => box(0, 0, 0, 10, 20, 30)],
+    ['a cylinder', () => k.makeCylinder(5, 10)],
+    ['a cone', () => k.makeCone(5, 2, 10)],
+    ['a sphere', () => k.makeSphere(7)],
+    ['a torus', () => k.makeTorus(20, 3)],
+    ['an extruded spline', glyph],
+    ['a box with a bore', () => k.cut(box(-10, -10, 0, 20, 20, 10), k.makeCylinder(4, 10))],
+  ])('of every face of %s is the one every candidate closest point gives', { timeout: 120_000 }, (_, make) => {
+    start();
+    const solid = make();
+    const ref = adapter.addShape(solid);
+    const b = k.getBoundingBox(solid);
+    const steps = [-0.7, -0.05, 0.13, 0.5, 0.91, 1.3];
+    const points = steps.flatMap((a) =>
+      steps.flatMap((c) =>
+        steps.map((e): Vec3 => [
+          b.xmin + a * (b.xmax - b.xmin),
+          b.ymin + c * (b.ymax - b.ymin),
+          b.zmin + e * (b.zmax - b.zmin),
+        ]),
+      ),
+    );
+    let signs = 0;
+    for (const face of adapter.topology(ref).faces) {
+      const handle = adapter.handleOf(face);
+      for (const point of points) {
+        const side = adapter.side(point, face, 'normal');
+        expect([point, side]).toEqual([point, everyCandidate(point, handle)]);
+        if (side === 1 || side === -1) signs++;
+      }
+    }
+    expect(signs).toBeGreaterThan(0);
   });
 });
