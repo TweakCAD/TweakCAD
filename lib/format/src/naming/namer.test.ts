@@ -11,6 +11,7 @@ import { NamedState } from './state';
 const F_BOX = 'feat_aaaaaaaaaaaaaaaaaaaaaaaaaa';
 const F_TOOL = 'feat_aeaqcaibaeaqcaibaeaqcaibae';
 const F_CUT = 'feat_aiaqeaibaiaqeaibaiaqeaibai';
+const F_FAR = 'feat_amaqgaibamaqgaibamaqgaibam';
 
 const empty = () => ({ kept: [], modified: new Map<ShapeKey, ShapeKey[]>(), deleted: [], added: [] });
 
@@ -43,14 +44,23 @@ function nameBox(
   return namer.finish([{ solid: box.solid, from: { create: [{ index: 0 }] } }]);
 }
 
-/** Box 0..10 with a slot tool 4.9..5.1 cut through it in x, keys from `base`. */
-function slotted(base: number) {
+/**
+ * Box 0..10 with a slot tool 4.9..5.1 cut through it in x, keys from `base`.
+ * With `far`, the tool has a second lump at x 20..22 that meets no target;
+ * `dividers` chooses the tool faces the cut divides by (all of the slot's by default).
+ */
+function slotted(
+  base: number,
+  o: { far?: boolean; dividers?: (tool: FakeBox, far: FakeBox | null) => ShapeKey[] } = {},
+) {
   const kernel = new FakeKernel();
   const names = new NameTable();
   const box = addBox(kernel, 'box', base, [0, 0, 0], [10, 10, 10]);
   const tool = addBox(kernel, 'tool', base + 100, [4.9, -1, -1], [5.1, 11, 11]);
+  const far = o.far ? addBox(kernel, 'far', base + 400, [20, 0, 0], [22, 10, 10]) : null;
   let state = nameBox(kernel, names, NamedState.empty(), box, F_BOX, 0);
   state = nameBox(kernel, names, state, tool, F_TOOL, 1);
+  if (far) state = nameBox(kernel, names, state, far, F_FAR, 2);
   const beforeCut = state;
 
   const a = addBox(kernel, 'a', base + 200, [0, 0, 0], [4.9, 10, 10]);
@@ -83,7 +93,7 @@ function slotted(base: number) {
       facesFromFace: new Map(),
       facesFromEdge: new Map(),
     },
-    { outputs: [], dividers: Object.values(tool.faces) },
+    { outputs: [], dividers: o.dividers?.(tool, far) ?? Object.values(tool.faces) },
   );
   state = namer.finish([
     { solid: a.solid, from: { carry: ['box'] } },
@@ -182,6 +192,28 @@ describe('naming', () => {
     const pieceRecord = writeRecord(withCut.state.get(withCut.a.faces['+y'])!, withCut.state, withCut.kernel);
     const found = resolve(pieceRecord, withCut.beforeCut, withCut.kernel);
     expect(found).toEqual({ outcome: 'same', entities: [withCut.beforeCut.get(withCut.box.faces['+y'])] });
+  });
+
+  it('finds a piece named against every tool lump by a build that divides only by the lump meeting it, or asks; never another piece', () => {
+    const every = (tool: FakeBox, far: FakeBox | null) => [...Object.values(tool.faces), ...Object.values(far!.faces)];
+    const meeting = (tool: FakeBox) => Object.values(tool.faces);
+    const old = slotted(100, { far: true, dividers: every });
+    const now = slotted(5000, { far: true, dividers: meeting });
+    for (const piece of ['a', 'b'] as const) {
+      const record = writeRecord(old.state.get(old[piece].faces['+y'])!, old.state, old.kernel);
+      // The old name holds sides against the far lump too; the new names do not.
+      expect(record.branch[0]?.side.length).toBeGreaterThan(
+        now.state.get(now[piece].faces['+y'])!.branch[0]!.side.length,
+      );
+      expect(resolve(record, now.state, now.kernel)).toEqual({
+        outcome: 'same',
+        entities: [now.state.get(now[piece].faces['+y'])],
+      });
+    }
+    // Where the faces both builds divide by do not tell the pieces apart, the old name asks.
+    const blind = slotted(7000, { far: true, dividers: (tool) => [tool.faces['+y'], tool.faces['-y']] });
+    const record = writeRecord(old.state.get(old.a.faces['+y'])!, old.state, old.kernel);
+    expect(resolve(record, blind.state, blind.kernel).outcome).toBe('ask');
   });
 
   it('keeps a joined tool face findable through its alias', () => {
