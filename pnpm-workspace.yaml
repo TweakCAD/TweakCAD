@@ -40,9 +40,9 @@ allowBuilds:
 # Each entry here is a deliberate waiver of that protection, so each one needs a
 # reason and should be removed once the version ages past the window.
 minimumReleaseAgeExclude:
-  # The kernel is our own build of occt-wasm (TweakCAD/occt-wasm, branch
-  # tweakcad: upstream 5.24.1 on OCCT 8.0.2, with no patches of its own),
-  # published 2026-12-03 by the fork's release workflow with npm provenance and
+  # The kernel is our own build of occt-wasm (TweakCAD/occt-wasm, tag
+  # v5.26.0-tweakcad.1: upstream 5.26.0 on our OCCT fork with its patches),
+  # published 2026-12-08 by the fork's release workflow with npm provenance and
   # adopted the same day, after its tarball passed our tests. Waiting adds
   # nothing to that. Drop this entry once it is no longer new.
-  - '@tweakcad/occt-wasm@5.24.1-tweakcad.1'
+  - '@tweakcad/occt-wasm@5.26.0-tweakcad.1'
