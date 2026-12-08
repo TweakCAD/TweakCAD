@@ -460,7 +460,7 @@ export function writeFeature(
 ): CommandResult {
   const label = target.base
     ? `Edit ${String(findFeature(editor.document, target.feature)?.name ?? baseName)}`
-    : `Add ${target.name ?? baseName}`;
+    : `Add ${built.name ?? target.name ?? baseName}`;
   const check = (r: CommandResult): void => {
     if (!r.ok) throw new CommandError(r.error.code, r.error.message);
   };

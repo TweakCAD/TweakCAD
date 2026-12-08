@@ -277,6 +277,7 @@ interface FeatureRecord {
   effects: Effect[];
   pauses: Pause[];
   stale: Pause[];
+  warnings: Pause[];
   /** Names it was the first to intern. */
   names: [string, JsonValue][];
   /** The part as it stood after it. */
@@ -522,6 +523,7 @@ export function evaluateCached(
         values.apply(kept.effects);
         e.pauses.push(...kept.pauses);
         e.stale.push(...kept.stale);
+        e.warnings.push(...kept.warnings);
         names.adopt(kept.names);
         list[i] = kept;
       }
@@ -565,6 +567,7 @@ export function evaluateCached(
         effects,
         pauses: s.pauses,
         stale: s.stale,
+        warnings: s.warnings,
         names: names.order.slice(mark).map((h) => [h, names.get(h) as JsonValue]),
         after: s.after,
       };

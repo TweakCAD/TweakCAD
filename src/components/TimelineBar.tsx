@@ -55,6 +55,8 @@ export interface TimelineFeature {
    * to the global feature-by-id map.
    */
   blockedByLabel?: string;
+  /** Set when it built, but with something to say (a join that met no body): amber, with this in the tooltip. */
+  warningMessage?: string;
   /** A composite's own features, shown when the composite is opened. */
   children?: TimelineFeature[];
 }
@@ -269,7 +271,8 @@ export function TimelineBar({
 
     // Status-driven border + corner dot. failed / blocked override
     // the selection ring color so the user sees the problem first.
-    const statusBorderColor = status === 'failed' ? T.danger : status === 'blocked' ? T.warning : null;
+    const warned = status === 'success' && feature.warningMessage !== undefined;
+    const statusBorderColor = status === 'failed' ? T.danger : status === 'blocked' || warned ? T.warning : null;
 
     // Tooltip lines: 1) base "<name> (<type>)", 2) status-specific
     // detail (error message for failed, upstream attribution for
@@ -281,6 +284,9 @@ export function TimelineBar({
       tooltipLines.push(`Blocked by ${feature.blockedByLabel}`);
     } else if (status === 'suppressed') {
       tooltipLines.push('Suppressed');
+    } else if (warned) {
+      const w = feature.warningMessage as string;
+      tooltipLines.push(w.charAt(0).toUpperCase() + w.slice(1));
     }
     if (feature.frozen) tooltipLines.push('Frozen');
     tooltipLines.push('Right-click for options');

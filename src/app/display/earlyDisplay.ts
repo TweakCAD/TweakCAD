@@ -146,6 +146,7 @@ export function earlyDisplay(early: EarlyParts, doc: Json): Display {
     entities: [],
     pauses: [],
     stale: [],
+    warnings: [],
     outOfDate: [],
     timing: { evaluate: 0, display: 0, resumed: 0 },
   };

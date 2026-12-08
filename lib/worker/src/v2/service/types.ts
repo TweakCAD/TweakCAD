@@ -265,6 +265,8 @@ export interface Display {
   entities: EntityInfo[];
   pauses: Pause[];
   stale: Pause[];
+  /** Features that built, with what the user should know of how (a join whose tool met no body). */
+  warnings: Pause[];
   outOfDate: { part: string; context: string; reason: string }[];
   /**
    * Milliseconds spent evaluating and building the display, how many

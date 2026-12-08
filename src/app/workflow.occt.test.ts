@@ -1047,7 +1047,7 @@ describe('an assembly edit: a part made in place, hinged and turned', { timeout:
       ids: seededIds(13),
       name: () => 'assembly',
     });
-    const base = box(s, '60', '10', '5');
+    const base = box(s, '60', '10', '0');
     await settled(s);
 
     expect((await newAssembly(s)).ok).toBe(true);
@@ -1056,7 +1056,7 @@ describe('an assembly edit: a part made in place, hinged and turned', { timeout:
     const arm = activePartOf(s.editor.document, s.app.getState().focus) as string;
     expect(arm).not.toBe(base);
     // In place: the new part takes the feature, and the assembly shows.
-    expect(box(s, '40', '6', '3')).toBe(arm);
+    expect(box(s, '40', '6', '0')).toBe(arm);
     finishInPlace(s);
     expect(s.app.getState().focus).toBeNull();
     let d = await settled(s);

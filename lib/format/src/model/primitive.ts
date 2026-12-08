@@ -20,7 +20,7 @@ const UNSPECIFIED = ['wedge', 'prism', 'pyramid'];
 /** `core.primitive` (appendix A), typeVersion 1. */
 function readPrimitiveInputs(r: Reader, values: ValueIndex, inputs: Json, path: string, scope: Scope): void {
   const c: InputContext = { r, values, scope };
-  const o = r.object(inputs, path, { required: ['shape', 'frame', 'operation'] });
+  const o = r.object(inputs, path, { required: ['shape', 'frame', 'operation'], optional: ['anchor'] });
   if (!o) return;
   const shape = r.union(o.shape, child(path, 'shape'), [...Object.keys(SHAPES), ...UNSPECIFIED]);
   const fields = shape && SHAPES[shape.tag];
@@ -33,6 +33,11 @@ function readPrimitiveInputs(r: Reader, values: ValueIndex, inputs: Json, path: 
   }
   readAttachedFrame(c, o.frame, child(path, 'frame'));
   readOperation(c, o.operation, child(path, 'operation'));
+  // Optional: where the frame's origin lies on the shape; absent is its centre.
+  if (o.anchor !== undefined) {
+    const anchor = r.union(o.anchor, child(path, 'anchor'), ['centre', 'base']);
+    if (anchor) r.object(anchor.payload, anchor.path, { required: [] });
+  }
 }
 
 registerFeatureType('core.primitive', { versions: [1], readInputs: readPrimitiveInputs });

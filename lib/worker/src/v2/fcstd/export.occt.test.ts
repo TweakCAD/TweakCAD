@@ -15,6 +15,8 @@ import { complete, importFcstd } from '@tweakcad/fcstd-import';
 import { findChild, parseXml } from '../../../../fcstd-import/src/xml';
 import { EvaluationService } from '../service/service';
 import type { Display } from '../service/types';
+import { DocBuilder } from '../docBuilder';
+import { cylinder } from '../primitivesDocs';
 
 type Json = Record<string, unknown>;
 
@@ -451,5 +453,18 @@ describe('FreeCAD export of parameters', { timeout: 120_000 }, () => {
       importFcstd(out.bytes, { ids: seededIds(5), writer: { app: 'test', version: '0' }, now: '2026-11-06T00:00:00Z' })
         .ok,
     ).toBe(true);
+  });
+});
+
+describe('FreeCAD export of primitives', { timeout: 120_000 }, () => {
+  it('writes one on its base and one centred where the document builds them', async () => {
+    for (const anchor of ['base', undefined] as const) {
+      const d = new DocBuilder();
+      cylinder(d, 5, 40, { at: [0, 0, 3], ...(anchor ? { anchor } : {}) });
+      const { out, box, back } = await roundTrip(d.document());
+      expect(written(out.bytes, 'PartDesign::AdditiveCylinder')).toBeDefined();
+      expect(box?.[2]).toBeCloseTo(anchor ? 3 : -17, 3);
+      back?.forEach((x, n) => expect(x).toBeCloseTo(box?.[n] as number, 3));
+    }
   });
 });

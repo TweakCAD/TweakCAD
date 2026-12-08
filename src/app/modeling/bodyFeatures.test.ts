@@ -8,6 +8,7 @@ import {
   buildPattern,
   CIRCULAR_DISTRIBUTIONS,
   clickBooleanBody,
+  clickedIn,
   COPY_OPS,
   DIRECTION_TYPES,
   newBooleanForm,
@@ -54,6 +55,27 @@ describe('the Combine panel', () => {
     }, form);
     expect(ranged.target).toEqual(body(1));
     expect(ranged.tools.map((t) => t.label)).toEqual(['Body 2', 'Body 3']);
+  });
+
+  it('takes a click as the list showed it: two clicks made before the first lands do not undo each other', () => {
+    const shown = { target: body(1), tools: [body(2)] };
+    // Body 3 clicked twice while its first pick waits for a preview: both add it.
+    let form: { target: PickedRef | null; tools: PickedRef[] } = shown;
+    for (let i = 0; i < 2; i++) {
+      const next = clickBooleanBody(form, body(3), 'tools', false, shown.tools);
+      if (typeof next !== 'string') form = next;
+    }
+    expect(form.tools.map((t) => t.label)).toEqual(['Body 2', 'Body 3']);
+    // Body 2, shown picked, clicked twice the same way: both drop it.
+    for (let i = 0; i < 2; i++) {
+      const next = clickBooleanBody(form, body(2), 'tools', false, shown.tools);
+      if (typeof next !== 'string') form = next;
+    }
+    expect(form.tools.map((t) => t.label)).toEqual(['Body 3']);
+    // The same rule for a copied list (Pattern, Mirror).
+    const seen = [body(4)];
+    expect(clickedIn(seen, clickedIn(seen, seen, body(5)), body(5)).map((b) => b.label)).toEqual(['Body 4', 'Body 5']);
+    expect(clickedIn(seen, clickedIn(seen, seen, body(4)), body(4))).toEqual([]);
   });
 
   it('offers Join, Cut and Intersect as one Operation', () => {

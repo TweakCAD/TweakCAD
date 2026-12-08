@@ -61,6 +61,7 @@ import {
   SHAPE_NAMES,
   buildPrimitive,
   newPrimitiveForm,
+  type PrimitiveForm,
   type PrimitiveShape,
 } from '../app/modeling/primitive';
 import { sketchesOf } from '../app/modeling/profiles';
@@ -619,7 +620,8 @@ export async function featurePrimitive(ctx: AiContext, args: Args): Promise<Json
   const doc = editor.document;
   const part = partArg(ctx, args.part);
   const shape = oneOf<PrimitiveShape>(args, 'shape', ['box', 'cylinder', 'sphere', 'cone', 'torus'], 'box');
-  const form = newPrimitiveForm(shape);
+  // The tool places a primitive by its centre, as its description says.
+  const form: PrimitiveForm = { ...newPrimitiveForm(shape), anchor: 'centre' };
   for (const f of SHAPE_FIELDS[shape])
     form.dims[f.field] = exprArg(args, f.field, 'mm', withDefaultUnit(f.initial, 'mm'));
   [form.x, form.y, form.z] = vectorArg(args, 'position', 'mm', ['0 mm', '0 mm', '0 mm']) as [string, string, string];

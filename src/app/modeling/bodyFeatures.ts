@@ -593,7 +593,7 @@ export interface MirrorForm {
   operation: 'new' | 'join';
 }
 
-/** A new mirror: of bodies, in the XY plane, joined back to them. */
+/** A new mirror: of bodies, in the XY plane, each copy joined to the bodies mirrored. */
 export const newMirrorForm = (): MirrorForm => ({
   of: 'bodies',
   items: [],
@@ -615,7 +615,13 @@ export function buildMirror(_doc: Doc, target: FeatureTarget, form: MirrorForm, 
       ...(target.base ?? {}),
       of: { [form.of]: of.set },
       plane: form.plane.reference,
-      operation: operationInput(values, at(target.base, 'operation'), form.operation),
+      // A join welds each copy to the bodies mirrored, never to another body a copy meets.
+      operation: operationInput(
+        values,
+        at(target.base, 'operation'),
+        form.operation,
+        form.of === 'bodies' ? form.items : undefined,
+      ),
     },
     names: namesOf([...form.items, form.plane]),
   };
@@ -761,7 +767,8 @@ export const BOOLEAN_OPS: { id: BooleanOp; label: string; title: string }[] = [
 /**
  * A body clicked in the Combine panel: with the target slot armed it
  * becomes the target (and leaves the tools); otherwise it is added to the
- * tools, or dropped from them when it is there already; with `add` (a
+ * tools, or dropped from them when it was there as the tools showed when
+ * the click was made (`seen`, by default the tools now); with `add` (a
  * range of browser rows) a body already picked stays as it is. The target
  * is not a tool; a string says why the click changed nothing.
  */
@@ -770,14 +777,29 @@ export function clickBooleanBody(
   body: PickedRef,
   armed: 'target' | 'tools',
   add = false,
+  seen: readonly PickedRef[] = form.tools,
 ): Pick<BooleanForm, 'target' | 'tools'> | string {
   if (armed === 'target')
     return { target: body, tools: form.tools.filter((t) => !sameReference(t.reference, body.reference)) };
   if (form.target && sameReference(form.target.reference, body.reference))
     return add ? { target: form.target, tools: form.tools } : 'That body is the target';
-  const present = form.tools.find((t) => sameReference(t.reference, body.reference));
-  if (present && add) return { target: form.target, tools: form.tools };
-  return { target: form.target, tools: present ? form.tools.filter((t) => t !== present) : [...form.tools, body] };
+  return { target: form.target, tools: add ? addedTo(form.tools, body) : clickedIn(seen, form.tools, body) };
+}
+
+/** `list` with `pick` added, unless it is there already. */
+function addedTo(list: readonly PickedRef[], pick: PickedRef): PickedRef[] {
+  return list.some((p) => sameReference(p.reference, pick.reference)) ? [...list] : [...list, pick];
+}
+
+/**
+ * A pick list after a click on `pick`, taken as the list showed it when
+ * the click was made (`seen`): dropped from `now` when `seen` held it,
+ * added otherwise. Clicks made while a pick still waits for a build do not
+ * undo each other.
+ */
+export function clickedIn(seen: readonly PickedRef[], now: readonly PickedRef[], pick: PickedRef): PickedRef[] {
+  const same = (p: PickedRef) => sameReference(p.reference, pick.reference);
+  return seen.some(same) ? now.filter((p) => !same(p)) : addedTo(now, pick);
 }
 
 export function buildBoolean(_doc: Doc, target: FeatureTarget, form: BooleanForm, values: ValueSlots): Built {

@@ -66,6 +66,8 @@ export interface FeaturePanel<F> {
   latest: React.RefObject<F>;
   update(patch: Partial<F> | ((f: F) => Partial<F>)): void;
   error: string | null;
+  /** What the previewed feature built with that the user should know (a join that met no body), or null. */
+  warning: string | null;
   setError(message: string | null): void;
   /** Why OK cannot write the form yet (a pick still to make, a value out of range), or null; OK's tooltip. */
   blocked: string | null;
@@ -183,12 +185,20 @@ export function useFeaturePanel<F>(
       : (s.display?.pauses.find((p) => p.feature === feature)?.message ?? null),
   );
 
+  // What the preview built with, that the user should know: a join that met no body.
+  const warned = useSlice(services.display, (s) =>
+    feature === undefined || !s.candidate
+      ? null
+      : (s.display?.warnings.find((w) => w.feature === feature)?.message ?? null),
+  );
+
   if (!setup || form === null) return null;
   return {
     target: setup.target,
     form,
     latest,
     update,
+    warning: warningLine(warned),
     error: error ?? pausedLine(paused),
     setError,
     blocked: check ?? error,
@@ -199,9 +209,21 @@ export function useFeaturePanel<F>(
 
 /** The panel's line for a feature that does not build: the evaluator's reason, as a sentence. */
 export function pausedLine(message: string | null): string | null {
+  return message === null ? null : `The feature does not build. ${sentence(message)}`;
+}
+
+/** The panel's line for a feature that builds with something to say (a join that met no body). */
+export function warningLine(message: string | null): string | null {
+  return sentence(message);
+}
+
+/** An evaluator's lower-case reason as a sentence. */
+function sentence(message: string): string;
+function sentence(message: string | null): string | null;
+function sentence(message: string | null): string | null {
   if (message === null) return null;
-  const reason = message.charAt(0).toUpperCase() + message.slice(1);
-  return `The feature does not build. ${reason.endsWith('.') ? reason : `${reason}.`}`;
+  const s = message.charAt(0).toUpperCase() + message.slice(1);
+  return s.endsWith('.') ? s : `${s}.`;
 }
 
 /**

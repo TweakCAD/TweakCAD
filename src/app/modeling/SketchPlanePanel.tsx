@@ -1,17 +1,19 @@
 /**
  * Picking the plane a new sketch goes on: the standard planes show, and a
  * click on one of them, on a construction plane or on a flat face of the
- * part starts the sketch there; so does a standard plane clicked in the
- * browser. A curved face is a miss; a click on empty space or Escape
- * cancels. The banner counts the construction planes shown and says what
+ * part starts the sketch there; so does a standard or construction plane
+ * clicked in the browser. A curved face is a miss; a click on empty space
+ * or Escape cancels. The banner counts the construction planes shown and says what
  * the pointer is over ("XY highlighted", "this face is not flat"). A
  * drawing waiting for File > Import goes into the sketch made here.
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PanelProps } from '../AppShell';
 import { useSlice } from '../hooks';
+import type { SelectionItem } from '../selection';
 import type { AppServices } from '../services';
 import { activePart, hoverNote, planeProblem, sketchOn } from './commands';
+import { shownConstruction } from './picks';
 import { bindPendingDrawing, dropPendingDrawing } from './sketchFiles';
 import { useTreeClicks } from './usePanel';
 import { takeClicks } from './viewportClicks';
@@ -59,37 +61,44 @@ export function SketchPlanePanel({ services, viewport, close }: PanelProps) {
     return () => app.setState({ picking: null });
   }, [services]);
 
+  // A check still running when the picker closes starts no sketch; a click made while one runs is dropped.
+  const state = useRef({ busy: false, live: true });
   useEffect(() => {
-    if (!viewport) return;
-    let busy = false;
-    // A check still running when the picker closes starts no sketch.
-    let live = true;
-    const stop = takeClicks(services, viewport, (item) => {
-      if (busy) return;
-      if (!item) {
-        close();
-        return;
-      }
-      busy = true;
-      void planeProblem(services, item)
+    const now = state.current;
+    now.live = true;
+    return () => {
+      now.live = false;
+    };
+  }, []);
+  const choose = useCallback(
+    (item: SelectionItem) => {
+      const now = state.current;
+      if (now.busy) return;
+      now.busy = true;
+      const plane = shownConstruction(services.display.getState().display, item);
+      void planeProblem(services, plane)
         .then(async (why) => {
-          if (!live) return;
+          if (!now.live) return;
           setProblem(why);
-          if (why === null) await sketchOn(services, item, bindPendingDrawing);
+          if (why === null) await sketchOn(services, plane, bindPendingDrawing);
         })
         .finally(() => {
-          busy = false;
+          now.busy = false;
         });
-    });
-    return () => {
-      live = false;
-      stop();
-    };
-  }, [viewport, services, close]);
+    },
+    [services],
+  );
 
-  useTreeClicks(services, (item) => {
-    if ('standard' in item) void sketchOn(services, item, bindPendingDrawing);
-  });
+  useEffect(() => {
+    if (!viewport) return;
+    return takeClicks(services, viewport, (item) => {
+      if (item) choose(item);
+      else if (!state.current.busy) close();
+    });
+  }, [viewport, services, close, choose]);
+
+  // A plane clicked in the browser: a standard plane, or a construction plane's row.
+  useTreeClicks(services, choose);
 
   return (
     <div style={styles.banner}>

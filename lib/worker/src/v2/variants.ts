@@ -310,6 +310,7 @@ export function variantOf(host: Evaluation, of: Json, overrides: readonly Json[]
     assemblies: new Map(),
     pauses: [],
     stale: [],
+    warnings: [],
     outOfDate: [],
   };
   sessions.set(ev, { doc: target.doc, docKey: target.docKey, shared: s.shared, building: new Set(), built: new Set() });

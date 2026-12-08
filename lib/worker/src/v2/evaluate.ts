@@ -59,9 +59,10 @@ export interface Step {
   inputs: Json;
   /** The part as it stood after it. */
   after: PartResult;
-  /** The pauses and stale reports it added. */
+  /** The pauses, stale reports and warnings it added. */
   pauses: Pause[];
   stale: Pause[];
+  warnings: Pause[];
 }
 
 /** Where a part's timeline takes over from an earlier build: the part as it stood before feature `from`. */
@@ -234,6 +235,7 @@ export function evaluateDocument(doc: Json, kernel: OcctKernel, options: Evaluat
     assemblies: new Map(),
     pauses: [],
     stale: [],
+    warnings: [],
     outOfDate: [],
     ...(options.placements ? { placements: options.placements } : {}),
   };
@@ -282,7 +284,7 @@ export function buildPart(
     if (resumed && ordinal < resumed.from) return;
     if (until !== undefined && ordinal >= until) return;
     options.start?.(partId, ordinal);
-    const [pauses, stale] = [ev.pauses.length, ev.stale.length];
+    const [pauses, stale, warnings] = [ev.pauses.length, ev.stale.length, ev.warnings.length];
     const inputs = buildFeature(ev, partId, part, feature, ordinal, options, unread.get(feature));
     options.step?.({
       ev,
@@ -293,6 +295,7 @@ export function buildPart(
       after: copyPart(part),
       pauses: ev.pauses.slice(pauses),
       stale: ev.stale.slice(stale),
+      warnings: ev.warnings.slice(warnings),
     });
   });
 }

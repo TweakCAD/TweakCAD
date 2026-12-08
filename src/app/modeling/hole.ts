@@ -11,7 +11,7 @@
  * each distance is from the edge's line, into the face.
  */
 import { isPlainObject } from '@tweakcad/format';
-import { withDefaultUnit, type Doc, type Json } from '@tweakcad/editor';
+import { bindExpression, withDefaultUnit, type Doc, type Json } from '@tweakcad/editor';
 import { ISO_METRIC, threadSize } from '@tweakcad/worker/src/v2/threadTable';
 import {
   at,
@@ -24,6 +24,7 @@ import {
   needsPick,
   namesOf,
   fieldReader,
+  LENGTH,
   sameReference,
   type Built,
   type FeatureTarget,
@@ -68,6 +69,40 @@ export function clickEdge(position: HolePosition, picked: PickedRef, distance: s
   }
   if (from.length >= MAX_EDGES) return position;
   return { ...position, from: [...from, { edge: picked, distance }] };
+}
+
+/**
+ * Reads a position's field text as a length in mm, as feature `feature`
+ * of `part` evaluates it (a bare number in mm, or an expression of its
+ * parameters); null when it comes to no number here.
+ */
+export function fieldLength(doc: Doc, part: string, feature: string): (text: string) => number | null {
+  return (text) => {
+    const bound = bindExpression(doc, { part, feature }, withDefaultUnit(text, 'mm'), LENGTH);
+    return bound.ok && typeof bound.stored === 'number' ? bound.stored : null;
+  };
+}
+
+/** A unit direction as the world axis it runs along ("+Y", "−Z"), or null when it is along none. */
+function worldAxis(v: readonly number[]): string | null {
+  const i = [0, 1, 2].find((k) => Math.abs(Math.abs(v[k] ?? 0) - 1) < 1e-6);
+  return i === undefined ? null : `${(v[i] ?? 0) > 0 ? '+' : '−'}${'XYZ'[i]}`;
+}
+
+/**
+ * The tooltips of a position's X and Y fields: each runs along the face's
+ * own axis, as a sketch on the face shows it, named by the world axis it
+ * is on that face (`frame`, the face's placement frame) when it is along one.
+ */
+export function positionTitles(frame: { x: readonly number[]; y: readonly number[] } | null): {
+  x: string;
+  y: string;
+} {
+  const title = (axis: 'X' | 'Y', v: readonly number[] | undefined) => {
+    const world = v ? worldAxis(v) : null;
+    return `Along the face's own ${axis} axis${world ? ` (world ${world} on this face)` : ''}, as a sketch on the face shows it. Click edges of the face to measure the position from them instead.`;
+  };
+  return { x: title('X', frame?.x), y: title('Y', frame?.y) };
 }
 
 export interface HoleForm {

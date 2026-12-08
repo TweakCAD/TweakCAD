@@ -54,7 +54,7 @@ import {
   type ToggleOption,
 } from './panelKit';
 import { sameReference } from './feature';
-import { kindOf, pickFor } from './picks';
+import { kindOf, pickFor, shownConstruction } from './picks';
 import {
   useClicks,
   useFeaturePanel,
@@ -395,6 +395,9 @@ function ConstructionKindPanel(props: PanelProps & { spec: PanelSpec<Constructio
   useTreeClicks(services, (item) => {
     if ('standard' in item && slotKind === 'plane' && base !== 'face') onClick(item);
     if ('datum' in item && slotKind === (item.datum === 'origin' ? 'point' : 'line')) onClick(item);
+    // A construction feature's row is the plane, axis or point it shows, checked as a click on it in the view.
+    const shown = shownConstruction(services.display.getState().display, item);
+    if ('feature' in item && 'key' in shown) onClick(shown);
   });
 
   if (!panel || !form) return null;

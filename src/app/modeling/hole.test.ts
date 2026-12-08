@@ -5,7 +5,17 @@ import { describe, expect, it } from 'vitest';
 import { Editor, seededIds, type Doc, type Json } from '@tweakcad/editor';
 import { standardDocument } from '../../../lib/editor/src/testDocs';
 import { editTarget, ValueSlots, type PickedRef } from './feature';
-import { buildHole, clickEdge, clickFace, newHoleForm, readHole, removeFace, type HoleForm } from './hole';
+import {
+  buildHole,
+  clickEdge,
+  clickFace,
+  newHoleForm,
+  fieldLength,
+  positionTitles,
+  readHole,
+  removeFace,
+  type HoleForm,
+} from './hole';
 
 const face = (id: string): PickedRef => ({ reference: { entity: { id: id ? [id] : [] } }, names: {}, label: 'Face' });
 const at = (id: string, x: string, y: string) => ({ id, x, y });
@@ -365,5 +375,31 @@ describe('a tapped hole sized by a parameter', () => {
       grammar: 1,
       refs: {},
     });
+  });
+});
+
+describe('the position fields', () => {
+  it('name the face axis each runs along, and the world axis it is there', () => {
+    // A face whose normal is −X: the frame's x runs along world +Y, its y along −Z.
+    const titles = positionTitles({ x: [0, 1, 0], y: [0, 0, -1] });
+    expect(titles.x).toContain("face's own X axis");
+    expect(titles.x).toContain('world +Y');
+    expect(titles.y).toContain("face's own Y axis");
+    expect(titles.y).toContain('world −Z');
+    // Along no world axis: no world axis is named.
+    expect(positionTitles({ x: [Math.SQRT1_2, Math.SQRT1_2, 0], y: [0, 0, 1] }).x).not.toContain('world');
+    expect(positionTitles(null).x).toContain("face's own X axis");
+  });
+});
+
+describe('a position field read as a length', () => {
+  it('comes to the number its expression does, for placing a position from edges', () => {
+    const { doc, ids } = standardDocument();
+    const editor = new Editor(doc, { ids: seededIds(5) });
+    const length = fieldLength(editor.document, ids.part, editor.newId('feat'));
+    expect(length('width / 4')).toBeCloseTo(10, 9);
+    expect(length('12')).toBe(12);
+    expect(length('-2.5 mm')).toBe(-2.5);
+    expect(length('nowhere * 2')).toBeNull();
   });
 });

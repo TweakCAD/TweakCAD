@@ -35,7 +35,7 @@ import {
 } from './feature';
 import { buildHole, newHoleForm, readHole } from './hole';
 import { buildLoft, newLoftForm, readLoft, sectionProfiles, withProfiles } from './loft';
-import { pickFor, placeOn, planarFrame } from './picks';
+import { pickFor, placeOn, planarFrame, shownConstruction } from './picks';
 import { jointOriginCommand, newJointOriginForm } from './jointOrigin';
 import { candidateOf } from '../assembly/commit';
 import {
@@ -47,7 +47,7 @@ import {
   startingProfiles,
   toggleProfile,
 } from './profiles';
-import { startExtrude } from './commands';
+import { planeProblem, sketchOn, startExtrude } from './commands';
 import { beginSketchEditing } from './SketchMode';
 import { buildRevolve, newRevolveForm, readRevolve } from './revolve';
 import { buildSweep, newSweepForm, readSweep, type ChainPick } from './sweep';
@@ -760,7 +760,7 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
       dims: { width: '10', depth: '10', height: '10' },
       x: '60',
       y: '15',
-      z: '5',
+      z: '0',
       operation: 'new' as const,
     };
     commit(
@@ -778,7 +778,7 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
         part,
         editTarget(s.editor.document, part, box.feature, 'core.primitive')?.base as Json,
       ),
-    ).toMatchObject({ shape: 'box', x: '60', y: '15', z: '5' });
+    ).toMatchObject({ shape: 'box', x: '60', y: '15', z: '0', anchor: 'base' });
 
     // Three copies of the box along x, 15 mm apart, as new bodies.
     const pattern = newTarget(s.editor, part, 'Pattern');
@@ -855,7 +855,7 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
           dims: { width: '10', depth: '10', height: '20' },
           x: '40',
           y: '15',
-          z: '5',
+          z: '-5',
           operation: 'new',
         },
         new ValueSlots(() => s.editor.newId('val')),
@@ -1169,7 +1169,7 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
       dims: { width: '30', depth: '10', height: '30' },
       x: '45',
       y: '15',
-      z: '5',
+      z: '-10',
       operation: 'cut' as const,
       targets: [await boxBody(prim)],
     };
@@ -1216,7 +1216,7 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
           dims: { width: '10', depth: '10', height: '10' },
           x: '52',
           y: '2',
-          z: '3',
+          z: '-2',
           operation: 'new',
         },
         new ValueSlots(() => s.editor.newId('val')),
@@ -1269,7 +1269,7 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
           dims: { width: '10', depth: '10', height: '10' },
           x: '60',
           y: '15',
-          z: '25',
+          z: '20',
           operation: 'new',
         },
         new ValueSlots(() => s.editor.newId('val')),
@@ -1568,3 +1568,117 @@ describe('a combine after a pattern', { timeout: 60_000 }, () => {
 function ok(r: { ok: boolean; error?: { message: string } }): void {
   if (!r.ok) throw new Error(r.error?.message);
 }
+
+describe('the sketch plane picker', { timeout: 60_000 }, () => {
+  it('starts a sketch on a construction plane clicked in the browser', async () => {
+    const { s, part } = await boot();
+    const target = newTarget(s.editor, part, 'Plane');
+    const xy = { reference: { standard: { name: 'xy' } }, names: {}, label: 'XY plane' };
+    commit(
+      s,
+      target,
+      'core.constructionPlane',
+      buildConstruction(
+        s.editor.document,
+        target,
+        { ...newConstructionForm('plane'), supports: [xy], offset: '5' },
+        new ValueSlots(() => s.editor.newId('val')),
+      ),
+    );
+    const display = await settled(s);
+    // The browser's row names the feature; the picker takes the plane it shows.
+    const row = { feature: target.feature };
+    const plane = shownConstruction(display, row);
+    expect(plane).toHaveProperty('key');
+    expect(await planeProblem(s, plane)).toBeNull();
+    await sketchOn(s, plane);
+    const mode = s.app.getState().mode;
+    expect(mode.kind).toBe('sketch');
+    const feature = (mode as { feature: string }).feature;
+    const shown = (await settled(s)).definitions[display.parts[part] as number]?.sketches.find(
+      (k) => k.feature === feature,
+    );
+    // The sketch lies on the plane 5 mm above XY.
+    expect(shown?.frame.origin[2]).toBeCloseTo(5, 9);
+    s.dispose();
+  });
+});
+
+describe('a mirror of bodies joined', { timeout: 60_000 }, () => {
+  it('joins each copy to the bodies it was mirrored from, never to another body it meets', async () => {
+    const { s } = await boot();
+    // A plate across YZ, and a 5 mm block standing on it at x 5…10, a body of its own.
+    const d = new DocBuilder();
+    const plate = d.sketch('xy', (k) => k.rect(-20, 0, 40, 30));
+    d.extrude({ sketch: plate.feature, profiles: [plate.region([1, 1])], sides: [{ distance: '10 mm' }] });
+    const block = d.sketch('xy', (k) => k.rect(5, 5, 5, 5));
+    d.extrude({ sketch: block.feature, profiles: [block.region([6, 6])], sides: [{ distance: '15 mm' }] });
+    s.editor.store.replace(d.document());
+    let display = await settled(s);
+    const part = ((s.editor.document.root as Json).part as Json).id as string;
+    const bodies = () => display.definitions[display.parts[part] as number]!.bodies;
+    expect(bodies()).toHaveLength(2);
+    const plateVolume = (() => {
+      const m = service.measure('volume', [bodies()[0]!.key]);
+      return 'value' in m ? m.value : NaN;
+    })();
+    expect(plateVolume).toBeCloseTo(40 * 30 * 10, 3);
+
+    const mirror = newTarget(s.editor, part, 'Mirror');
+    const block2 = await pickBody(s, mirror, { key: bodies()[1]!.key });
+    if (!block2) throw new Error('not picked');
+    const form = {
+      ...newMirrorForm(),
+      items: [block2],
+      plane: { reference: { standard: { name: 'yz' } }, names: {}, label: 'YZ plane' },
+    };
+    expect(form.operation).toBe('join');
+    commit(
+      s,
+      mirror,
+      'core.mirror',
+      buildMirror(s.editor.document, mirror, form, new ValueSlots(() => s.editor.newId('val'))),
+    );
+    display = await settled(s);
+    expect(display.pauses).toEqual([]);
+    // The plate the copy stands on is not welded to it: it keeps its volume, and the copy is a body of its own.
+    const volumes = bodies().map((b) => {
+      const m = service.measure('volume', [b.key]);
+      return 'value' in m ? m.value : NaN;
+    });
+    expect(volumes).toHaveLength(3);
+    expect(volumes.filter((v) => Math.abs(v - plateVolume) < 1e-3)).toHaveLength(1);
+    s.dispose();
+  });
+
+  it('welds a half body to its own copy across the plane', async () => {
+    const { s } = await boot();
+    const d = new DocBuilder();
+    const half = d.sketch('xy', (k) => k.rect(0, 0, 20, 30));
+    d.extrude({ sketch: half.feature, profiles: [half.region([1, 1])], sides: [{ distance: '10 mm' }] });
+    s.editor.store.replace(d.document());
+    let display = await settled(s);
+    const part = ((s.editor.document.root as Json).part as Json).id as string;
+    const mirror = newTarget(s.editor, part, 'Mirror');
+    const body = await pickBody(s, mirror, {
+      key: display.definitions[display.parts[part] as number]!.bodies[0]!.key,
+    });
+    if (!body) throw new Error('not picked');
+    const form = {
+      ...newMirrorForm(),
+      items: [body],
+      plane: { reference: { standard: { name: 'yz' } }, names: {}, label: 'YZ plane' },
+    };
+    commit(
+      s,
+      mirror,
+      'core.mirror',
+      buildMirror(s.editor.document, mirror, form, new ValueSlots(() => s.editor.newId('val'))),
+    );
+    display = await settled(s);
+    expect(display.pauses).toEqual([]);
+    expect(display.definitions[display.parts[part] as number]!.bodies).toHaveLength(1);
+    expect(volume(display, part)).toBeCloseTo(2 * 20 * 30 * 10, 3);
+    s.dispose();
+  });
+});

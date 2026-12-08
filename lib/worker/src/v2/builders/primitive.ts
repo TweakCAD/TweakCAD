@@ -1,8 +1,11 @@
 /**
- * `core.primitive` (appendix A): a box, cylinder, sphere, cone or torus, centred
- * on its frame's origin with its axis along the frame's z. Width runs along x,
- * depth along y, height along z. Faces are named as the kernel makes them,
- * before placing, where their directions are exact; placing only carries names.
+ * `core.primitive` (appendix A): a box, cylinder, sphere, cone or torus with
+ * its axis along the frame's z, centred on its frame's origin, or with
+ * `anchor` `base` its base on it: a box's bottom face, a cylinder's or cone's
+ * bottom circle, a sphere's or torus's centre, its height running along z (a
+ * negative height along −z). Width runs along x, depth along y. Faces are
+ * named as the kernel makes them, before placing, where their directions are
+ * exact; placing only carries names.
  */
 import type { EvolutionData, ShapeHandle } from 'occt-wasm';
 import {
@@ -31,40 +34,54 @@ import {
 import { frameOf } from '../places';
 import { applyOperation, type Live } from '../operation';
 
-/** A shape as the kernel makes it, and where its centre lies. */
+/**
+ * A shape as the kernel makes it, the point of it that goes on the frame's
+ * origin, and whether it runs along the frame's −z (a negative height on its base).
+ */
 interface Made {
   handle: ShapeHandle;
-  centre: V3;
+  at: V3;
+  down: boolean;
 }
 
-function make(ctx: BuildContext, tag: string, fields: Json): Made {
+function make(ctx: BuildContext, tag: string, fields: Json, base: boolean): Made {
   const { kernel: k, values } = ctx.ev;
   const length = (field: string, zero: 'refused' | 'allowed' = 'refused'): number => {
     const v = values.number(fields[field], LENGTH);
     if (v < 0 || (zero === 'refused' && v === 0)) throw new FeaturePause(`the ${tag} has a ${field} of ${v} mm`);
     return v;
   };
+  // On its base a height may be negative: the shape runs the other way from the base.
+  const height = (): { h: number; down: boolean } => {
+    const v = values.number(fields.height, LENGTH);
+    if (v === 0 || (v < 0 && !base)) throw new FeaturePause(`the ${tag} has a height of ${v} mm`);
+    return { h: Math.abs(v), down: v < 0 };
+  };
   switch (tag) {
     case 'box': {
-      const [w, d, h] = [length('width'), length('depth'), length('height')];
-      return { handle: k.makeBox(w, d, h), centre: [w / 2, d / 2, h / 2] };
+      const [w, d] = [length('width'), length('depth')];
+      const { h, down } = height();
+      return { handle: k.makeBox(w, d, h), at: [w / 2, d / 2, base ? 0 : h / 2], down };
     }
     case 'cylinder': {
-      const [r, h] = [length('radius'), length('height')];
-      return { handle: k.makeCylinder(r, h), centre: [0, 0, h / 2] };
+      const r = length('radius');
+      const { h, down } = height();
+      return { handle: k.makeCylinder(r, h), at: [0, 0, base ? 0 : h / 2], down };
     }
     case 'sphere':
-      return { handle: k.makeSphere(length('radius')), centre: [0, 0, 0] };
+      return { handle: k.makeSphere(length('radius')), at: [0, 0, 0], down: false };
     case 'cone': {
-      const [bottom, top, h] = [length('bottomRadius', 'allowed'), length('topRadius', 'allowed'), length('height')];
+      const [bottom, top] = [length('bottomRadius', 'allowed'), length('topRadius', 'allowed')];
+      const { h, down } = height();
       if (bottom === 0 && top === 0) throw new FeaturePause('the cone has no radius');
       // Equal radii are a cylinder, with the same roles.
-      return { handle: bottom === top ? k.makeCylinder(bottom, h) : k.makeCone(bottom, top, h), centre: [0, 0, h / 2] };
+      const handle = bottom === top ? k.makeCylinder(bottom, h) : k.makeCone(bottom, top, h);
+      return { handle, at: [0, 0, base ? 0 : h / 2], down };
     }
     case 'torus': {
       const [major, minor] = [length('majorRadius'), length('minorRadius')];
       if (minor >= major) throw new FeaturePause('the torus crosses itself: its minor radius reaches its axis');
-      return { handle: k.makeTorus(major, minor), centre: [0, 0, 0] };
+      return { handle: k.makeTorus(major, minor), at: [0, 0, 0], down: false };
     }
     default:
       throw new FeaturePause(`a ${tag} has no naming rule yet`);
@@ -151,8 +168,12 @@ registerBuilder('core.primitive', (ctx) => {
   const { adapter, names } = ctx.ev;
   const shape = inputs.shape as Json;
   const tag = Object.keys(shape)[0] as string;
-  const frame = frameOf(ctx, inputs.frame as Json);
-  const { handle, centre } = make(ctx, tag, shape[tag] as Json);
+  const anchor = inputs.anchor as Json | undefined;
+  const base = anchor !== undefined && 'base' in anchor;
+  const { handle, at, down } = make(ctx, tag, shape[tag] as Json, base);
+  const placedOn = frameOf(ctx, inputs.frame as Json);
+  // Running along −z is the shape turned half a turn about the frame's x: its base stays on the origin.
+  const frame = down ? { ...placedOn, y: scale(placedOn.y, -1), normal: scale(placedOn.normal, -1) } : placedOn;
 
   const ref = adapter.addShape(handle, `primitive:${id}`);
   const { faces } = adapter.topology(ref);
@@ -166,6 +187,6 @@ registerBuilder('core.primitive', (ctx) => {
 
   const namer = startFeature(part.state, { feature: id, ordinal }, adapter, names);
   namer.step(created(ref, faces), { outputs, dividers: [] });
-  const placed = place(ctx, namer, { shape: ref, handle }, frame, centre);
+  const placed = place(ctx, namer, { shape: ref, handle }, frame, at);
   applyOperation(ctx, namer, [{ ...placed, src: [{ index: 0 }] }], inputs.operation as Json);
 });
