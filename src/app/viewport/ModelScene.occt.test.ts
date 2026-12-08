@@ -425,6 +425,42 @@ describe('ModelScene', { timeout: 60_000 }, () => {
 });
 
 describe('ModelScene framing a part with no bodies', { timeout: 60_000 }, () => {
+  it('draws construction and standard planes over a face they lie in, never fighting it for depth', () => {
+    const d = new DocBuilder();
+    const base = d.sketch('xy', (x) => x.rect(0, 0, 20, 20));
+    d.extrude({ sketch: base.feature, profiles: [base.region([1, 1])], sides: [{ distance: '10 mm' }] });
+    // A plane in the block's top face.
+    d.feature('core.constructionPlane', {
+      frame: {
+        attach: {
+          support: [{ standard: { name: 'xy' } }],
+          mode: d.val('"plane"'),
+          offset: d.val('placement(vector(0 mm, 0 mm, 10 mm), rotate(vector(1, 0, 0), 0 deg))'),
+          flip: d.val('false'),
+        },
+      },
+    });
+    const display = service.evaluate(d.document());
+    expect(display.pauses).toEqual([]);
+    const scene = new ModelScene();
+    scene.setDisplay(display, { part: d.partId });
+    scene.setOriginShown(new Set(['xy', 'xz', 'yz']));
+    const fills: THREE.Material[] = [];
+    scene.root.traverse((o) => {
+      const kind = (o.userData.pick as { kind?: string } | undefined)?.kind;
+      if (o instanceof THREE.Mesh && (kind === 'construction' || kind === 'standard'))
+        fills.push(o.material as THREE.Material);
+    });
+    expect(fills).toHaveLength(4);
+    // Each fill is drawn a little nearer the eye than a coplanar face, so it tints the face evenly.
+    for (const m of fills) {
+      expect(m.polygonOffset).toBe(true);
+      expect(m.polygonOffsetFactor).toBeLessThan(0);
+      expect(m.polygonOffsetUnits).toBeLessThan(0);
+      expect(m.depthWrite).toBe(false);
+    }
+  });
+
   it('frames the sketches and construction planes it shows, and the standard planes when it shows nothing', () => {
     const d = new DocBuilder();
     d.sketch('xz', (x) => x.rect(-35, -30, 70, 60));

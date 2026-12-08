@@ -64,6 +64,13 @@ import { originSizes } from './originSize';
 export const SECTION_STENCIL_ORDER = 1;
 
 /**
+ * A see-through plane drawn a little nearer the eye than a face it lies in,
+ * so it tints the face evenly instead of fighting it for depth, as sketch
+ * region fills are drawn.
+ */
+const OVER_COPLANAR = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 } as const;
+
+/**
  * Section-cap stencil passes: while a section cuts the bodies, each body
  * mesh gets two invisible children sharing its geometry. Back faces add
  * one to the stencil, front faces take one away; where the cut plane goes
@@ -543,6 +550,7 @@ export class ModelScene {
           opacity: CONSTRUCTION_OPACITY,
           side: THREE.DoubleSide,
           depthWrite: false,
+          ...OVER_COPLANAR,
         }),
       );
       add(mesh, { kind: 'surface', mesh });
@@ -598,6 +606,7 @@ export class ModelScene {
           opacity: STANDARD_PLANE_OPACITY,
           side: THREE.DoubleSide,
           depthWrite: false,
+          ...OVER_COPLANAR,
         }),
       );
       mesh.renderOrder = ORDER.standard;
