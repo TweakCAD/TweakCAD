@@ -211,6 +211,37 @@ describe('a display that fails to build', { timeout: 60_000 }, () => {
   });
 });
 
+describe('a fillet that does not fit', { timeout: 60_000 }, () => {
+  it('hands out the keys of the edges it does not fit along with its pause', () => {
+    const { d, doc } = plate();
+    const first = service.evaluate(doc);
+    const mesh = first.definitions[first.parts[d.partId] as number]!.bodies[0]!.mesh;
+    // The vertical edge at the far corner, between faces 60 and 40 wide.
+    const segment = Array.from({ length: mesh.segments.length / 6 }, (_, i) => i).find((i) => {
+      const s = Array.from(mesh.segments.slice(6 * i, 6 * i + 6));
+      return close([s[0]!, s[1]!, s[3]!, s[4]!], [60, 40, 60, 40]);
+    });
+    const corner = edgeAt(mesh, segment!)!;
+    const picked = service.pick({ key: corner }) as PickedEntity;
+    d.feature('core.fillet', {
+      sets: [
+        {
+          targets: { set: [picked.reference] },
+          radius: { constant: { s: d.val('45 mm') } },
+          setback: d.val('0 mm'),
+        },
+      ],
+    });
+    const filleted = d.document();
+    Object.assign(filleted.names as Json, picked.names);
+    const display = service.evaluate(filleted);
+    expect(display.pauses).toHaveLength(1);
+    expect(display.pauses[0]!.message).toMatch(/^the fillet does not fit along 1 of its edges/);
+    expect(display.pauses[0]!.entities).toEqual([corner]);
+    expect(structuredClone(display.pauses)).toEqual(display.pauses);
+  });
+});
+
 describe('display output', { timeout: 60_000 }, () => {
   it('meshes each face to the kernel area and each body to its volume, and every triangle and segment has a key', () => {
     const builds: Evaluation[] = [];

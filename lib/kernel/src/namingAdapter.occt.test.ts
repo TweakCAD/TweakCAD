@@ -1398,6 +1398,23 @@ describe('side', () => {
     expect(adapter.side([1, 1, 10], wall, 'normal')).toBe(-1);
   });
 
+  it('is 0 for a point in the tangent plane where the face ends, beside its edge', () => {
+    start();
+    const quarter = box(0, 0, 0, 10, 10, 20);
+    const round = k.makeCylinder(5, 20);
+    const { history } = step([round, quarter], (hashes, bound) =>
+      k.intersectWithHistory(round, quarter, hashes, bound),
+    );
+    const wall = adapter
+      .topology(history.result)
+      .faces.find((f) => adapter.measures(f).surface === 'cylinder') as ShapeKey;
+    // The closest point is on the straight edge at (5, 0), where the wall's tangent plane is x = 5.
+    expect(adapter.side([5, -10, 10], wall, 'normal')).toBe(0);
+    expect(adapter.side([5, -10, 30], wall, 'normal')).toBe(0);
+    expect(adapter.side([6, -10, 10], wall, 'normal')).toBe(1);
+    expect(adapter.side([4, -10, 10], wall, 'normal')).toBe(-1);
+  });
+
   it('classifies against the solid, and gives a boundary point 0', () => {
     start();
     const ref = adapter.addShape(box(0, 0, 0, 10, 10, 10));

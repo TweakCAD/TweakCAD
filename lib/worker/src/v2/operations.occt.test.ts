@@ -82,7 +82,7 @@ describe('after a paused feature', () => {
     builds.push(first);
     const body = writeRecord(bodies(first, d)[0] as NamedEntity, first.parts.get(d.partId)!.state, first.adapter);
     for (const name of Object.values(first.names.toJson())) d.names.intern(name);
-    // A shell too thick for the body pauses once it has the body on its own.
+    // A shell whose walls meet everywhere across the body, leaving no void, pauses as too thick once it has the body on its own.
     d.feature('core.shell', {
       bodies: makeSet([{ entity: body }]),
       remove: makeSet([]),
@@ -94,6 +94,7 @@ describe('after a paused feature', () => {
     const ev = evaluateDocument(d.document(), k);
     builds.push(ev);
     expect(ev.pauses.map((p) => p.message)).toEqual(['the shell is too thick for this body']);
+    expect(ev.pauses[0]?.entities).toHaveLength(1);
     expect(bodies(ev, d)).toHaveLength(2);
   });
 });

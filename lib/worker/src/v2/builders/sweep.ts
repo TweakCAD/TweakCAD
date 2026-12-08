@@ -73,11 +73,23 @@ function sweepWire(job: Job, wire: ShapeHandle, tag: string, names: WireNames): 
     if (e instanceof OcctError) throw new FeaturePause(`the kernel could not sweep the section: ${e.message}`);
     throw e;
   }
-  if (
-    k.getShapeType(evolution.result) !== 'solid' ||
-    !k.isValid(evolution.result) ||
-    k.getVolume(evolution.result) <= NO_VOLUME
-  ) {
+  const solid = (h: ShapeHandle) => k.getShapeType(h) === 'solid' && k.isValid(h) && k.getVolume(h) > NO_VOLUME;
+  if (!solid(evolution.result)) {
+    // Told apart by the same sweep with no corner treatment, which is only measured, never kept.
+    if (options.transitionMode === TransitionMode.RightCorner) {
+      let runs = false;
+      try {
+        const plain = k.sweepWithHistory(wire, path.wire, [], HASH_BOUND, {
+          ...options,
+          transitionMode: TransitionMode.Transformed,
+        }).result;
+        runs = solid(plain);
+        k.release(plain);
+      } catch (e) {
+        if (!(e instanceof OcctError)) throw e;
+      }
+      if (runs) throw new FeaturePause('the kernel cannot mitre a corner of the path');
+    }
     throw new FeaturePause('the sweep makes no solid: the section lies along the path, or runs into itself');
   }
   const history = adapter.sweepHistory(evolution, wireRef, `tool:${tag}`, pathRef);

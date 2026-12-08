@@ -65,6 +65,7 @@ import {
   type Frame,
   type Json,
   type PartResult,
+  type Pause,
   type SketchResult,
 } from '../context';
 import type { AssemblyNode, AssemblyResult } from '../assembly';
@@ -123,6 +124,7 @@ import type {
   PickTarget,
   Picked,
   PickedEntity,
+  Pause as DisplayPause,
   Placement,
   PlacedReference,
   Progress,
@@ -1060,10 +1062,18 @@ export class EvaluationService {
       parts: Object.fromEntries([...this.parts].map(([id, d]) => [id, d.index])),
       assemblies,
       entities: this.entries.map((e) => ({ ...e.info })),
-      pauses: ev.pauses.map((p) => ({ ...p })),
-      stale: ev.stale.map((p) => ({ ...p })),
+      pauses: ev.pauses.map((p) => this.pauseShown(p)),
+      stale: ev.stale.map((p) => this.pauseShown(p)),
       outOfDate: ev.outOfDate.map((o) => ({ ...o })),
     };
+  }
+
+  /** A pause as the display hands it out: the entities it names, under the keys they are shown by. */
+  private pauseShown(p: Pause): DisplayPause {
+    const { entities, ...rest } = p;
+    if (!entities) return { ...rest };
+    const keys = entities.flatMap((e) => [...this.modelKeys.values()].flatMap((m) => m.get(e) ?? []));
+    return { ...rest, entities: keys };
   }
 
   /**

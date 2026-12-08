@@ -224,6 +224,20 @@ describe('a modelled tapped hole', () => {
     expect([...measured.values()].every((n) => n === 1)).toBe(true);
   });
 
+  it('taps each body a through hole cuts along its own stretch of the bore', { timeout: 60_000 }, () => {
+    const d = new DocBuilder();
+    plate(d, 8);
+    // A second plate, 8 thick, 4 above the first.
+    const upper = d.sketch('xy', (x) => x.rect(0, 0, 60, 40), 12);
+    d.extrude({ sketch: upper.feature, profiles: [upper.region([1, 1])], sides: [{ distance: '8 mm' }] });
+    hole(d, 20, spec(d, 'M6', '6H'));
+    const ev = build(d);
+    const tapped = 60 * 40 * 8 - Math.PI * 2.5 ** 2 * 8 - removes('M6', true, 2.5, 8);
+    const plates = bodiesOf(ev, d);
+    expect(plates).toHaveLength(2);
+    for (const p of plates) expect((ev.adapter.measures(p.key).volume as number) / tapped).toBeCloseTo(1, 7);
+  });
+
   it('takes what is left of the groove where a bore breaks out of the body', { timeout: 60_000 }, () => {
     const d = new DocBuilder();
     plate(d, 8);

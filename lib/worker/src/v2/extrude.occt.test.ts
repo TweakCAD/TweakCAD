@@ -218,6 +218,58 @@ describe('extrude', () => {
     expect(centroid(after, key)[2]).toBeCloseTo(5, 9);
   });
 
+  it('cuts a rounded cell whose sides lie on the plate edges, tapered or through', { timeout: 60_000 }, () => {
+    // A 42 × 42 R4 cell flush with three edges of an 84 × 42 plate: the pieces left beside the rounded corners
+    // have sample points in the tangent planes of the corner faces where they meet the flush sides.
+    const cell = (side: { distance?: string; throughAll?: true; taper?: string }) => {
+      const d = new DocBuilder();
+      const s = d.sketch('xy', (x) => x.rect(0, -21, 84, 42));
+      d.extrude({ sketch: s.feature, profiles: [s.region([1, 1])], sides: [{ distance: '4.65 mm' }] });
+      const c = d.sketch(
+        'xy',
+        (x) => {
+          const [x0, y0, x1, y1, r] = [0, -21, 42, 21, 4];
+          const p = [
+            x.point(x0 + r, y0),
+            x.point(x1 - r, y0),
+            x.point(x1, y0 + r),
+            x.point(x1, y1 - r),
+            x.point(x1 - r, y1),
+            x.point(x0 + r, y1),
+            x.point(x0, y1 - r),
+            x.point(x0, y0 + r),
+          ] as string[];
+          const centres = [
+            x.point(x1 - r, y0 + r),
+            x.point(x1 - r, y1 - r),
+            x.point(x0 + r, y1 - r),
+            x.point(x0 + r, y0 + r),
+          ];
+          for (let i = 0; i < 4; i++) {
+            x.line(p[2 * i] as string, p[2 * i + 1] as string);
+            x.curve('arc', { center: centres[i], start: p[2 * i + 1], end: p[(2 * i + 2) % 8] });
+          }
+        },
+        4.65,
+      );
+      d.extrude({ sketch: c.feature, profiles: [c.region([21, 0])], sides: [side], reversed: true, op: 'cut' });
+      return d;
+    };
+    const area = 42 * 42 - (4 - Math.PI) * 16;
+    const tapered = cell({ distance: '2.15 mm', taper: '-45 deg' });
+    const cup = build(tapered, true);
+    expect(bodies(cup, tapered)).toHaveLength(1);
+
+    const through = cell({ throughAll: true });
+    const ev = build(through, true);
+    const found = bodies(ev, through);
+    // The plate and the two slivers left in its corners beside the cell.
+    expect(found).toHaveLength(3);
+    const total = found.reduce((sum, b) => sum + volume(ev, b), 0);
+    expect(total).toBeCloseTo((84 * 42 - area) * 4.65, 3);
+    expect(new Set(found.map((b) => JSON.stringify([b.ladder, b.branch]))).size).toBe(3);
+  });
+
   it('builds the same through all whether its reach takes loose or precise boxes', { timeout: 60_000 }, () => {
     // A torus, whose loose box is wider than its precise one.
     const ring = () => {

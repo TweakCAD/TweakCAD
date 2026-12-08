@@ -478,7 +478,7 @@ describe('fillet shapes', () => {
     const smooth = pick(ev0, d0, edgeAt(ev0, d0, [2, 0, 2.5]));
     const d2 = first();
     fillet(d2, [smooth], '1 mm');
-    expect(evaluate(d2.document()).pauses[0]?.message).toMatch(/could not build this fillet/);
+    expect(evaluate(d2.document()).pauses[0]?.message).toBe('the fillet cannot be built on these edges');
   });
 });
 
@@ -518,8 +518,116 @@ describe('fillet pauses', () => {
     const d = block();
     fillet(d, [p.top], '50 mm');
     const { ev, message } = pauseOf(d);
-    expect(message).toMatch(/could not build this fillet/);
+    expect(message).toMatch(/^the fillet does not fit along 4 of its edges/);
+    expect(ev.pauses[0]!.entities).toHaveLength(4);
     expect(volumeOf(ev, d)).toBeCloseTo(1000, 6);
+  });
+
+  it('names the edges the radius does not fit, and only those', () => {
+    const p = blockPicks();
+    const d = block();
+    // The back right edge runs between faces 10 and 20 wide: 12 mm does not fit; 1 mm on the top front edge does.
+    d.feature('core.fillet', {
+      sets: [
+        { targets: targets([p.topFront]), radius: { constant: { s: d.val('1 mm') } }, setback: d.val('0 mm') },
+        { targets: targets([p.verticals[2]!]), radius: { constant: { s: d.val('12 mm') } }, setback: d.val('0 mm') },
+      ],
+    });
+    const { ev, message } = pauseOf(d);
+    expect(message).toBe('the fillet does not fit along 1 of its edges: try a smaller radius or leave it out');
+    expect(message).not.toMatch(/kernel|faulty|WithHistory/);
+    const [faulty] = ev.pauses[0]!.entities ?? [];
+    expect(ev.pauses[0]!.entities).toHaveLength(1);
+    expect(near(ev.adapter.measures(faulty!).midpoint as Vec3, [20, 10, 2.5])).toBe(true);
+  });
+
+  it('pauses in plain words where a web meets its boss tangentially and the edge chain turns convex', () => {
+    // A lever: Ø40 boss 20 tall, Ø24 boss 14 tall, a web 8 tall between lines tangent to both.
+    const lever = () => {
+      const d = new DocBuilder();
+      const [r1, r2, c] = [20, 12, 100];
+      const a = Math.asin((r1 - r2) / c);
+      const s = d.sketch('xz', (x) => {
+        x.circle(0, 0, r1);
+        x.circle(c, 0, r2);
+        for (const side of [1, -1])
+          x.line(
+            x.point(r1 * Math.sin(a), side * r1 * Math.cos(a)),
+            x.point(c + r2 * Math.sin(a), side * r2 * Math.cos(a)),
+          );
+      });
+      d.extrude({ sketch: s.feature, profiles: [s.region([0, 0])], sides: [{ distance: '20 mm' }] });
+      d.extrude({ sketch: s.feature, profiles: [s.region([c / 2, 0])], sides: [{ distance: '8 mm' }], op: 'join' });
+      d.extrude({ sketch: s.feature, profiles: [s.region([c, 0])], sides: [{ distance: '14 mm' }], op: 'join' });
+      return d;
+    };
+    const d0 = lever();
+    const ev0 = build(d0);
+    // The concave edge where the web's top meets the Ø40 boss runs on into the web's convex top edges.
+    const junction = pick(ev0, d0, edgeAt(ev0, d0, [20, 8, 0]));
+    const d = lever();
+    fillet(d, [junction], '2 mm');
+    const { message } = pauseOf(d);
+    expect(message).toBe('the fillet cannot be built on these edges');
+  });
+
+  it('pauses before the kernel on an edge ending where two bodies touch along a line, naming it', () => {
+    // A floor and a Ø30/Ø22 tube whose outside touches the floor's top along a line: the join leaves two
+    // bodies sharing that line, which splits the tube's outer rim into two arcs.
+    const tube = () => {
+      const d = new DocBuilder();
+      const floor = d.sketch('xy', (x) => x.rect(0, 0, 135, 4));
+      d.extrude({
+        sketch: floor.feature,
+        profiles: [floor.region([1, 1])],
+        symmetric: { d: '40 mm', measure: 'total' },
+      });
+      const ring = d.sketch('xy', (x) => {
+        x.circle(105, 19, 15);
+        x.circle(105, 19, 11);
+      });
+      d.extrude({
+        sketch: ring.feature,
+        profiles: [ring.region([105, 32])],
+        symmetric: { d: '40 mm', measure: 'total' },
+        op: 'join',
+      });
+      return d;
+    };
+    const d0 = tube();
+    const ev0 = build(d0);
+    expect(all(ev0, d0).filter((e) => e.kind === 'body')).toHaveLength(2);
+    const rim = (radius: number) =>
+      all(ev0, d0).filter((e) => {
+        if (e.kind !== 'edge') return false;
+        const m = ev0.adapter.measures(e.key);
+        const at = (m.midpoint ?? m.quarter) as Vec3;
+        return Math.abs(at[2] - 20) < 1e-9 && Math.abs(Math.hypot(at[0] - 105, at[1] - 19) - radius) < 1e-6;
+      });
+    const arcs = rim(15).sort((a, b) => ev0.adapter.measures(a.key).length! - ev0.adapter.measures(b.key).length!);
+    expect(arcs).toHaveLength(2);
+    const inner = rim(11);
+    expect(inner).toHaveLength(1);
+
+    const plain = tube();
+    fillet(plain, [pick(ev0, d0, inner[0]!)]);
+    build(plain);
+
+    for (const picked of [[arcs[1]!], [...arcs, inner[0]!], [arcs[0]!]]) {
+      const d = tube();
+      fillet(
+        d,
+        picked.map((e) => pick(ev0, d0, e)),
+      );
+      const { ev, message } = pauseOf(d);
+      const ends = picked.filter((e) => e !== inner[0]).length;
+      expect(message).toBe(
+        `the fillet cannot be built where bodies touch along a line: ${ends} of its edges ${ends === 1 ? 'ends' : 'end'} there; leave ${ends === 1 ? 'it' : 'them'} out or let the bodies overlap`,
+      );
+      const named = (ev.pauses[0]!.entities ?? []).map((k) => ev.adapter.measures(k).length);
+      const expected = picked.filter((e) => e !== inner[0]).map((e) => ev0.adapter.measures(e.key).length);
+      expect(named.sort()).toEqual(expected.sort());
+    }
   });
 
   it('pauses on an edge in two sets', () => {
@@ -695,6 +803,17 @@ describe('variable fillet', () => {
 
 describe('chamfer', () => {
   const distance = (d: DocBuilder, v = '1 mm') => ({ distance: { d: d.val(v) } });
+
+  it('names the edges a size does not fit', () => {
+    const p = blockPicks();
+    const d = block();
+    chamfer(d, [p.verticals[2]!], distance(d, '12 mm'));
+    const ev = evaluate(d.document());
+    expect(ev.pauses.map((x) => x.message)).toEqual([
+      'the chamfer does not fit along 1 of its edges: try a smaller size or leave it out',
+    ]);
+    expect(near(ev.adapter.measures(ev.pauses[0]!.entities![0]!).midpoint as Vec3, [20, 10, 2.5])).toBe(true);
+  });
 
   it('cuts one edge at one distance, the face named after the edge', () => {
     const p = blockPicks();

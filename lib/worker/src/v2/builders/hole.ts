@@ -310,12 +310,18 @@ registerBuilder('core.hole', (ctx) => {
   const tools = positions.map((p) => toolAt(ctx, namer, shape, frame, p.at, p.id));
   runOperation(ctx, namer, tools, 'cut', { all: {} });
   if (!thread) return;
-  // The thread runs the bore's whole length.
+  // Each body the hole cuts is tapped along its own stretch of the bore, the first one the hole reaches first.
   const axis = scale(frame.normal, -1);
   const bored = positions.flatMap((p) => {
     const hash = finest(ladderOf({ kind: 'face', chain: [], feature: id, role: 'bore', src: [idItem(p.id)] }, names));
-    const bores = part.state.lookup(hash).filter((e) => e.kind === 'face');
-    return bores.length > 0 ? [{ id: p.id, bores, thread: boreThread(ctx, thread, bores, p.at, axis) }] : [];
+    const byBody = new Map<ShapeRef, NamedEntity[]>();
+    for (const e of part.state.lookup(hash))
+      if (e.kind === 'face') byBody.set(e.body, [...(byBody.get(e.body) ?? []), e]);
+    const along = (start: V3) => dot(sub(start, p.at), axis);
+    return [...byBody.values()]
+      .map((bores) => ({ bores, thread: boreThread(ctx, thread, bores, p.at, axis) }))
+      .sort((a, b) => along(a.thread.start) - along(b.thread.start))
+      .map((b, piece) => ({ id: p.id, piece, ...b }));
   });
   if (!thread.modelled) {
     part.threads.set(
@@ -331,7 +337,7 @@ registerBuilder('core.hole', (ctx) => {
   for (const b of bored) {
     const held = (b.bores[0] as NamedEntity).body;
     const body = cuts.get(held) ?? bodyOf(ctx, threading, b.bores[0] as NamedEntity);
-    cuts.set(held, cutThread(ctx, threading, body, thread, { ...b.thread, radius: drill as number }, b.id));
+    cuts.set(held, cutThread(ctx, threading, body, thread, { ...b.thread, radius: drill as number }, b.id, b.piece));
   }
   finishThreads(ctx, threading, cuts);
 });
