@@ -22,7 +22,10 @@
  *
  * A resumed evaluation shares the kernel shapes and naming adapter of the
  * evaluation it resumes from, so whoever keeps the evaluations decides when
- * to start afresh and release what the old ones held.
+ * to start afresh and release what the old ones held. It also takes over the
+ * builds of inserted definitions (component variants) that evaluation made:
+ * one inserted with the same document, by hash, and the same effective
+ * overrides, whose asset reads still hold, is not built again.
  */
 import type { GcsWrapper } from '@salusoft89/planegcs';
 import type { OcctKernel } from 'occt-wasm';
@@ -43,7 +46,7 @@ import {
 import { NamingAdapter } from '@tweakcad/kernel/src/namingAdapter.ts';
 import { evaluateDocument, readerPauses, type Evaluation } from '../evaluate';
 import type { Drive, Json, PartResult, Pause, PlacedRecord } from '../context';
-import { prefixed } from '../variants';
+import { prefixed, variantsOf, type Variant } from '../variants';
 import type { Progress } from './types';
 
 /** One call a feature made to the value evaluator, and what came of it. */
@@ -291,6 +294,8 @@ export interface Recorded {
   adapter: NamingAdapter;
   /** Per part of the document, by ordinal. */
   features: Map<string, FeatureRecord[]>;
+  /** The builds of inserted definitions it made in evaluations of their own, by key. */
+  variants: Map<string, Variant>;
   /** The document-wide dependencies, and each part's, by hash. */
   documentKey: string;
   partKeys: Map<string, string>;
@@ -555,6 +560,19 @@ export function evaluateCached(
       marks.push(names.order.length);
     },
     placing: () => progress?.({ phase: 'placing' }),
+    variants: {
+      earlier: from?.variants ?? new Map(),
+      holds: (record) => record.assets.every(([hash, print]) => assets.print(hash) === print),
+      adopt: (record) => names.adopt(record.names),
+      record: () => {
+        const mark = names.order.length;
+        assets.begin();
+        return () => ({
+          names: names.order.slice(mark).map((h) => [h, names.get(h) as JsonValue]),
+          assets: assets.end(),
+        });
+      },
+    },
     ...(options.built ? { built: options.built } : {}),
     step: (s) => {
       done++;
@@ -583,6 +601,11 @@ export function evaluateCached(
     ev,
     adapter,
     features,
+    variants: new Map(
+      variantsOf(ev)
+        .filter((v) => v.ev !== ev)
+        .map((v) => [v.key, v]),
+    ),
     documentKey: key,
     partKeys,
     carried: from ? from.carried + 1 : 0,

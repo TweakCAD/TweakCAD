@@ -14,6 +14,7 @@ import { canonicalize, type JsonValue } from '@tweakcad/format';
 import { BASE, attachmentModels, type Params } from '../attachmentDocs';
 import { Docs } from '../assemblyDocs';
 import { evaluateDocument, type Evaluation } from '../evaluate';
+import { variantsOf } from '../variants';
 import type { Json } from '../context';
 import { EvaluationService } from './service';
 import { evaluateCached } from './cache';
@@ -162,6 +163,48 @@ describe('the feature-result cache', { timeout: 300_000 }, () => {
       const ev = fresh(structuredClone(after.doc));
       const kept = service.evaluation as Evaluation;
       for (const id of [...after.parts, after.asm]) expect(fingerprint(kept, id)).toEqual(fingerprint(ev, id));
+    } finally {
+      service.release();
+    }
+  });
+
+  it('takes over the builds of components inserted with the overrides they had, rebuilding only those whose overrides changed', () => {
+    const doc = (height: string, wide: string) => {
+      const lib = new Docs(7);
+      const spacer = lib.part('Spacer');
+      const width = spacer.parameter('width', '10 mm');
+      spacer.box(width, '10 mm', '10 mm');
+      const d = new Docs();
+      const entry = d.embed(lib.document({ part: { id: spacer.id } }));
+      const base = d.part('Base');
+      base.box('40 mm', '40 mm', base.parameter('height', height));
+      const a = d.assembly('Stack');
+      a.instance({ part: { id: base.id } }, { grounded: true });
+      const component = { component: { value: d.val('c', { c: entry }) } };
+      a.instance(component, { grounded: true, at: [0, 0, 20], overrides: [d.override(width, '20 mm')] });
+      a.instance(component, { grounded: true, at: [0, 0, 40], overrides: [d.override(width, wide)] });
+      return { doc: d.document({ assembly: { id: a.id } }), asm: a.id, base: base.id };
+    };
+    const service = new EvaluationService(k, gcs);
+    try {
+      service.evaluate(doc('4 mm', '30 mm').doc);
+      const built = new Map(variantsOf(service.evaluation as Evaluation).map((v) => [v.key, v]));
+      expect(built.size).toBe(2);
+      // An edit to the part the components do not read: both builds are taken over, not built again.
+      const edited = doc('9 mm', '30 mm');
+      service.evaluate(structuredClone(edited.doc));
+      const kept = service.evaluation as Evaluation;
+      for (const v of variantsOf(kept)) if (v.ev !== kept) expect(v).toBe(built.get(v.key));
+      const ev = fresh(structuredClone(edited.doc));
+      for (const id of [edited.base, edited.asm]) expect(fingerprint(kept, id)).toEqual(fingerprint(ev, id));
+      // One instance's override changed: that build is new, the other is taken over.
+      const widened = doc('9 mm', '35 mm');
+      service.evaluate(structuredClone(widened.doc));
+      const now = service.evaluation as Evaluation;
+      const reused = variantsOf(now).filter((v) => v.ev !== now && v === built.get(v.key));
+      expect(reused).toHaveLength(1);
+      const again = fresh(structuredClone(widened.doc));
+      expect(fingerprint(now, widened.asm)).toEqual(fingerprint(again, widened.asm));
     } finally {
       service.release();
     }

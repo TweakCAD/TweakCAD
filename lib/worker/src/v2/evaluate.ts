@@ -31,7 +31,7 @@ import {
 import { SketchSolvePause } from './sketchSolve';
 import { replayFrozen } from './builders/frozen';
 import { measureValues, measuredValues } from './builders/measure';
-import { emptyPart, ensurePart, startInsertions } from './variants';
+import { emptyPart, ensurePart, startInsertions, type VariantCarry } from './variants';
 import { contextsOutOfDate } from './capture';
 import { evaluateAssemblies } from './assembly';
 // Builders register themselves when loaded.
@@ -103,6 +103,8 @@ export interface EvaluateOptions {
   assets?: Json;
   /** Placed copies of an earlier evaluation on the same shapes and adapter, to take over (see `placeInto`). */
   placements?: PlacementCache;
+  /** Builds of inserted definitions an earlier evaluation on the same shapes made, to take over (see `variantOf`). */
+  variants?: VariantCarry;
   /**
    * Where a part of the document stops: the features from that ordinal on
    * are not built, and the part's result is its state just before them (a
@@ -245,11 +247,16 @@ export function evaluateDocument(doc: Json, kernel: OcctKernel, options: Evaluat
   };
   const unread = readerPauses(doc, options.diagnostics ?? readDocument(doc).diagnostics);
   // A part another part derives from builds first; the dependency graph decides, not the table order (10).
-  startInsertions(ev, doc, (e, partJson) => {
-    buildPart(e, partJson, e === ev ? options : {}, unread);
-    const result = e === ev ? ev.parts.get(partJson.id as string) : undefined;
-    if (result) options.built?.(partJson.id as string, result, ev);
-  });
+  startInsertions(
+    ev,
+    doc,
+    (e, partJson) => {
+      buildPart(e, partJson, e === ev ? options : {}, unread);
+      const result = e === ev ? ev.parts.get(partJson.id as string) : undefined;
+      if (result) options.built?.(partJson.id as string, result, ev);
+    },
+    options.variants,
+  );
   for (const partJson of doc.parts as Json[]) ensurePart(ev, partJson.id as string);
   if (((doc.assemblies as Json[] | undefined) ?? []).length > 0) options.placing?.();
   evaluateAssemblies(ev, doc);

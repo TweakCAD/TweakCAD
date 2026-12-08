@@ -768,7 +768,7 @@ export class EvaluationService {
     const seen = new WeakSet<object>();
     const stack: unknown[] = [];
     for (const r of [recorded, this.committed]) {
-      if (r) stack.push(r.features, r.placements, r.ev.parts, r.ev.assemblies);
+      if (r) stack.push(r.features, r.placements, r.variants, r.ev.parts, r.ev.assemblies);
     }
     while (stack.length > 0) {
       const v = stack.pop();
