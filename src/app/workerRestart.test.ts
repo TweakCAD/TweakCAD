@@ -186,4 +186,29 @@ describe('a restart of the worker', () => {
     expect(failed).toBeNull();
     expect(services.display.getState().error).toBeNull();
   });
+
+  it('reports the kernel loaded once a fresh worker answers, when a file opened during the first build stops it', async () => {
+    let hang = true;
+    const { client, workers } = standInClient(() => hang);
+    const { services } = await bootApp({
+      client,
+      workingCopy: new MemoryWorkingCopy(),
+      localId: null,
+      ids: seededIds(13),
+      name: () => 'restored',
+    });
+    let failed: unknown = null;
+    services.ready.catch((e: unknown) => (failed = e));
+    const text = services.editor.save();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(services.scheduler.evaluatingNow).toBe(true);
+    // A file opened while the first build runs: the worker is restarted, and the file builds on a fresh one.
+    hang = false;
+    expect(services.session.openText(text, { filename: 'other.cadjson', handle: null }).ok).toBe(true);
+    await services.whenShown();
+    expect(workers).toHaveLength(2);
+    await expect(services.ready).resolves.toEqual({ loadTimeMs: 0 });
+    expect(failed).toBeNull();
+    expect(services.display.getState().error).toBeNull();
+  });
 });
