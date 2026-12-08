@@ -1,7 +1,7 @@
-import { createElement } from 'react';
+import { createElement, isValidElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { Actions, enterIsOk, PANEL_WIDTH, PanelCard, Select, WIDE_PANEL_WIDTH, XyzRow } from './panelKit';
+import { Actions, enterIsOk, PANEL_WIDTH, PanelCard, PickList, Select, WIDE_PANEL_WIDTH, XyzRow } from './panelKit';
 import { POSITION_ROW } from './PrimitivePanel';
 
 const noop = () => undefined;
@@ -77,5 +77,37 @@ describe('Enter in a panel', () => {
     expect(renderToStaticMarkup(createElement(Actions, { onCancel: noop, onOk: noop }))).toMatch(
       /<button[^>]*data-panel-ok=""[^>]*>OK<\/button>/,
     );
+  });
+});
+
+describe('pick lists', () => {
+  /** The first element of a rendered tree whose type is `type`. */
+  const find = (node: ReactNode, type: string): { props: Record<string, unknown> } | null => {
+    if (Array.isArray(node)) {
+      for (const n of node as ReactNode[]) {
+        const found = find(n, type);
+        if (found) return found;
+      }
+      return null;
+    }
+    if (!isValidElement(node)) return null;
+    const props = node.props as Record<string, unknown> & { children?: ReactNode };
+    return node.type === type ? { props } : find(props.children, type);
+  };
+
+  it('makes a list cleared with its × the one the next click goes to', () => {
+    const calls: string[] = [];
+    const tree = PickList({
+      label: 'Component 2',
+      single: true,
+      items: [{ label: 'Face of Gear:1' }],
+      armed: false,
+      onArm: () => calls.push('arm'),
+      onRemove: (i) => calls.push(`remove ${i}`),
+      empty: 'Click where it joins the first',
+    });
+    const remove = find(tree, 'button');
+    (remove?.props.onClick as (e: { stopPropagation: () => void }) => void)({ stopPropagation: noop });
+    expect(calls).toEqual(['remove 0', 'arm']);
   });
 });
