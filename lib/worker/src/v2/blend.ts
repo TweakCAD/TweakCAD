@@ -186,6 +186,31 @@ function doesNotFit<S>(
   );
 }
 
+/**
+ * The target edges with an end where bodies touch along a line: an edge there
+ * lies on more than two faces. The kernel's blends need two faces on every
+ * edge they meet at a contour's ends; there they refuse, or on some contours
+ * never return.
+ */
+function endsWhereBodiesTouch<S>(ctx: BuildContext, shape: ShapeRef, edges: readonly TargetEdge<S>[]): ShapeKey[] {
+  const topology = ctx.ev.adapter.topology(shape);
+  const touching = new Set(
+    topology.edges.filter((e) => new Set(e.faces.map((f) => f.face)).size > 2).flatMap((e) => e.ends),
+  );
+  if (touching.size === 0) return [];
+  const ends = new Map(topology.edges.map((e) => [e.edge, e.ends]));
+  return edges.filter((t) => (ends.get(t.edge) ?? []).some((v) => touching.has(v))).map((t) => t.edge);
+}
+
+/** The pause of target edges that end where bodies touch along a line. */
+function touchPause(label: 'fillet' | 'chamfer', edges: readonly ShapeKey[]): FeaturePause {
+  const one = edges.length === 1;
+  return new FeaturePause(
+    `the ${label} cannot be built where bodies touch along a line: ${edges.length} of its edges ${one ? 'ends' : 'end'} there; leave ${one ? 'it' : 'them'} out or let the bodies overlap`,
+    edges,
+  );
+}
+
 /** Blends and chamfer faces under `role` from their edges, corners from the input vertex (9.4). */
 function outputsOf(
   ctx: BuildContext,
@@ -230,8 +255,9 @@ function outcomesOf(ctx: BuildContext, history: OperationHistory, shape: ShapeRe
 
 /**
  * Runs `make` once for each live shape holding targets, names each result,
- * and replaces the shapes. A kernel refusal or an invalid result pauses the
- * feature, leaving the part as it was.
+ * and replaces the shapes. A target ending where bodies touch along a line,
+ * a kernel refusal or an invalid result pauses the feature, leaving the part
+ * as it was.
  */
 export function buildBlends<S>(
   ctx: BuildContext,
@@ -247,6 +273,8 @@ export function buildBlends<S>(
   const replaced: { from: ShapeRef; to: ShapeRef; handle: ShapeHandle }[] = [];
   for (const [shape, edges] of groups) {
     const handle = part.shapes.get(shape) as ShapeHandle;
+    const touching = endsWhereBodiesTouch(ctx, shape, edges);
+    if (touching.length > 0) throw touchPause(label, touching);
     let evolution: EvolutionData;
     try {
       evolution = make(handle, shape, edges);

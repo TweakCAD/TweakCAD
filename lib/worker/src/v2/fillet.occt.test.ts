@@ -571,6 +571,65 @@ describe('fillet pauses', () => {
     expect(message).toBe('the fillet cannot be built on these edges');
   });
 
+  it('pauses before the kernel on an edge ending where two bodies touch along a line, naming it', () => {
+    // A floor and a Ø30/Ø22 tube whose outside touches the floor's top along a line: the join leaves two
+    // bodies sharing that line, which splits the tube's outer rim into two arcs.
+    const tube = () => {
+      const d = new DocBuilder();
+      const floor = d.sketch('xy', (x) => x.rect(0, 0, 135, 4));
+      d.extrude({
+        sketch: floor.feature,
+        profiles: [floor.region([1, 1])],
+        symmetric: { d: '40 mm', measure: 'total' },
+      });
+      const ring = d.sketch('xy', (x) => {
+        x.circle(105, 19, 15);
+        x.circle(105, 19, 11);
+      });
+      d.extrude({
+        sketch: ring.feature,
+        profiles: [ring.region([105, 32])],
+        symmetric: { d: '40 mm', measure: 'total' },
+        op: 'join',
+      });
+      return d;
+    };
+    const d0 = tube();
+    const ev0 = build(d0);
+    expect(all(ev0, d0).filter((e) => e.kind === 'body')).toHaveLength(2);
+    const rim = (radius: number) =>
+      all(ev0, d0).filter((e) => {
+        if (e.kind !== 'edge') return false;
+        const m = ev0.adapter.measures(e.key);
+        const at = (m.midpoint ?? m.quarter) as Vec3;
+        return Math.abs(at[2] - 20) < 1e-9 && Math.abs(Math.hypot(at[0] - 105, at[1] - 19) - radius) < 1e-6;
+      });
+    const arcs = rim(15).sort((a, b) => ev0.adapter.measures(a.key).length! - ev0.adapter.measures(b.key).length!);
+    expect(arcs).toHaveLength(2);
+    const inner = rim(11);
+    expect(inner).toHaveLength(1);
+
+    const plain = tube();
+    fillet(plain, [pick(ev0, d0, inner[0]!)]);
+    build(plain);
+
+    for (const picked of [[arcs[1]!], [...arcs, inner[0]!], [arcs[0]!]]) {
+      const d = tube();
+      fillet(
+        d,
+        picked.map((e) => pick(ev0, d0, e)),
+      );
+      const { ev, message } = pauseOf(d);
+      const ends = picked.filter((e) => e !== inner[0]).length;
+      expect(message).toBe(
+        `the fillet cannot be built where bodies touch along a line: ${ends} of its edges ${ends === 1 ? 'ends' : 'end'} there; leave ${ends === 1 ? 'it' : 'them'} out or let the bodies overlap`,
+      );
+      const named = (ev.pauses[0]!.entities ?? []).map((k) => ev.adapter.measures(k).length);
+      const expected = picked.filter((e) => e !== inner[0]).map((e) => ev0.adapter.measures(e.key).length);
+      expect(named.sort()).toEqual(expected.sort());
+    }
+  });
+
   it('pauses on an edge in two sets', () => {
     const p = blockPicks();
     const d = block();
