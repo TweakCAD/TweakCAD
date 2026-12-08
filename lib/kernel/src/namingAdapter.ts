@@ -905,9 +905,13 @@ export class NamingAdapter implements KernelFacts {
     // A nearer point than any candidate means a local minimum no call reports: no answer, not a guess.
     if (nearest > trimmed + CONFUSION) return null;
 
-    return agreedSign(
-      candidates.filter((q) => distance(point, q) <= nearest + CONFUSION).map((q) => this.signAt(point, q, face)),
-    );
+    const signs = candidates
+      .filter((q) => distance(point, q) <= nearest + CONFUSION)
+      .map((q) => this.signAt(point, q, face));
+    // A point beside the face in its tangent plane at every closest point lies in line with the face where it
+    // ends: like a point in its surface, it is on neither side.
+    if (signs.every((s) => s === 0)) return 0;
+    return agreedSign(signs.map((s) => s ?? 0));
   }
 
   /** The closest point on the face's untrimmed surface. */
@@ -959,16 +963,22 @@ export class NamingAdapter implements KernelFacts {
     return this.k.classifyPointOnFace(h, u, v) !== 'out';
   }
 
-  /** Which side of the outward normal at `q` a point is on; 0 when that has no answer. */
-  private signAt(point: Vec3, q: Vec3, face: Entry): 1 | -1 | 0 {
+  /**
+   * Which side of the face's tangent plane at `q` a point is on, by the outward normal there: 0 for a point in
+   * that plane (within the confusion distance, as for a point in the surface), null when `q` has no normal.
+   */
+  private signAt(point: Vec3, q: Vec3, face: Entry): 1 | -1 | 0 | null {
     const normal = this.unlessNoProjection(() => {
       const { u, v } = this.k.uvFromPoint(face.handle, point3(q));
       return toVec3(this.k.surfaceNormal(face.handle, u, v));
     });
-    if (!normal) return 0;
-    const side = dot(sub(point, q), normal);
-    if (side > 0) return 1;
-    return side < 0 ? -1 : 0;
+    const length = normal ? Math.hypot(...normal) : 0;
+    if (!normal || length === 0) return null;
+    // The distance from the tangent plane. The kernel's normal at a pole is the vanishing cross product, which
+    // still points the right way.
+    const side = dot(sub(point, q), normal) / length;
+    if (Math.abs(side) <= CONFUSION) return 0;
+    return side > 0 ? 1 : -1;
   }
 
   /** Runs a projection the kernel may refuse, as it does past an edge's ends or at a surface's pole. */
