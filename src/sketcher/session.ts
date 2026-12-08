@@ -859,6 +859,52 @@ export class SketchSession {
    * the lines, circles and arcs no dimension sizes; null when the sketch is
    * fully defined or does not solve.
    */
+  /**
+   * A box in the part holding every curve of the sketch (a round curve by its
+   * whole circle, a spline by its control points), as its least and greatest
+   * corners; null when the sketch has no curves. Fit frames it with the model
+   * while the sketch is open.
+   */
+  extent(): [[number, number, number], [number, number, number]] | null {
+    let [u0, u1, v0, v1] = [Infinity, -Infinity, Infinity, -Infinity];
+    const add = (p: readonly number[], r = 0) => {
+      const [u, v] = [p[0] as number, p[1] as number];
+      [u0, u1, v0, v1] = [Math.min(u0, u - r), Math.max(u1, u + r), Math.min(v0, v - r), Math.max(v1, v + r)];
+    };
+    for (const c of this.geometry.curves.values()) {
+      const s = c.shape;
+      if (!s) continue;
+      switch (s.kind) {
+        case 'line':
+          add(s.start);
+          add(s.end);
+          break;
+        case 'circle':
+          add(s.center, s.radius);
+          break;
+        case 'arc':
+          add(s.center, Math.hypot(s.start[0] - s.center[0], s.start[1] - s.center[1]));
+          break;
+        case 'ellipse':
+        case 'ellipticalArc':
+          add(s.center, Math.max(Math.hypot(s.majorEnd[0] - s.center[0], s.majorEnd[1] - s.center[1]), s.minorRadius));
+          break;
+        case 'nurbs':
+          for (const p of s.poles) add(p);
+          break;
+        case 'contour':
+          for (const p of s.segments.flat()) add(p);
+      }
+    }
+    if (u0 > u1) return null;
+    const corners = [this.toPart([u0, v0]), this.toPart([u1, v0]), this.toPart([u0, v1]), this.toPart([u1, v1])];
+    const along = (i: 0 | 1 | 2, pick: (...n: number[]) => number) => pick(...corners.map((c) => c[i]));
+    return [
+      [along(0, Math.min), along(1, Math.min), along(2, Math.min)],
+      [along(0, Math.max), along(1, Math.max), along(2, Math.max)],
+    ];
+  }
+
   /** A point inside each selected closed region, in the sketch frame, so the regions can be found again in the evaluated sketch. */
   selectedRegionPoints(): P2[] {
     const detection = this.regions();
