@@ -8,7 +8,10 @@
  * rebuilds) waits until it is shown and picks again at the same point, so
  * the panel never asks the service about a key of a display it has left
  * behind. While it waits the viewport shows the progress cursor, and a
- * newer click takes its place: only the last click made counts.
+ * newer click takes its place: only the last click made counts. A panel
+ * whose click reads nothing but the display shown (a profile click, which
+ * makes its profile from the region rows and boundaries shown) takes it on
+ * that display at once, however long the preview builds.
  */
 import type { SelectionItem } from '../selection';
 import type { AppServices } from '../services';
@@ -35,15 +38,17 @@ export function dropWaitingClick(viewport: Viewport): void {
 /**
  * Calls `onClick` with what lies under `e`, once the newest display is
  * shown; a click made before then takes the place of one still waiting.
+ * `onTheShown` takes it on the display shown now.
  */
 export function clickWhenShown(
   services: NewestDisplay,
   viewport: Viewport,
   e: ViewportPointer,
   onClick: (item: SelectionItem | null, e: ViewportPointer) => void,
+  onTheShown = false,
 ): void {
   const before = waiting.get(viewport);
-  if (!services.scheduler.busy) {
+  if (!services.scheduler.busy || onTheShown) {
     dropWaitingClick(viewport);
     onClick(viewport.pickAt(e.clientX, e.clientY), e);
     return;
@@ -63,7 +68,9 @@ export function clickWhenShown(
  * Takes the viewport's left clicks for `onClick`. With `gizmo`, a press
  * on one of its handles (it is dragging by then) and the drag that
  * follows are the gizmo's: they neither orbit nor click. `onMove` is told
- * where the pointer moves while no button is pressed.
+ * where the pointer moves while no button is pressed. `onTheShown` says
+ * whether a click is taken on the display shown, without waiting for a
+ * newer one.
  */
 export function takeClicks(
   services: NewestDisplay,
@@ -71,6 +78,7 @@ export function takeClicks(
   onClick: (item: SelectionItem | null, e: ViewportPointer) => void,
   gizmo?: () => boolean,
   onMove?: (e: ViewportPointer) => void,
+  onTheShown?: () => boolean,
 ): () => void {
   let down: { x: number; y: number } | null = null;
   let dragging = false;
@@ -100,7 +108,7 @@ export function takeClicks(
     const from = down;
     down = null;
     if (!from || Math.hypot(e.clientX - from.x, e.clientY - from.y) > CLICK_PIXELS) return false;
-    clickWhenShown(services, viewport, e, onClick);
+    clickWhenShown(services, viewport, e, onClick, onTheShown?.() ?? false);
     return true;
   };
   viewport.setPointerHandler(handler);

@@ -252,7 +252,8 @@ export function usePicking(services: AppServices, picking: Picking): void {
 
 /**
  * Viewport clicks go to `onClick` instead of selecting, while the panel is
- * open; a click waits for the newest display. `gizmo` says whether a
+ * open; a click waits for the newest display, unless `onTheShown` says the
+ * panel takes it on the display shown (`takeClicks`). `gizmo` says whether a
  * gizmo of the panel is being dragged, so its drags do not click. `onMove`
  * follows the pointer while no button is pressed.
  */
@@ -262,14 +263,17 @@ export function useClicks(
   onClick: (item: SelectionItem | null, e: ViewportPointer) => void,
   gizmo?: () => boolean,
   onMove?: (e: ViewportPointer) => void,
+  onTheShown?: () => boolean,
 ): void {
   const handler = useRef(onClick);
   const dragging = useRef(gizmo);
   const moved = useRef(onMove);
+  const shownOnly = useRef(onTheShown);
   useLayoutEffect(() => {
     handler.current = onClick;
     dragging.current = gizmo;
     moved.current = onMove;
+    shownOnly.current = onTheShown;
   });
   useEffect(() => {
     if (!viewport) return;
@@ -279,6 +283,7 @@ export function useClicks(
       (item, e) => handler.current(item, e),
       () => dragging.current?.() ?? false,
       (e) => moved.current?.(e),
+      () => shownOnly.current?.() ?? false,
     );
   }, [services, viewport]);
 }

@@ -127,41 +127,48 @@ export function SweepPanel(props: PanelProps) {
     ...targetRefs,
   ]);
 
-  useClicks(services, viewport, (item) => {
-    if (!panel || !part || !item || !('key' in item)) return;
-    if (armed === 'targets') {
-      void toggleTarget(services, panel.target, item).then((r) => {
-        if ('hint' in r) setHint(r.hint);
-        else {
-          setHint(null);
-          panel.update((f) => ({ targets: r.toggle(f.targets) }));
-        }
-      });
-      return;
-    }
-    if (armed === 'profiles') {
-      if (item.instance) return;
-      void toggleProfile(services, part, panel.latest.current.profiles, item.key).then((r) => {
-        if (!r) return;
-        if ('hint' in r) setHint(r.hint);
-        else {
-          setHint(null);
-          panel.update((f) => ({ profiles: r.toggle(f.profiles), keptSection: null }));
-          if (panel.latest.current.path.length === 0) setArmed('path');
-        }
-      });
-      return;
-    }
-    const field = armed;
-    void linksAt(services, panel.target, part, item).then((links) => {
-      if (links.length === 0) {
-        setHint('That is not there before this sweep; pick another');
+  useClicks(
+    services,
+    viewport,
+    (item) => {
+      if (!panel || !part || !item || !('key' in item)) return;
+      if (armed === 'targets') {
+        void toggleTarget(services, panel.target, item).then((r) => {
+          if ('hint' in r) setHint(r.hint);
+          else {
+            setHint(null);
+            panel.update((f) => ({ targets: r.toggle(f.targets) }));
+          }
+        });
         return;
       }
-      setHint(null);
-      panel.update((f) => ({ [field]: toggled(f[field], links) }));
-    });
-  });
+      if (armed === 'profiles') {
+        if (item.instance) return;
+        void toggleProfile(services, part, panel.latest.current.profiles, item.key).then((r) => {
+          if (!r) return;
+          if ('hint' in r) setHint(r.hint);
+          else {
+            setHint(null);
+            panel.update((f) => ({ profiles: r.toggle(f.profiles), keptSection: null }));
+            if (panel.latest.current.path.length === 0) setArmed('path');
+          }
+        });
+        return;
+      }
+      const field = armed;
+      void linksAt(services, panel.target, part, item).then((links) => {
+        if (links.length === 0) {
+          setHint('That is not there before this sweep; pick another');
+          return;
+        }
+        setHint(null);
+        panel.update((f) => ({ [field]: toggled(f[field], links) }));
+      });
+    },
+    undefined,
+    undefined,
+    () => armed === 'profiles',
+  );
 
   if (!panel || !form) return null;
   const sketch = profilesSketch(form.profiles) ?? request.from;
