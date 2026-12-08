@@ -1,8 +1,10 @@
 /**
  * Edit Component: the panel that edits an inserted component's public
  * parameter values, its configuration row, where it is placed and, for one
- * derived into a part, its operation and the bodies it brings in; the viewport previews the edit, OK writes it as one undo step, Cancel and
- * Escape write nothing.
+ * derived into a part, its operation and the bodies it brings in; the
+ * viewport previews the edit, OK writes it at once as one undo step and
+ * closes, the pose it solves to following into that step; Cancel and Escape
+ * write nothing.
  *
  * Opened on `request.feature`: an instance id with its assembly in
  * `request.from`, or a derive feature id.
@@ -13,7 +15,7 @@ import { ComponentParameters } from './ComponentParameters';
 import type { PanelProps } from '../AppShell';
 import { useDocument } from '../hooks';
 import { Actions, Check, ErrorLine, PanelCard, PickList, Row, Section, ToggleRow } from '../modeling/panelKit';
-import { candidateOf, commitSolved } from './commit';
+import { candidateOf, writeSolved } from './commit';
 import {
   componentEditCommands,
   ORIGIN,
@@ -62,21 +64,13 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
   const initial = useMemo(() => (site ? readComponentEdit(editor.document, site) : null), [editor, site]);
   const [edit, setEdit] = useState<ComponentEdit | null>(initial);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!initial) close();
   }, [initial, close]);
 
-  // While OK writes, the preview it solves is not replaced; once closed, nothing it started touches the panel.
+  // Once OK has written the edit, the preview is not set again before the panel closes.
   const committing = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
   const doc = useDocument(editor);
 
   // A derive's target bodies: a click on a body of its part adds it or drops it while the list is armed.
@@ -213,21 +207,18 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
   if (!site || !edit) return null;
   const update = (patch: Partial<ComponentEdit>) => setEdit({ ...edit, ...patch });
   const confirm = () => {
-    if (busy) return;
-    setBusy(true);
-    committing.current = true;
-    void commitSolved(
+    if (committing.current) return;
+    const written = writeSolved(
       services,
       `Edit ${edit.label}`,
       componentEditCommands(editor.document, site, edit, (kind) => editor.newId(kind)),
-      () => mounted.current,
-    ).then((r) => {
-      committing.current = false;
-      if (!mounted.current) return;
-      setBusy(false);
-      if (r.ok) close();
-      else setError(r.message);
-    });
+    );
+    if (!written.ok) {
+      setError(written.message);
+      return;
+    }
+    committing.current = true;
+    close();
   };
   const derive = 'feature' in site;
 
