@@ -8,6 +8,7 @@ import { ProfileRow } from './ProfileRow';
 import {
   clickedProfile,
   isMissingProfile,
+  profileKey,
   profileOf,
   profilesLabel,
   regionKeysAt,
@@ -161,7 +162,39 @@ describe('profileOf', () => {
   });
 });
 
+describe('profileKey', () => {
+  const boundary = (curve: string) => ({ loop: [{ curve, reversed: false }], holes: { set: [] } }) as never;
+  it('shows a profile picked since the display was built under the region with its boundary', () => {
+    const display = displayWith({
+      regions: [
+        { key: 7, row: null, loops: [square(0, 0, 10, 10)], boundary: boundary('a') },
+        { key: 9, row: 'reg_old', loops: [square(20, 0, 30, 10)], boundary: boundary('b') },
+      ],
+    });
+    // Its row is the one the next build writes; the display shown has none yet.
+    const picked = { sketch: 'feat_s', row: 'reg_next', detected: boundary('a') } as ExtrudeProfile;
+    expect(profileKey(display, 'part_1', picked)).toBe(7);
+    expect(profileKey(display, 'part_1', { sketch: 'feat_s', row: 'reg_old' } as ExtrudeProfile)).toBe(9);
+    expect(profileKey(display, 'part_1', { sketch: 'feat_s', row: 'reg_gone' } as ExtrudeProfile)).toBeNull();
+  });
+});
+
 describe('toggleProfile', () => {
+  it('drops a region clicked again before the preview of its first click is shown', async () => {
+    const boundary = { loop: [{ curve: 'a', reversed: false }], holes: { set: [] } } as never;
+    const display = displayWith({ regions: [{ key: 7, row: null, loops: [square(0, 0, 10, 10)], boundary }] });
+    const services = {
+      display: { getState: () => ({ display }) },
+      editor: { newId: () => 'reg_1', document: { parts: [] } },
+    } as unknown as AppServices;
+    let profiles: ExtrudeProfile[] = [];
+    for (let i = 0; i < 2; i++) {
+      const r = await toggleProfile(services, 'part_1', profiles, 7);
+      if (r && 'toggle' in r) profiles = r.toggle(profiles);
+    }
+    expect(profiles).toEqual([]);
+  });
+
   it("takes a detected region's boundary from the display, so a click never waits for a build", async () => {
     const detected = (curve: string) => ({ loop: [{ curve, reversed: false }], holes: { set: [] } }) as never;
     const display = displayWith({

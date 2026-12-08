@@ -3,6 +3,7 @@
  * profile it makes, and back from a profile to the key it shows under.
  */
 import type { Doc, Json } from '@tweakcad/editor';
+import { canonicalize, type JsonValue } from '@tweakcad/format';
 import type { Display, Key, SketchDisplay, SketchRegionDisplay } from '@tweakcad/worker/src/v2/service/types';
 import type { PanelRequest } from '../appState';
 import { partOf } from '../features';
@@ -91,11 +92,19 @@ export function regionKeysAt(
   return keys;
 }
 
-/** The key a region-row profile shows under, or null when the display does not show its row. */
+/**
+ * The key a region-row profile shows under, or null when the display does not
+ * show it. A profile picked since the display was built, whose row only the
+ * next build writes, shows under the region with its boundary, so its
+ * highlight follows the click.
+ */
 export function profileKey(display: Display | null, part: string, profile: ExtrudeProfile): Key | null {
   if ('kept' in profile) return null;
   const sketch = sketchesOf(display, part).find((s) => s.feature === profile.sketch);
-  return sketch?.regions.find((r) => r.row === profile.row)?.key ?? null;
+  const byRow = sketch?.regions.find((r) => r.row === profile.row);
+  if (byRow || !profile.detected) return byRow?.key ?? null;
+  const wanted = canonicalize(profile.detected as unknown as JsonValue);
+  return sketch?.regions.find((r) => canonicalize(r.boundary as unknown as JsonValue) === wanted)?.key ?? null;
 }
 
 /**
