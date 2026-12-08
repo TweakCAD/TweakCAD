@@ -550,12 +550,26 @@ function yUpToZUp(positions: Float32Array): Float32Array {
   return out;
 }
 
+/** One evaluate as it goes on over the slices of a build that gives way (`evaluateSlice`). */
+interface Job {
+  t0: number;
+  clock: ProgressClock;
+  opened: boolean;
+  /** The parts whose early display has been sent. */
+  early: Set<string>;
+  /** What its first slice found it could not take over, and how many features it did. */
+  misses: string[] | undefined;
+  resumed: number | undefined;
+}
+
 export class EvaluationService {
   private recorded: Recorded | undefined;
   /** The last evaluation that was not a preview, while a preview is kept; it shares the kept one's shapes. */
   private committed: Recorded | undefined;
-  /** Whether the kept evaluation built its parts only up to their rollbacks. */
+  /** Whether the kept evaluation built its parts only up to their rollbacks, or gave way before the end. */
   private partial = false;
+  /** The job a build that gave way belongs to, for the slice that goes on with it (`evaluateSlice`). */
+  private job: Job | undefined;
   private doc: Json | undefined;
   private mark: number | undefined;
   private baseline = 0;
@@ -594,9 +608,26 @@ export class EvaluationService {
    * by their content, so `doc` must not change afterwards.
    */
   evaluate(doc: Json, options: EvaluateServiceOptions = {}, progress?: (p: Progress) => void): Display {
+    return this.evaluateSlice(doc, options, progress) as Display;
+  }
+
+  /**
+   * `evaluate`, giving way at a feature boundary when `slice.ask` says so:
+   * undefined then, with what it built kept for the next call to take over.
+   * The next call with the same `doc` and `slice.continued` goes on with the
+   * same job (its progress clock, misses and early display); a call with
+   * another document supersedes it, resuming what it can.
+   */
+  evaluateSlice(
+    doc: Json,
+    options: EvaluateServiceOptions = {},
+    progress?: (p: Progress) => void,
+    slice?: { ask: () => boolean; continued: boolean },
+  ): Display | undefined {
     const k = this.kernel;
-    const t0 = performance.now();
-    progress?.({ phase: 'reading' });
+    const continued = slice?.continued === true && this.job !== undefined;
+    const t0 = continued ? (this.job as Job).t0 : performance.now();
+    if (!continued) progress?.({ phase: 'reading' });
     const deflection: Deflection = {
       linearDeflection: options.linearDeflection ?? DISPLAY.linearDeflection,
       angularDeflection: options.angularDeflection ?? DISPLAY.angularDeflection,
@@ -629,15 +660,22 @@ export class EvaluationService {
             : undefined;
     // A document just opened shows each part as soon as it is built, while the rest build, even when
     // it resumes from the document open before it; a part taken over is reported as it is taken over.
-    const opened =
-      progress !== undefined && options.preview !== true && options.meshes !== false && this.doc?.id !== doc.id;
+    const opened = continued
+      ? (this.job as Job).opened
+      : progress !== undefined && options.preview !== true && options.meshes !== false && this.doc?.id !== doc.id;
     if (afresh) this.release();
     this.mark ??= k.checkpoint();
     this.reset();
     const keys = ((doc.parts as Json[] | undefined) ?? []).flatMap((part) =>
       ((part.timeline as Json[] | undefined) ?? []).map((f) => `${String(part.id)}/${String(f.id)}`),
     );
-    const clock = new ProgressClock(keys, options.expected, afresh !== undefined && options.preview !== true);
+    const clock = continued
+      ? (this.job as Job).clock
+      : new ProgressClock(keys, options.expected, afresh !== undefined && options.preview !== true);
+    const job: Job = continued
+      ? (this.job as Job)
+      : { t0, clock, opened, early: new Set(), misses: undefined, resumed: undefined };
+    this.job = job;
     const report = (p: Progress) => {
       const timed = clock.report(p);
       progress?.(timed);
@@ -650,22 +688,33 @@ export class EvaluationService {
         progress: report,
         ...(opened
           ? {
-              built: (part: string, result: PartResult, ev: Evaluation) =>
-                report({ phase: 'built', part, bodies: this.earlyBodies(ev, result, deflection) }),
+              built: (part: string, result: PartResult, ev: Evaluation) => {
+                // A part reported in an earlier slice of the job is not meshed again.
+                if (job.early.has(part)) return;
+                job.early.add(part);
+                report({ phase: 'built', part, bodies: this.earlyBodies(ev, result, deflection) });
+              },
             }
           : {}),
         ...(committed ? { alternative: committed } : {}),
         ...(options.drive ? { drive: options.drive } : {}),
+        ...(slice ? { slice: slice.ask } : {}),
         toRollback: preview,
       });
-      this.committed = preview ? (committed ?? (this.partial ? undefined : previous)) : undefined;
-      this.partial = preview;
+      job.misses ??= afresh ? [`afresh: ${afresh}`] : this.recorded.misses;
+      job.resumed ??= this.recorded.resumed;
+      // A build that gave way is kept as a preview is, beside the committed evaluation, and shown by no display.
+      const partial = preview || this.recorded.yielded;
+      this.committed = partial ? (committed ?? (this.partial ? undefined : previous)) : undefined;
+      this.partial = partial;
     } catch (e) {
       // A build that threw leaves nothing to resume from.
       this.release();
       throw e;
     }
     if (afresh) this.baseline = k.shapeCount;
+    if (this.recorded.yielded) return undefined;
+    this.job = undefined;
     this.doc = doc;
     const t1 = performance.now();
     let display: Display;
@@ -681,11 +730,11 @@ export class EvaluationService {
       this.release();
       throw e;
     }
-    const misses = afresh ? [`afresh: ${afresh}`] : this.recorded.misses;
+    const misses = job.misses ?? [];
     display.timing = {
       evaluate: t1 - t0,
       display: performance.now() - t1,
-      resumed: this.recorded.resumed,
+      resumed: job.resumed ?? this.recorded.resumed,
       placed: this.recorded.placedKept,
       misses,
       times: clock.finish(options.expected),
@@ -745,6 +794,7 @@ export class EvaluationService {
 
   /** Releases the kept evaluation and every kernel shape it made. */
   release(): void {
+    this.job = undefined;
     if (this.mark !== undefined) this.kernel.releaseSince(this.mark);
     this.mark = undefined;
     this.recorded = undefined;

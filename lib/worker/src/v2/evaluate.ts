@@ -106,6 +106,14 @@ export interface EvaluateOptions {
   /** Builds of inserted definitions an earlier evaluation on the same shapes made, to take over (see `variantOf`). */
   variants?: VariantCarry;
   /**
+   * Asked before each feature the document's own parts build, once this
+   * evaluation has built one: true leaves the build there, unfinished
+   * (`Evaluation.yielded`), so whoever runs it can hear what came meanwhile
+   * and resume. Never asked inside a feature (a part built on demand), while
+   * assemblies place their instances, or inside an inserted definition.
+   */
+  slice?: () => boolean;
+  /**
    * Where a part of the document stops: the features from that ordinal on
    * are not built, and the part's result is its state just before them (a
    * preview that shows the part at its rollback). Undefined builds it all.
@@ -226,6 +234,16 @@ function withholdMeasures(ev: Evaluation, inputs: Json, message: string): void {
   for (const id of measuredValues({ ev, inputs })) ev.values.withhold(id, message);
 }
 
+/** Thrown at a feature boundary when `EvaluateOptions.slice` asks the build to give way. */
+export class BuildYield extends Error {
+  constructor() {
+    super('the build gave way at a feature boundary');
+  }
+}
+
+/** Features being built at the moment, outermost first: a build gives way only when none is. */
+let featureDepth = 0;
+
 /** Evaluates a version-2 document: its parts and assemblies (chapter 10). */
 export function evaluateDocument(doc: Json, kernel: OcctKernel, options: EvaluateOptions = {}): Evaluation {
   const ev: Evaluation = {
@@ -246,18 +264,27 @@ export function evaluateDocument(doc: Json, kernel: OcctKernel, options: Evaluat
     ...(options.drive ? { drive: options.drive } : {}),
   };
   const unread = readerPauses(doc, options.diagnostics ?? readDocument(doc).diagnostics);
+  // The build may give way only in the loop over the document's parts, after building a feature.
+  const slice = options.slice ? { ask: options.slice, open: true, built: 0 } : undefined;
   // A part another part derives from builds first; the dependency graph decides, not the table order (10).
   startInsertions(
     ev,
     doc,
     (e, partJson) => {
-      buildPart(e, partJson, e === ev ? options : {}, unread);
+      buildPart(e, partJson, e === ev ? options : {}, unread, e === ev ? slice : undefined);
       const result = e === ev ? ev.parts.get(partJson.id as string) : undefined;
       if (result) options.built?.(partJson.id as string, result, ev);
     },
     options.variants,
   );
-  for (const partJson of doc.parts as Json[]) ensurePart(ev, partJson.id as string);
+  try {
+    for (const partJson of doc.parts as Json[]) ensurePart(ev, partJson.id as string);
+  } catch (e) {
+    if (!(e instanceof BuildYield)) throw e;
+    ev.yielded = true;
+    return ev;
+  }
+  if (slice) slice.open = false;
   if (((doc.assemblies as Json[] | undefined) ?? []).length > 0) options.placing?.();
   evaluateAssemblies(ev, doc);
   ev.outOfDate = contextsOutOfDate(ev, doc);
@@ -285,6 +312,7 @@ export function buildPart(
   partJson: Json,
   options: EvaluateOptions = {},
   unread: ReadonlyMap<Json, string> = new Map(),
+  slice?: { ask: () => boolean; open: boolean; built: number },
 ): void {
   const partId = partJson.id as string;
   const resumed = options.resume?.(ev, partId);
@@ -294,9 +322,17 @@ export function buildPart(
   (partJson.timeline as Json[]).forEach((feature, ordinal) => {
     if (resumed && ordinal < resumed.from) return;
     if (until !== undefined && ordinal >= until) return;
+    if (slice?.open && slice.built > 0 && featureDepth === 0 && slice.ask()) throw new BuildYield();
     options.start?.(partId, ordinal);
     const [pauses, stale, warnings] = [ev.pauses.length, ev.stale.length, ev.warnings.length];
-    const inputs = buildFeature(ev, partId, part, feature, ordinal, options, unread.get(feature));
+    let inputs: ReturnType<typeof buildFeature>;
+    featureDepth++;
+    try {
+      inputs = buildFeature(ev, partId, part, feature, ordinal, options, unread.get(feature));
+    } finally {
+      featureDepth--;
+    }
+    if (slice) slice.built++;
     options.step?.({
       ev,
       part: partId,

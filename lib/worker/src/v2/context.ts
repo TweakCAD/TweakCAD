@@ -148,6 +148,12 @@ export interface DriveOutcome {
 }
 
 export interface Evaluation {
+  /**
+   * Set when the build gave way at a feature boundary (`EvaluateOptions.slice`):
+   * the parts before it are built, the rest and the assemblies are not, and
+   * a later evaluation of the same document resumes from what was recorded.
+   */
+  yielded?: true;
   kernel: OcctKernel;
   names: NameTable;
   adapter: NamingAdapter;

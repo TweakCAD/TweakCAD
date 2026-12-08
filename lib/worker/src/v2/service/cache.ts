@@ -301,6 +301,8 @@ export interface Recorded {
   partKeys: Map<string, string>;
   /** How many evaluations in a row have resumed from this one's shapes. */
   carried: number;
+  /** The build gave way at a feature boundary: only the features recorded so far are built. */
+  yielded: boolean;
   /** Features taken over from the evaluation before. */
   resumed: number;
   /** Why a part took over no more than it did, for each part that built any feature. */
@@ -390,6 +392,13 @@ export interface CachedOptions {
   toRollback?: boolean;
   /** Hears of each part of the document as it is built (`EvaluateOptions.built`). */
   built?: (part: string, result: PartResult, ev: Evaluation) => void;
+  /**
+   * Asked at each feature boundary of the document's parts once a feature is
+   * built (`EvaluateOptions.slice`): true leaves the build unfinished
+   * (`Recorded.yielded`), its features recorded for the next evaluation to
+   * take over.
+   */
+  slice?: () => boolean;
 }
 
 /** The ordinal of the feature a part row is rolled back to just before; undefined at the end. */
@@ -560,6 +569,7 @@ export function evaluateCached(
       marks.push(names.order.length);
     },
     placing: () => progress?.({ phase: 'placing' }),
+    ...(options.slice ? { slice: options.slice } : {}),
     variants: {
       earlier: from?.variants ?? new Map(),
       holds: (record) => record.assets.every(([hash, print]) => assets.print(hash) === print),
@@ -609,6 +619,7 @@ export function evaluateCached(
     documentKey: key,
     partKeys,
     carried: from ? from.carried + 1 : 0,
+    yielded: ev.yielded === true,
     resumed,
     misses,
     order,

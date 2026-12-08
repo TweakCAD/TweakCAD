@@ -15,6 +15,7 @@ import { BASE, attachmentModels, type Params } from '../attachmentDocs';
 import { Docs } from '../assemblyDocs';
 import { evaluateDocument, type Evaluation } from '../evaluate';
 import { variantsOf } from '../variants';
+import { BUILD_STOPPED, evaluateSliced } from './slicing';
 import type { Json } from '../context';
 import { EvaluationService } from './service';
 import { evaluateCached } from './cache';
@@ -97,6 +98,64 @@ const EDITS: [string, Partial<Params>][] = [
   ['text size (the last feature)', { textSize: 5 }],
   ['fillet frozen', { frozenFillet: true }],
 ];
+
+describe('a build that gives way at feature boundaries', { timeout: 300_000 }, () => {
+  /** Runs `evaluateSliced` giving way after every feature; `stopAfter` slices on, it hears a stop. */
+  const sliced = (service: EvaluationService, doc: Json, o: { stopAfter?: number; preview?: boolean } = {}) => {
+    let slices = 0;
+    return evaluateSliced(service, doc, o.preview ? { preview: true } : {}, undefined, {
+      sliceMs: 0,
+      between: async () => {
+        slices++;
+      },
+      stopped: () => o.stopAfter !== undefined && slices >= o.stopAfter,
+    }).then((display) => ({ display, slices }));
+  };
+
+  it('builds what a build in one go builds, a feature a slice', async () => {
+    const service = new EvaluationService(k, gcs);
+    try {
+      const base = models.model(BASE);
+      const doc = models.documentOf(base);
+      const { display, slices } = await sliced(service, structuredClone(doc));
+      // Every feature but the first gave way once.
+      expect(slices).toBeGreaterThan(20);
+      expect(display.pauses).toEqual([]);
+      const ev = fresh(structuredClone(doc));
+      expect(fingerprint(service.evaluation as Evaluation, base.d.partId)).toEqual(fingerprint(ev, base.d.partId));
+    } finally {
+      service.release();
+    }
+  });
+
+  it('stops between features without losing what it built: the next build takes it over and builds as a fresh one', async () => {
+    const service = new EvaluationService(k, gcs);
+    try {
+      const base = models.model(BASE);
+      service.evaluate(models.documentOf(base));
+      // A preview of an edit late in the timeline, stopped after a few features.
+      const edited = models.documentOf(models.model({ ...BASE, holeDiameter: 8 }));
+      await expect(sliced(service, structuredClone(edited), { stopAfter: 3, preview: true })).rejects.toThrow(
+        BUILD_STOPPED,
+      );
+      // A newer edit supersedes it on the same service: it resumes, and builds as a fresh build does.
+      const newer = models.documentOf(models.model({ ...BASE, holeDiameter: 9 }));
+      const { display } = await sliced(service, structuredClone(newer));
+      expect(display.timing.resumed).toBeGreaterThan(10);
+      const ev = fresh(structuredClone(newer));
+      expect(fingerprint(service.evaluation as Evaluation, base.d.partId)).toEqual(fingerprint(ev, base.d.partId));
+      // And back to the document as it was, the evaluation before the preview taken over.
+      const back = models.documentOf(base);
+      const again = service.evaluate(structuredClone(back));
+      expect(again.timing.resumed).toBeGreaterThan(10);
+      expect(fingerprint(service.evaluation as Evaluation, base.d.partId)).toEqual(
+        fingerprint(fresh(structuredClone(back)), base.d.partId),
+      );
+    } finally {
+      service.release();
+    }
+  });
+});
 
 describe('the feature-result cache', { timeout: 300_000 }, () => {
   it('changes no result, whatever an edit changes, and resumes after what it leaves alone', () => {
