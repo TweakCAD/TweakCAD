@@ -946,14 +946,15 @@ export class SketchSession {
   /**
    * Adds the external curves a pick of model geometry yields: the reference
    * and the names it brings, and the curves as the service built them in
-   * this sketch's frame, which the solve holds until evaluation builds them.
+   * this sketch's frame, which the solve holds until evaluation builds them;
+   * an intersection's curves with their `along` and the names it brings.
    */
   addExternal(
     picked: { reference: Json; names: Json },
     mode: ExternalMode,
-    shapes: readonly CurveShape[],
+    curves: { shapes: readonly CurveShape[]; along?: readonly Json[]; names?: Json },
   ): CommandResult {
-    return this.addExternals([{ picked, shapes }], mode);
+    return this.addExternals([{ picked, ...curves }], mode);
   }
 
   /**
@@ -961,7 +962,12 @@ export class SketchSession {
    * `project` row per edge of its boundary, each naming its own edge.
    */
   addExternals(
-    picks: readonly { picked: { reference: Json; names: Json }; shapes: readonly CurveShape[] }[],
+    picks: readonly {
+      picked: { reference: Json; names: Json };
+      shapes: readonly CurveShape[];
+      along?: readonly Json[];
+      names?: Json;
+    }[],
     mode: ExternalMode,
   ): CommandResult {
     if (picks.every((p) => p.shapes.length === 0))
@@ -971,11 +977,11 @@ export class SketchSession {
     const rows: Json[] = [];
     const built: ExternalShape[] = [];
     const names: Json = {};
-    for (const { picked, shapes } of picks) {
-      const made = externalRows(this.make, picked.reference, mode, shapes);
+    for (const pick of picks) {
+      const made = externalRows(this.make, pick.picked.reference, mode, pick.shapes, pick.along);
       rows.push(...made.rows);
       built.push(...made.shapes);
-      Object.assign(names, picked.names);
+      Object.assign(names, pick.picked.names, pick.names);
     }
     const before = this.externals;
     this.externals = [...this.externals, ...built];

@@ -607,7 +607,9 @@ describe('a closed session', () => {
     ].join('\n');
     expect(t.session.insertDrawing(dxf, 'dxf').ok).toBe(false);
     expect(
-      t.session.addExternal({ reference: {}, names: {} }, 'project', [{ kind: 'line', start: [0, 0], end: [5, 0] }]).ok,
+      t.session.addExternal({ reference: {}, names: {} }, 'project', {
+        shapes: [{ kind: 'line', start: [0, 0], end: [5, 0] }],
+      }).ok,
     ).toBe(false);
     expect(commands(t)).toBe(before);
     expect(rowsOf(t.inputs(), 'curves')).toHaveLength(0);

@@ -691,7 +691,7 @@ describe(
       expect(projected.shapes.map((c) => c.kind)).toEqual(['line']);
       const picked = await s.pick({ key: edge }, { before: top.feature });
       if (!picked || 'region' in picked) throw new Error('the edge did not pick');
-      ok(sketch.session.addExternal(picked, 'project', projected.shapes));
+      ok(sketch.session.addExternal(picked, 'project', projected));
       // Keys last for one display: pick the side face from the new one.
       display = await settled(s);
       const side = raycast(display, display.parts[part] as number, [-100, 10, 5], [1, 0, 0]);
@@ -701,11 +701,11 @@ describe(
       expect(cut.shapes).toHaveLength(1);
       const sideFace = await s.pick({ key: sideKey }, { before: top.feature });
       if (!sideFace || 'region' in sideFace) throw new Error('the side face did not pick');
-      ok(sketch.session.addExternal(sideFace, 'intersect', cut.shapes));
+      ok(sketch.session.addExternal(sideFace, 'intersect', cut));
       const rows = (sketchInputsOf(s, part, top.feature).curves as Json[]).filter((c) => c.kind === 'external');
-      expect(rows.map((r) => [r.index, r.count])).toEqual([
-        [undefined, undefined],
-        [0, 1],
+      expect(rows.map((r) => [r.along === undefined, (r.along as Json | undefined)?.n])).toEqual([
+        [true, undefined],
+        [false, 1],
       ]);
       display = await settled(s);
       expect(display.pauses).toEqual([]);
@@ -844,6 +844,120 @@ describe('the everyday edits: a fillet, a feature inserted earlier, a configurat
     s.editor.redo();
     display = await settled(s);
     expect(bodies(display, part).volume).toBeCloseTo(8000 - corner - bore, 2);
+    expect(readDocument(s.editor.document).refused).toBe(false);
+    s.dispose();
+  });
+});
+
+describe('an intersection through a parameter change', { timeout: 60_000 }, () => {
+  it('keeps each intersected curve of a rounded top face on its own side as the width grows, and on reload', async () => {
+    const { services: s } = await bootApp({
+      client: client(),
+      workingCopy: new MemoryWorkingCopy(),
+      localId: null,
+      ids: seededIds(23),
+      name: () => 'intersect',
+    });
+    const part = partOf(s);
+    await settled(s);
+
+    // A plate 40 × 20 × 10 whose width is a part parameter, its four upright edges rounded 3 mm.
+    ok(addParameter(s.editor, { part }, 'width', 'length', '40'));
+    const base = addSketch(s.editor, part, { reference: { standard: { name: 'xy' } }, names: {} });
+    if (!base.ok) throw new Error(base.message);
+    await settled(s);
+    const one = open(s, part, base.feature);
+    one.session.setTool('rectangle');
+    one.click(0, 0);
+    one.click(40, 20);
+    one.session.setTool('dimension');
+    one.click(20, 0);
+    one.click(20, -8);
+    const [widthDim] = constraints(s, part, base.feature).filter((c) => c.kind === 'distance');
+    expect(one.session.setDimension((widthDim as Json).id as string, 'width').ok).toBe(true);
+    one.session.finish();
+    one.session.dispose();
+    let display = await settled(s);
+    const region = sketchesOf(display, part).find((x) => x.feature === base.feature)?.regions[0] as { key: number };
+    extrude(s, part, [(await profileOf(s, part, region.key)) as ExtrudeProfile], { distance: '10' });
+    display = await settled(s);
+    const fillet = newTarget(s.editor, part, 'Fillet');
+    const corners = [
+      [0, 0],
+      [40, 0],
+      [40, 20],
+      [0, 20],
+    ];
+    const targets = [];
+    for (const [x, y] of corners) {
+      const picked = await pickFor(s, fillet, { key: edgeBetween(display, part, [x!, y!, 0], [x!, y!, 10]) });
+      if (!picked) throw new Error('the edge did not pick');
+      targets.push(picked);
+    }
+    const rounded = buildFillet(
+      s.editor.document,
+      fillet,
+      { ...newFilletForm(), targets, radius: '3' },
+      new ValueSlots(() => s.editor.newId('val')),
+    );
+    if (!rounded.ok) throw new Error(rounded.message);
+    ok(writeFeature(s.editor, fillet, 'core.fillet', rounded));
+    display = await settled(s);
+    expect(display.pauses).toEqual([]);
+
+    // A sketch on the top face intersects that face: its rounded outline, four lines and four arcs.
+    const hit = raycast(display, display.parts[part] as number, [20, 10, 100], [0, 0, -1]);
+    const topKey = (hit as { key: number }).key;
+    const face = await s.pick({ key: topKey });
+    if (!face || 'region' in face) throw new Error('the face did not pick');
+    const top = addSketch(s.editor, part, face);
+    if (!top.ok) throw new Error(top.message);
+    await settled(s);
+    const sketch = open(s, part, top.feature);
+    const cut = service.externalCurves(topKey, 'intersect', sketch.frame);
+    if ('pause' in cut) throw new Error(cut.pause);
+    expect(cut.shapes).toHaveLength(8);
+    const picked = await s.pick({ key: topKey }, { before: top.feature });
+    if (!picked || 'region' in picked) throw new Error('the top face did not pick');
+    ok(sketch.session.addExternal(picked, 'intersect', cut));
+    sketch.session.finish();
+    sketch.session.dispose();
+    const rows = (sketchInputsOf(s, part, top.feature).curves as Json[]).filter((c) => c.kind === 'external');
+    expect(rows.every((r) => r.along !== undefined && r.index === undefined)).toBe(true);
+
+    // Where each external curve sits on the plate, by the middle of its ends against the plate's middle.
+    const sides = (d: Display, width: number) => {
+      const built = sketchesOf(d, part).find((x) => x.feature === top.feature);
+      const f = built?.frame as FrameDisplay;
+      const world = (p: readonly number[]) => [0, 1].map((i) => f.origin[i]! + p[0]! * f.x[i]! + p[1]! * f.y[i]!);
+      const side = (v: number) => (v > 1 ? '+' : v < -1 ? '-' : '0');
+      return new Map(
+        (built?.externals ?? []).map((e) => {
+          const shape = e.shape as { start: number[]; end: number[] };
+          const [a, b] = [world(shape.start), world(shape.end)];
+          const mid = [(a[0]! + b[0]!) / 2 - width / 2, (a[1]! + b[1]!) / 2 - 10];
+          return [e.id, `${e.shape.kind} ${side(mid[0]!)}${side(mid[1]!)}`];
+        }),
+      );
+    };
+    display = await settled(s);
+    expect(display.pauses).toEqual([]);
+    const before = sides(display, 40);
+    expect(new Set(before.values()).size).toBe(8);
+
+    // The width grows to 80 and then 120: every row keeps its side of the plate.
+    const width = parametersOf(s.editor.document, { part }).find((p) => p.name === 'width')!;
+    for (const w of [80, 120]) {
+      ok(setParameterText(s.editor, { part }, width, `${w} mm`));
+      display = await settled(s);
+      expect(display.pauses).toEqual([]);
+      expect(sides(display, w)).toEqual(before);
+    }
+
+    // Saved and opened again, it builds the same.
+    const reopened = service.evaluate(JSON.parse(JSON.stringify(s.editor.document)) as Json);
+    expect(reopened.pauses).toEqual([]);
+    expect(sides(reopened, 120)).toEqual(before);
     expect(readDocument(s.editor.document).refused).toBe(false);
     s.dispose();
   });

@@ -357,10 +357,19 @@ export class SketchDraw {
    */
   external(
     source: Json,
-    o: { mode?: string; defining?: boolean; index?: number; count?: number; near?: P2; shape?: CurveShape },
+    o: {
+      mode?: string;
+      defining?: boolean;
+      index?: number;
+      count?: number;
+      near?: P2;
+      along?: Json;
+      shape?: CurveShape;
+    },
   ): string {
     const id = this.doc.id('crv');
     const several = o.index === undefined ? {} : { index: o.index, count: o.count, near: o.near };
+    const along = o.along === undefined ? {} : { along: o.along };
     this.curves.push({
       id,
       kind: 'external',
@@ -370,6 +379,7 @@ export class SketchDraw {
       defining: this.doc.val(o.defining ? 'true' : 'false'),
       mode: this.doc.val(`"${o.mode ?? 'project'}"`),
       ...several,
+      ...along,
     });
     if (o.shape && o.defining) this.externals.set(id, o.shape);
     return id;

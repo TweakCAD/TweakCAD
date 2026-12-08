@@ -201,11 +201,13 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
             const models = picks.filter((p): p is Exclude<typeof p, null | PickedRegion> => !!p && !isPickedRegion(p));
             if (models.length !== picks.length)
               return void session.refuseWith('That is not in the model before this sketch');
-            const per = shapes.edges ? shapes.shapes.map((s) => [s]) : [shapes.shapes];
-            session.addExternals(
-              models.map((picked, i) => ({ picked, shapes: per[i] ?? [] })),
-              tool,
-            );
+            if (shapes.edges) {
+              const edges = shapes.shapes.map((s) => [s]);
+              session.addExternals(
+                models.map((picked, i) => ({ picked, shapes: edges[i] ?? [] })),
+                tool,
+              );
+            } else if (models[0]) session.addExternal(models[0], tool, shapes);
           } catch (e: unknown) {
             if (live) session.refuseWith(e instanceof Error ? e.message : String(e));
           } finally {

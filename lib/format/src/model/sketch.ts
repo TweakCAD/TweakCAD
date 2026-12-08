@@ -236,12 +236,38 @@ function readCurve(c: InputContext, ids: SketchIds, row: Json, path: string, kin
       if (row.index !== undefined) r.integer(row.index, p('index'), 0);
       if (row.count !== undefined) r.integer(row.count, p('count'), 1);
       if (row.near !== undefined) readPoint2(r, row.near, p('near'));
+      // `along` selects the curve by the faces it lies on, in place of `index`, `count` and `near`.
+      if (row.along !== undefined) {
+        if (extras.length !== 0)
+          r.diagnostics.refuse('bad-value', path, 'a row selects its curve by along, or by index, count and near');
+        readAlong(r, row.along, p('along'));
+      }
       return;
     }
     default:
       // line, arc, bezier: point fields only.
       for (const f of CURVE_FIELDS[kind] ?? []) pointRef(ids, r, row[f], p(f));
   }
+}
+
+/** An external row's `along` (8.1): the faces its curve lies on, those at each end, and its place among curves alike. */
+function readAlong(r: Reader, value: unknown, path: string): void {
+  const o = r.object(value, path, { required: ['on', 'ends', 'n', 'index'] });
+  if (!o) return;
+  const hashes = (v: unknown, at: string) => {
+    const set = r.set(v, at);
+    set?.forEach((h, i) => r.hash(h, child(child(at, 'set'), i)));
+    return set;
+  };
+  const on = hashes(o.on, child(path, 'on'));
+  if (on && on.length === 0) r.diagnostics.refuse('bad-value', child(path, 'on'), 'a curve lies on at least one face');
+  if (r.list(o.ends, child(path, 'ends'))) {
+    if (o.ends.length !== 0 && o.ends.length !== 2)
+      r.diagnostics.refuse('bad-value', child(path, 'ends'), 'a curve has two ends, or none when closed');
+    o.ends.forEach((e, i) => hashes(e, child(child(path, 'ends'), i)));
+  }
+  r.integer(o.n, child(path, 'n'), 1);
+  r.integer(o.index, child(path, 'index'), 0);
 }
 
 const CURVE_KEY = ['drawn', 'glyph'];
@@ -336,7 +362,7 @@ function curveRow(c: InputContext, ids: SketchIds, row: unknown, path: string, i
     return;
   }
   const required = ['kind', 'construction', 'origin', ...fields];
-  const optional = kind === 'external' ? ['index', 'count', 'near'] : [];
+  const optional = kind === 'external' ? ['index', 'count', 'near', 'along'] : [];
   if (id !== undefined) required.unshift('id');
   const o = r.object(row, path, { required, optional });
   if (!o) return;

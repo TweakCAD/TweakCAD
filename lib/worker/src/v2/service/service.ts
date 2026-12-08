@@ -72,7 +72,7 @@ import { emptyPart, variantsOf, documentOf } from '../variants';
 import { deriveSourceOf } from '../deriveRecords';
 import { frameOf } from '../places';
 import { lift } from '../profiles';
-import { externalCandidates } from '../sketchExternal';
+import { externalIntersections, externalProjection } from '../sketchExternal';
 import { QUANTITY, measureOperands, type Operand } from '../builders/measure';
 import { compose, IDENTITY, inverse, matrixOf, type Rigid } from '../rigid';
 import { motionOf } from '../contexts';
@@ -2266,17 +2266,25 @@ export class EvaluationService {
   /**
    * The curves an external sketch row of a mode would take from the model
    * edge, face or body a key names, in a sketch's frame in the part, ordered
-   * as the row's index counts them (8.1).
+   * as the row's index counts them (8.1); an intersection's with the `along`
+   * of each curve.
    */
   externalCurves(key: Key, mode: 'project' | 'intersect', frame: FrameDisplay): ExternalCandidates {
     const entry = this.entries[key];
     if (!entry || entry.type !== 'model') return { pause: 'pick an edge, a face or a body of the model' };
     if (mode === 'project' && entry.info.kind === 'face') return this.projectedFace(entry, frame);
-    const k = this.ev.kernel;
+    const { kernel: k, adapter } = this.ev;
     const mark = k.checkpoint();
     try {
-      const handle = this.ev.adapter.handleOf(entry.key);
-      return { shapes: externalCandidates(k, handle, entry.info.kind, mode, frame) };
+      if (mode === 'project')
+        return { shapes: [externalProjection(k, adapter.handleOf(entry.key), entry.info.kind, frame)] };
+      const def = this.definitions.find((d) => scopeKey({ definition: d.index }) === entry.scope);
+      const state = def ? this.stateOf(def).state : this.assemblies.get(entry.scope.slice(1))?.result.state;
+      const source = state?.get(entry.key);
+      if (!state || !source) return { pause: 'that is not in the model shown' };
+      const curves = externalIntersections(k, adapter, state, source, frame);
+      const along = curves.map((c) => c.along);
+      return { shapes: curves.map((c) => c.shape), along, names: this.namesFor(along) };
     } catch (e) {
       if (e instanceof FeaturePause) return { pause: e.message };
       throw e;
@@ -2309,8 +2317,7 @@ export class EvaluationService {
         const edge = state.get(e.edge);
         if (!edge) continue;
         try {
-          const [shape] = externalCandidates(k, adapter.handleOf(e.edge), 'edge', 'project', frame);
-          if (!shape) continue;
+          const shape = externalProjection(k, adapter.handleOf(e.edge), 'edge', frame);
           shapes.push(shape);
           edges.push(this.modelKey(entry.info.scope, edge, state, true));
         } catch (err) {

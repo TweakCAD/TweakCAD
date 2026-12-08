@@ -406,13 +406,15 @@ export interface BodyMeasures {
   bbox: [Vec3, Vec3];
 }
 
-/** The curves an external sketch row would take from a model entity (8.1), in the order its index counts them. */
 /**
- * The curves an external row would take. A face projected gives one curve per
- * edge of its boundary, with each edge's key in `edges` (in the same order):
- * the editor writes one `project` row per edge, each naming its edge.
+ * The curves external rows would take from a model entity (8.1). A face
+ * projected gives one curve per edge of its boundary, with each edge's key in
+ * `edges` (in the same order): the editor writes one `project` row per edge,
+ * each naming its edge. An intersection gives each curve's `along` (in the
+ * same order), with the name entries its hashes need in `names`.
  */
-export type ExternalCandidates = { shapes: CurveShape[]; edges?: Key[] } | { pause: string };
+export type ExternalCandidates =
+  { shapes: CurveShape[]; edges?: Key[]; along?: Record<string, unknown>[]; names?: NameTableJson } | { pause: string };
 
 export type ExportFormat = 'stl' | '3mf' | 'step' | 'brep';
 
