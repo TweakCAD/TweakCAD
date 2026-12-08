@@ -83,7 +83,9 @@ export function JointPanel(props: PanelProps) {
     if (!panel || !pending?.a || !pending.b) return;
     const { a, b } = pending;
     let live = true;
-    void asBuiltOffset(services, panel.assembly, a, b).then((r) => {
+    // An edited joint keeps its values: the offset keeps the parts where they stand at them.
+    const edited = pending.editing ? { joint: pending.editing.joint, kind: pending.kind } : undefined;
+    void asBuiltOffset(services, panel.assembly, a, b, edited).then((r) => {
       if (!live) return;
       if (r.ok) panel.update({ built: { a, b, offset: r.offset } });
       else setHint(r.message);

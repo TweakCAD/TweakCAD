@@ -945,6 +945,64 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     s.dispose();
   });
 
+  it('keeps the parts where they stand when an as-built end is picked again with the joint turned', async () => {
+    const { s, base, arm } = await boot();
+    const made = newAssemblyCommands(s.editor, 'Assembly 1', [base]);
+    expect(await commitSolved(s, 'New Assembly', made.commands)).toEqual({ ok: true });
+    const assembly = made.assembly;
+    const row = instanceRow(
+      s.editor,
+      { part: { id: arm } },
+      { placement: { position: [5, 3, 10], rotation: [0, 0, 0, 1] } },
+    );
+    const insert = [{ type: 'addAssemblyRow' as const, assembly, table: 'instances', row }];
+    expect(await commitSolved(s, 'Insert Arm', insert)).toEqual({ ok: true });
+    let d = await settled(s);
+    const top = faceOf(d, base, [10, 5, 50], [0, 0, -1]);
+    const under = () => faceOf(d, arm, [5, 2, -50], [0, 0, 1]);
+    const a = await jointEnd(s, { key: top, instance: { assembly, index: 0 } }, 'Base:1');
+    const b = await jointEnd(s, { key: under(), instance: { assembly, index: 1 } }, 'Arm:1');
+    if ('problem' in a || 'problem' in b) throw new Error('no joint end');
+    const worked = await asBuiltOffset(s, assembly, a, b);
+    if (!worked.ok) throw new Error(worked.message);
+    const built = jointCommands(s.editor, assembly, {
+      ...newJointForm(),
+      kind: 'revolute',
+      a,
+      b,
+      asBuilt: true,
+      built: { a, b, offset: worked.offset },
+    });
+    if (!built.ok) throw new Error(built.message);
+    expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
+    const joint = built.joint;
+    const drive = [{ type: 'editAssemblyRow' as const, row: joint, set: { state: { rz: -90 } } }];
+    expect(await commitSolved(s, 'Drive', drive)).toEqual({ ok: true });
+    d = await settled(s);
+    const turned = stored(s, row.id as string);
+
+    // Edit Joint: the second end picked again, as built, with the joint at -90 degrees.
+    const read = readJoint(s.editor.document, d, assembly, joint);
+    if (!read?.a) throw new Error('not read back');
+    const again = await jointEnd(s, { key: under(), instance: { assembly, index: 1 } }, 'Arm:1');
+    if ('problem' in again) throw new Error(again.problem);
+    const reworked = await asBuiltOffset(s, assembly, read.a, again, { joint, kind: 'revolute' });
+    if (!reworked.ok) throw new Error(reworked.message);
+    const edit = jointCommands(s.editor, assembly, {
+      ...read,
+      b: again,
+      built: { a: read.a, b: again, offset: reworked.offset },
+    });
+    if (!edit.ok) throw new Error(edit.message);
+    expect(await commitSolved(s, 'Edit Joint', edit.commands)).toEqual({ ok: true });
+    d = await settled(s);
+    const kept = stored(s, row.id as string);
+    expect(near(kept.position, turned.position)).toBe(true);
+    expect(near(kept.rotation, turned.rotation)).toBe(true);
+    expect(d.assemblies[0]?.joints[joint]?.rz).toBeCloseTo(-90, 6);
+    s.dispose();
+  });
+
   it("edits a joint's offset, kind and second end after it is made", async () => {
     const { s, base, arm } = await boot();
     const { assembly, armInstance, joint } = await hinged(s, base, arm);

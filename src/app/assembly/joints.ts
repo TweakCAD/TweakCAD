@@ -39,6 +39,7 @@ import type { AppServices } from '../services';
 import { exprText, fieldReader, fieldText, optionOf } from '../modeling/feature';
 import type { Display } from '@tweakcad/worker/src/v2/service/types';
 import { compose, inverse, qaxis, type Rigid } from '@tweakcad/worker/src/v2/rigid';
+import { jointMotion } from '@tweakcad/worker/src/v2/poseSolve';
 import {
   JOINT_KINDS,
   instanceLabel,
@@ -530,12 +531,17 @@ export function readJoint(doc: Json, display: Display | null, assembly: string, 
  * The offset that puts the second end on the first end's frame where the
  * parts stand now (As-built): both ends' frames resolved by the model
  * service, the second's without an offset; a message where they do not resolve.
+ *
+ * For a joint being edited that keeps its kind (`edited`), the second end is
+ * put where the joint's current values move the first end's frame, so the
+ * joint keeps those values and the parts still do not move.
  */
 export async function asBuiltOffset(
   services: AppServices,
   assembly: string,
   a: JointEnd,
   b: JointEnd,
+  edited?: { joint: string; kind: JointKind },
 ): Promise<{ ok: true; offset: Rigid } | { ok: false; message: string }> {
   const editor = services.editor;
   const frames = await services.client.assemblyFrames?.(assembly, [
@@ -544,7 +550,25 @@ export async function asBuiltOffset(
   ]);
   const [fa, fb] = frames ?? [];
   if (!fa || !fb) return { ok: false, message: 'Where the two picks stand cannot be worked out; pick them again' };
-  return { ok: true, offset: compose(inverse(fb), fa) };
+  return { ok: true, offset: compose(compose(inverse(fb), fa), heldMotion(services, assembly, edited)) };
+}
+
+/**
+ * The motion an edited joint's current values give (12.1), when the edit
+ * keeps its kind and so its values; none otherwise, as a joint of another
+ * kind starts at 0.
+ */
+function heldMotion(services: AppServices, assembly: string, edited?: { joint: string; kind: JointKind }): Rigid {
+  const none: Rigid = { position: [0, 0, 0], rotation: [0, 0, 0, 1] };
+  if (!edited) return none;
+  const row = rowsOf(assemblyOf(services.editor.document, assembly), 'joints').find((j) => j.id === edited.joint);
+  if (row?.kind !== edited.kind) return none;
+  const values = assemblyDisplay(services.display.getState().display, assembly)?.joints[edited.joint] ?? {};
+  const dofs = JOINT_KINDS[edited.kind].dofs;
+  return jointMotion(
+    dofs,
+    dofs.map((dof) => values[dof] ?? 0),
+  );
 }
 
 export function newJointForm(): JointForm {
