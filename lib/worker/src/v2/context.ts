@@ -147,6 +147,8 @@ export interface Evaluation {
   pauses: Pause[];
   /** Frozen features that replayed on a body an earlier edit changed (7.2); they still built. */
   stale: Pause[];
+  /** Features that built, with what the user should know of how: a join whose tool met no body. */
+  warnings: Pause[];
   /** Captured contexts that differ from the assembly as this evaluation built it (12.4). */
   outOfDate: { part: string; context: string; reason: string }[];
   /** Placed copies an earlier evaluation on the same shapes made, to take over (see `placeInto`). */

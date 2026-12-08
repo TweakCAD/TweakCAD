@@ -265,6 +265,24 @@ describe('the feature-result cache', { timeout: 300_000 }, () => {
     }
   });
 
+  it('reports again the warnings of the features it takes over', () => {
+    const d = new Docs();
+    const part = d.part('Block');
+    part.box('10 mm', '10 mm', '10 mm');
+    part.box('5 mm', '5 mm', '5 mm', [40, 0, 0], 'join');
+    const doc = d.document({ part: { id: part.id } });
+    const first = evaluateCached(doc, k, gcs);
+    const resumed = evaluateCached(doc, k, gcs, first);
+    try {
+      expect(resumed.resumed).toBe(2);
+      expect(resumed.ev.warnings.map((w) => w.message)).toEqual([
+        'it touches no body to join, so it is a body of its own',
+      ]);
+    } finally {
+      first.adapter.dispose();
+    }
+  });
+
   it('takes over the features before one whose stored shape is a new asset, and holds its result', () => {
     const service = new EvaluationService(k, gcs);
     try {

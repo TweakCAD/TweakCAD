@@ -760,7 +760,7 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
       dims: { width: '10', depth: '10', height: '10' },
       x: '60',
       y: '15',
-      z: '5',
+      z: '0',
       operation: 'new' as const,
     };
     commit(
@@ -778,7 +778,7 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
         part,
         editTarget(s.editor.document, part, box.feature, 'core.primitive')?.base as Json,
       ),
-    ).toMatchObject({ shape: 'box', x: '60', y: '15', z: '5' });
+    ).toMatchObject({ shape: 'box', x: '60', y: '15', z: '0', anchor: 'base' });
 
     // Three copies of the box along x, 15 mm apart, as new bodies.
     const pattern = newTarget(s.editor, part, 'Pattern');
@@ -855,7 +855,7 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
           dims: { width: '10', depth: '10', height: '20' },
           x: '40',
           y: '15',
-          z: '5',
+          z: '-5',
           operation: 'new',
         },
         new ValueSlots(() => s.editor.newId('val')),
@@ -1169,7 +1169,7 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
       dims: { width: '30', depth: '10', height: '30' },
       x: '45',
       y: '15',
-      z: '5',
+      z: '-10',
       operation: 'cut' as const,
       targets: [await boxBody(prim)],
     };
@@ -1216,7 +1216,7 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
           dims: { width: '10', depth: '10', height: '10' },
           x: '52',
           y: '2',
-          z: '3',
+          z: '-2',
           operation: 'new',
         },
         new ValueSlots(() => s.editor.newId('val')),
@@ -1269,7 +1269,7 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
           dims: { width: '10', depth: '10', height: '10' },
           x: '60',
           y: '15',
-          z: '25',
+          z: '20',
           operation: 'new',
         },
         new ValueSlots(() => s.editor.newId('val')),

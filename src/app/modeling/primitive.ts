@@ -2,12 +2,13 @@
  * The primitive command's model (appendix A `core.primitive`): a box,
  * cylinder, sphere, cone or torus from numbers, on a plane (a standard plane,
  * a construction plane or a flat face; the XY plane until one is picked) with
- * its centre at a position in the plane's frame; new, joined, cut or
- * intersected. A new box, cylinder or cone starts standing on the plane, and
- * one that stands on it keeps standing on it when its height or shape
- * changes: its centre's height above the plane follows. A new primitive's
- * base is drawn in the view (`primitiveDraw.ts`) before anything is
- * previewed, unless a field is typed in first.
+ * its base at a position in the plane's frame (`anchor` `base`): a box,
+ * cylinder or cone stands on the plane and its height runs along the plane's
+ * normal, the other way for a negative height; a sphere or torus is centred
+ * there. New, joined, cut or intersected. A primitive stored centred on its
+ * frame (no `anchor`) is read as the same solid on its base. A new
+ * primitive's base is drawn in the view (`primitiveDraw.ts`) before anything
+ * is previewed, unless a field is typed in first.
  */
 import { isPlainObject } from '@tweakcad/format';
 import type { Doc, Json } from '@tweakcad/editor';
@@ -74,6 +75,12 @@ export interface PrimitiveForm {
   dims: Record<string, string>;
   /** The plane the primitive stands on; x, y and z are in its frame. */
   plane: PickedRef;
+  /**
+   * The point x, y and z place: the base (the bottom of a box, cylinder or
+   * cone, the centre of a sphere or torus), or the centre for a frame kept
+   * as found that the panel cannot move onto the base.
+   */
+  anchor: 'base' | 'centre';
   x: string;
   y: string;
   z: string;
@@ -94,41 +101,36 @@ export const hasHeight = (shape: PrimitiveShape): boolean =>
   shape === 'box' || shape === 'cylinder' || shape === 'cone';
 
 /**
- * The height of the centre above its plane of a primitive that stands on
- * it: half its height (as an expression when the height is one), or 0 for
- * a shape centred on its plane.
+ * The base's offset from the plane of a primitive stored centred on it,
+ * centre offset `z`: half its height lower where it has a height (as an
+ * expression when either is one), `z` itself for a sphere or torus.
  */
-export function standingZ(shape: PrimitiveShape, dims: Record<string, string>): string {
-  if (!hasHeight(shape)) return '0';
-  const text = (dims.height ?? '').trim();
-  const height = text === '' ? NaN : Number(text);
-  if (Number.isFinite(height)) return String(height / 2 + 0);
-  return text === '' ? '0' : `(${text}) / 2`;
+export function baseOffset(shape: PrimitiveShape, dims: Record<string, string>, z: string): string {
+  const centre = z.trim() === '' ? '0' : z.trim();
+  if (!hasHeight(shape)) return centre;
+  const height = (dims.height ?? '').trim();
+  const [c, h] = [Number(centre), height === '' ? NaN : Number(height)];
+  if (Number.isFinite(c) && Number.isFinite(h)) return String(c - h / 2 + 0);
+  if (centre === `(${height}) / 2` || centre === `${height} / 2`) return '0';
+  return `(${centre}) - (${height}) / 2`;
 }
 
-/** Whether the centre stands where `standingZ` puts it, so the primitive stands on its plane. */
-export function isStanding(form: Pick<PrimitiveForm, 'shape' | 'dims' | 'z'>): boolean {
-  const z = form.z.trim() === '' ? '0' : form.z.trim();
-  const standing = standingZ(form.shape, form.dims);
-  return z === standing || (Number.isFinite(Number(z)) && Number(z) === Number(standing));
-}
-
-/** New sizes; a primitive that stood on its plane still stands on it. */
-export function withDims(form: PrimitiveForm, dims: Record<string, string>): Partial<PrimitiveForm> {
-  return { dims, z: isStanding(form) ? standingZ(form.shape, dims) : form.z };
-}
-
-/** Another shape, keeping what was typed; one that stood on its plane stands on it as the new shape does. */
-export function withShape(form: PrimitiveForm, shape: PrimitiveShape): Partial<PrimitiveForm> {
-  return { shape, z: isStanding(form) ? standingZ(shape, form.dims) : form.z };
-}
-
-/** A new primitive: on the XY plane, standing on it where it has a height, a new body. */
+/** A new primitive: on the XY plane, its base on the plane, a new body. */
 export function newPrimitiveForm(shape: PrimitiveShape): PrimitiveForm {
   const dims: Record<string, string> = {};
   for (const fields of Object.values(SHAPE_FIELDS)) for (const f of fields) dims[f.field] ??= f.initial;
   for (const f of SHAPE_FIELDS[shape]) dims[f.field] = f.initial;
-  return { shape, dims, plane: XY_PLANE, x: '0', y: '0', z: standingZ(shape, dims), operation: 'new', targets: [] };
+  return {
+    shape,
+    dims,
+    plane: XY_PLANE,
+    anchor: 'base',
+    x: '0',
+    y: '0',
+    z: '0',
+    operation: 'new',
+    targets: [],
+  };
 }
 
 const PLACEMENT = { type: 'placement' } as const;
@@ -152,7 +154,8 @@ export function buildPrimitive(doc: Doc, target: FeatureTarget, form: PrimitiveF
       form.dims[f.field] ?? '',
       f.field,
       f.label,
-      { allowZero: f.zero === true },
+      // On its base a negative height runs the other way from the plane.
+      { allowZero: f.zero === true, allowNegative: f.field === 'height' && form.anchor === 'base' },
     );
     if (!b.ok) return b;
     shape[f.field] = b.value;
@@ -188,11 +191,15 @@ export function buildPrimitive(doc: Doc, target: FeatureTarget, form: PrimitiveF
       },
     };
   }
+  // The stored anchor gives way to the form's.
+  const kept: Json = { ...(target.base ?? {}) };
+  delete kept.anchor;
   return {
     ok: true,
     inputs: {
-      ...(target.base ?? {}),
+      ...kept,
       shape: { [form.shape]: shape },
+      ...(form.anchor === 'base' ? { anchor: { base: {} } } : {}),
       frame,
       operation: operationInput(
         values,
@@ -269,10 +276,16 @@ export function readPrimitive(doc: Doc, _part: string, inputs: Json): PrimitiveF
       : onPlane
         ? readPlacement(exprText(attach.offset))
         : null;
+  const onBase = isPlainObject(inputs.anchor) && 'base' in inputs.anchor;
   if (fields && fields.angle === '0') {
-    Object.assign(form, { x: fields.x, y: fields.y, z: fields.z });
+    // One stored centred is the same solid on its base, its offset half its height lower.
+    const z = onBase ? fields.z : baseOffset(shape, form.dims, fields.z);
+    Object.assign(form, { x: fields.x, y: fields.y, z });
     if (onPlane && support) form.plane = { reference: support, names: {}, label: planeLabel(support) };
-  } else form.keptFrame = frame;
+  } else {
+    form.keptFrame = frame;
+    form.anchor = onBase ? 'base' : 'centre';
+  }
   const op = fieldReader(doc).choice(at(inputs, 'operation', 'op'));
   if (op === 'new' || op === 'join' || op === 'cut' || op === 'intersect') form.operation = op;
   form.targets = readTargets(inputs.operation);

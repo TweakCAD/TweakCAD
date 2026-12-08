@@ -10,9 +10,10 @@ const form = (shape: PrimitiveShape, patch: Partial<PrimitiveForm> = {}): Primit
 });
 
 describe('drawing a primitive base', () => {
-  it('fills a box from two corners: width along x, depth along y, centred between them, standing on the plane', () => {
+  it('fills a box from two corners: width along x, depth along y, its base centred between them', () => {
     const patch = drawnBase(form('box'), [10, -5], [-20.004, 15]);
-    expect(patch).toMatchObject({ x: '-5', y: '5', z: '10', drawing: false });
+    expect(patch).toMatchObject({ x: '-5', y: '5', drawing: false });
+    expect(patch).not.toHaveProperty('z');
     expect(patch?.dims).toMatchObject({ width: '30', depth: '20', height: '20' });
   });
 
@@ -20,16 +21,13 @@ describe('drawing a primitive base', () => {
     expect(drawnBase(form('cylinder'), [5, 5], [8, 9])).toMatchObject({
       x: '5',
       y: '5',
-      z: '10',
       dims: { radius: '5', height: '20' },
     });
     expect(drawnBase(form('cone'), [0, 0], [0, 7.5])).toMatchObject({
       dims: { bottomRadius: '7.5', topRadius: '0' },
-      z: '10',
     });
-    expect(drawnBase(form('sphere'), [1, 2], [4, 6])).toMatchObject({ x: '1', y: '2', z: '0', dims: { radius: '5' } });
+    expect(drawnBase(form('sphere'), [1, 2], [4, 6])).toMatchObject({ x: '1', y: '2', dims: { radius: '5' } });
     expect(drawnBase(form('torus'), [0, 0], [30, 0])).toMatchObject({
-      z: '0',
       dims: { majorRadius: '30', minorRadius: '5' },
     });
   });
@@ -68,14 +66,16 @@ describe('drawing a primitive base', () => {
 describe('the height arrow', () => {
   const frame: FrameDisplay = { origin: [0, 0, 5], x: [1, 0, 0], y: [0, 0, -1], normal: [0, 1, 0] };
 
-  it('stands on top of a primitive standing on its plane, along the plane normal', () => {
+  it('stands on top of a primitive, its height above the base, along the plane normal', () => {
     const box = { ...newPrimitiveForm('box'), x: '3', y: '2' };
     expect(heightArrow(box, frame)).toEqual({ at: [3, 20, 3], direction: [0, 1, 0], distance: 20 });
+    // The base raised 40 off the plane: the arrow is on top of it still.
+    expect(heightArrow({ ...box, z: '40' }, frame)).toEqual({ at: [3, 60, 3], direction: [0, 1, 0], distance: 20 });
   });
 
-  it('is absent for a sphere, a torus, or a primitive raised off its plane', () => {
+  it('is absent for a sphere, a torus, or a primitive placed by its centre', () => {
     expect(heightArrow(newPrimitiveForm('sphere'), frame)).toBeNull();
     expect(heightArrow(newPrimitiveForm('torus'), frame)).toBeNull();
-    expect(heightArrow({ ...newPrimitiveForm('box'), z: '40' }, frame)).toBeNull();
+    expect(heightArrow({ ...newPrimitiveForm('box'), anchor: 'centre' }, frame)).toBeNull();
   });
 });

@@ -10,7 +10,14 @@
  * shape it built here, so the file shows the model without a recompute.
  */
 import type { ShapeHandle } from 'occt-wasm';
-import { canonicalize, finest, type NamedEntity, type ShapeRef, type ValueEvaluator } from '@tweakcad/format';
+import {
+  canonicalize,
+  finest,
+  isPlainObject,
+  type NamedEntity,
+  type ShapeRef,
+  type ValueEvaluator,
+} from '@tweakcad/format';
 import {
   ANGLE,
   FLAG,
@@ -1002,11 +1009,16 @@ class PartWriter {
     const shape = i.shape as Json;
     const at = placementOf(frameOf(w, i.frame as Json));
     const label = f.name as string;
+    // FreeCAD's primitives stand on their placement, as one on its base does; one centred is moved down half its height.
+    const base = isPlainObject(i.anchor) && 'base' in i.anchor;
+    const lift = (h: number) => (base ? 0 : -h / 2);
     let placed = at;
     let out: FcOut;
     if ('box' in shape) {
       const s = shape.box as Json;
       const [x, y, z] = [this.num(s.width), this.num(s.depth), this.num(s.height)];
+      // A negative height on its base runs down from it, which a FreeCAD box does not.
+      if (z < 0) return false;
       out = this.fc.add(`PartDesign::${add}Box`, label);
       out.length('Length', x);
       out.length('Width', y);
@@ -1014,16 +1026,17 @@ class PartWriter {
       this.ex.bind(out, 'Length', s.width);
       this.ex.bind(out, 'Width', s.depth);
       this.ex.bind(out, 'Height', s.height);
-      placed = shift(at, [-x / 2, -y / 2, -z / 2]);
+      placed = shift(at, [-x / 2, -y / 2, lift(z)]);
     } else if ('cylinder' in shape) {
       const s = shape.cylinder as Json;
       const h = this.num(s.height);
+      if (h < 0) return false;
       out = this.fc.add(`PartDesign::${add}Cylinder`, label);
       out.length('Radius', this.num(s.radius));
       out.length('Height', h);
       this.ex.bind(out, 'Radius', s.radius);
       this.ex.bind(out, 'Height', s.height);
-      placed = shift(at, [0, 0, -h / 2]);
+      placed = shift(at, [0, 0, lift(h)]);
     } else if ('sphere' in shape) {
       const s = shape.sphere as Json;
       out = this.fc.add(`PartDesign::${add}Sphere`, label);
@@ -1032,11 +1045,12 @@ class PartWriter {
     } else if ('cone' in shape) {
       const s = shape.cone as Json;
       const h = this.num(s.height);
+      if (h < 0) return false;
       out = this.fc.add(`PartDesign::${add}Cone`, label);
       out.length('Radius1', this.num(s.bottomRadius));
       out.length('Radius2', this.num(s.topRadius));
       out.length('Height', h);
-      placed = shift(at, [0, 0, -h / 2]);
+      placed = shift(at, [0, 0, lift(h)]);
     } else if ('torus' in shape) {
       const s = shape.torus as Json;
       out = this.fc.add(`PartDesign::${add}Torus`, label);

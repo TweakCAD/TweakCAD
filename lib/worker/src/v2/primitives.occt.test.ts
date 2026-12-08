@@ -118,6 +118,30 @@ describe('core.primitive', () => {
     expect(body?.ladder).toEqual((bodyRef(d, feature).entity as Json).id);
   });
 
+  it('stands on its base with anchor base, a negative height running the other way', () => {
+    const d = new DocBuilder();
+    box(d, 20, 10, 6, { at: [1, 2, 3], anchor: 'base' });
+    let ev = build(d);
+    closeTo(centroid(ev, face(ev, d, '-z').key), [1, 2, 3]);
+    closeTo(centroid(ev, face(ev, d, '+z').key), [1, 2, 9]);
+    const up = new DocBuilder();
+    cylinder(up, 5, 40, { turnX: -90, anchor: 'base' });
+    ev = build(up);
+    // Turned onto XZ, the frame's z is the part's y: the cylinder rises from y 0 to 40.
+    closeTo(centroid(ev, face(ev, up, 'bottom').key), [0, 0, 0]);
+    closeTo(centroid(ev, face(ev, up, 'top').key), [0, 40, 0]);
+    const down = new DocBuilder();
+    primitive(down, 'cone', { bottomRadius: '6 mm', topRadius: '2 mm', height: '-10 mm' }, { anchor: 'base' });
+    ev = build(down);
+    // The bottom stays on the base, the top 10 mm below it.
+    closeTo(centroid(ev, face(ev, down, 'bottom').key), [0, 0, 0]);
+    closeTo(centroid(ev, face(ev, down, 'top').key), [0, 0, -10]);
+    // Centred, a negative height still pauses.
+    const centred = new DocBuilder();
+    cylinder(centred, 5, -4);
+    expect(run(centred).pauses.map((p) => p.message)).toEqual(['the cylinder has a height of -4 mm']);
+  });
+
   it('keeps the role of a face in the primitive frame when the frame turns', () => {
     const d = new DocBuilder();
     box(d, 20, 10, 6, { at: [0, 0, 50], turnX: 90 });
@@ -218,6 +242,18 @@ describe('core.primitive', () => {
     const ev = build(d);
     expect(bodies(ev, d)).toHaveLength(1);
     expect(total(ev, d)).toBeCloseTo(20 * 20 * 10 - Math.PI * 9 * 10 + 4 * 4 * 4, 3);
+    expect(ev.warnings).toEqual([]);
+  });
+
+  it('says so when a join touches no body, and leaves its solid a body of its own', () => {
+    const d = new DocBuilder();
+    box(d, 20, 20, 10);
+    const apart = box(d, 4, 4, 4, { at: [40, 0, 0], op: 'join' });
+    const ev = build(d);
+    expect(bodies(ev, d)).toHaveLength(2);
+    expect(ev.warnings).toEqual([
+      { feature: apart, message: 'it touches no body to join, so it is a body of its own' },
+    ]);
   });
 
   it('pauses shapes with no naming rule, and sizes that make no solid', () => {

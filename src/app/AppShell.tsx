@@ -565,7 +565,7 @@ export function AppShell(props: AppShellProps) {
     ...(f.status === 'failed' && f.message ? { errorMessage: f.message } : {}),
     ...(f.status === 'blocked' && f.message ? { blockedByLabel: f.message } : {}),
     // A feature that built but not as authored keeps the bar's amber mark, with its warning.
-    ...(f.status === 'success' && f.warning ? { status: 'blocked' as const, blockedByLabel: f.warning } : {}),
+    ...(f.status === 'success' && f.warning ? { warningMessage: f.warning } : {}),
     ...(f.children.length > 0 ? { children: f.children.map(chipOf) } : {}),
   });
   const timelineFeatures = timelineRows.map(chipOf);

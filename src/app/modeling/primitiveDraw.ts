@@ -5,12 +5,12 @@
  * torus its centre, then a point on the ring through its tube's centre.
  * Points are in the plane's frame (its x and y), and the clicks fill the
  * panel's fields, to the hundredth of a millimetre: the centre's x and y, and
- * the sizes. The height then stands on the plane, dragged by an arrow on top
+ * the sizes. The height then rises from the base, dragged by an arrow on top
  * or typed.
  */
 import type { FrameDisplay } from '@tweakcad/worker/src/v2/service/types';
 import type { Arrow } from './arrowHandle';
-import { hasHeight, isStanding, standingZ, type PrimitiveForm, type PrimitiveShape } from './primitive';
+import { hasHeight, type PrimitiveForm, type PrimitiveShape } from './primitive';
 
 export type UV = readonly [number, number];
 
@@ -45,7 +45,7 @@ export function nextClick(shape: PrimitiveShape, first: UV | null): string {
   return shape === 'sphere' ? 'Click to set the radius' : 'Click on the rim';
 }
 
-/** The sizes and centre the two clicks give, standing on the plane where the shape has a height; null for clicks too close together. */
+/** The sizes and the base's centre the two clicks give; null for clicks too close together. */
 export function drawnBase(form: PrimitiveForm, first: UV, second: UV): Partial<PrimitiveForm> | null {
   let dims: Record<string, string>;
   let centre: [number, number];
@@ -60,7 +60,7 @@ export function drawnBase(form: PrimitiveForm, first: UV, second: UV): Partial<P
     dims = { ...form.dims, [RADIUS_FIELD[form.shape]]: text(radius) };
     centre = [first[0], first[1]];
   }
-  return { dims, x: text(centre[0]), y: text(centre[1]), z: standingZ(form.shape, dims), drawing: false };
+  return { dims, x: text(centre[0]), y: text(centre[1]), drawing: false };
 }
 
 /**
@@ -93,15 +93,16 @@ export function onPlane(frame: FrameDisplay, uv: UV, h = 0): [number, number, nu
 }
 
 /**
- * The arrow that drags the height: on top of a box, cylinder or cone that
- * stands on its plane, pointing away from it. Null when the shape has no
- * height, does not stand on the plane, or its position or height is not a
- * plain number.
+ * The arrow that drags the height: on top of a box, cylinder or cone on its
+ * base, pointing away from the base. Null when the shape has no height, is
+ * placed by its centre, its height is not above the base, or its position
+ * or height is not a plain number.
  */
 export function heightArrow(form: PrimitiveForm, frame: FrameDisplay): Arrow | null {
-  if (!hasHeight(form.shape) || !isStanding(form)) return null;
+  if (!hasHeight(form.shape) || form.anchor !== 'base') return null;
   const height = Number(form.dims.height);
-  const [x, y] = [Number(form.x.trim() === '' ? '0' : form.x), Number(form.y.trim() === '' ? '0' : form.y)];
-  if (!(height > 0) || !Number.isFinite(x) || !Number.isFinite(y)) return null;
-  return { at: onPlane(frame, [x, y], height), direction: [...frame.normal], distance: height };
+  const plain = (t: string) => Number(t.trim() === '' ? '0' : t);
+  const [x, y, z] = [plain(form.x), plain(form.y), plain(form.z)];
+  if (!(height > 0) || ![x, y, z].every(Number.isFinite)) return null;
+  return { at: onPlane(frame, [x, y], z + height), direction: [...frame.normal], distance: height };
 }

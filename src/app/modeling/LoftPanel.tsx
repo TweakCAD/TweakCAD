@@ -150,6 +150,7 @@ export function LoftPanel(props: PanelProps) {
         />
       )}
       <ErrorLine message={panel.error} />
+      <Note message={panel.warning} />
       <Actions onCancel={close} onOk={panel.confirm} blocked={panel.blocked} />
     </PanelCard>
   );

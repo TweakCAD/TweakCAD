@@ -319,7 +319,10 @@ export function partView(doc: Doc, partId: string, display: Display | null): Par
     paused.set(p.feature, p.message);
     for (const t of p.through ?? []) if (!paused.has(t)) blocked.set(t, p.message);
   }
-  const stale = new Map((display?.stale ?? []).map((s) => [s.feature, s.message] as const));
+  // Built, but not as authored: a frozen feature replayed on a changed body, or a join that met no body.
+  const stale = new Map(
+    [...(display?.warnings ?? []), ...(display?.stale ?? [])].map((s) => [s.feature, s.message] as const),
+  );
   const hiddenFeatures = new Set<string>();
   for (const a of Array.isArray(part.attributes) ? (part.attributes as Json[]) : []) {
     const target = (a.target as Json | undefined)?.object as Json | undefined;

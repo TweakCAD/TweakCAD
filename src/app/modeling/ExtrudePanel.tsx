@@ -34,7 +34,7 @@ import type { PanelProps } from '../AppShell';
 import { bodiesOf, findFeature, partOf, partOfFeature } from '../features';
 import { useDocument, useSlice } from '../hooks';
 import { standsBefore } from './BodyPanels';
-import { keysOf, pausedLine, useBeforeState } from './usePanel';
+import { keysOf, pausedLine, useBeforeState, warningLine } from './usePanel';
 import { isPickedRegion } from '../picking';
 import type { SelectionItem } from '../selection';
 import type { Viewport } from '../viewport/Viewport';
@@ -65,6 +65,7 @@ import {
   ErrorLine,
   ExprField,
   MISSING_COLOR,
+  Note,
   PanelCard,
   Row,
   Select,
@@ -232,6 +233,12 @@ export function ExtrudePanel({ services, request, viewport, close }: PanelProps)
     editing === undefined || !s.preview
       ? null
       : (s.display?.pauses.find((p) => p.feature === editing)?.message ?? null),
+  );
+  // What it builds with that the user should know: a join that met no body.
+  const warned = useSlice(displayStore, (s) =>
+    editing === undefined || !s.preview
+      ? null
+      : (s.display?.warnings.find((w) => w.feature === editing)?.message ?? null),
   );
   // Choosing Cut or Intersect for a profile of a sketch on a body face flips the extrude into the body, and
   // Join or New body flips it back out, until Flip is set by hand in this panel.
@@ -723,6 +730,7 @@ export function ExtrudePanel({ services, request, viewport, close }: PanelProps)
 
       {errorAt(null)}
       {!error && <ErrorLine message={pausedLine(paused)} />}
+      <Note message={warningLine(warned)} />
       <Actions onCancel={close} onOk={confirm} blocked={okBlocked} />
     </PanelCard>
   );

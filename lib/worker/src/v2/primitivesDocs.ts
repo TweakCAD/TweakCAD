@@ -29,6 +29,8 @@ export interface Placed {
   op?: 'new' | 'join' | 'cut' | 'intersect';
   /** The bodies an operation acts on; all of them without this. */
   targets?: Json[];
+  /** Where the frame's origin lies on the shape; its centre without this. */
+  anchor?: 'centre' | 'base';
 }
 
 export function placement(d: DocBuilder, at: readonly number[] = [0, 0, 0], turnX = 0): Json {
@@ -66,6 +68,7 @@ export function primitive(d: DocBuilder, tag: string, dims: Record<string, strin
       targets: o.targets ? { bodies: makeSet(o.targets) } : { all: {} },
       keepTools: d.val('false'),
     },
+    ...(o.anchor ? { anchor: { [o.anchor]: {} } } : {}),
   });
 }
 

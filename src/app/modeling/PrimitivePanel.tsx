@@ -29,8 +29,6 @@ import {
   readPrimitive,
   SHAPE_FIELDS,
   SHAPE_NAMES,
-  withDims,
-  withShape,
   XY_PLANE,
   type PrimitiveForm,
   type PrimitiveShape,
@@ -118,14 +116,14 @@ export function usePlaneFrame(
 }
 
 /**
- * The position row: the primitive's centre in the picked plane's own frame,
+ * The position row: the primitive's base in the picked plane's own frame,
  * named as such rather than as world axes, which they are not on most planes.
  */
 export const POSITION_ROW = {
   label: 'Position on plane',
   axes: ['X', 'Y', 'Offset'],
   title:
-    "Where the primitive's centre lies: X and Y along the plane's own axes, as a sketch on the plane shows them, and Offset along its normal (half the height puts the base on the plane)",
+    "Where the primitive's base lies (a sphere's or torus's centre): X and Y along the plane's own axes, as a sketch on the plane shows them, and Offset from the plane along its normal. The height rises from the base; a negative height goes the other way",
 } as const satisfies { label: string; axes: readonly [string, string, string]; title: string };
 
 export function PrimitivePanel(props: PanelProps) {
@@ -251,9 +249,7 @@ export function PrimitivePanel(props: PanelProps) {
     panel && frame && !panel.form.drawing && !panel.form.keptFrame && armed !== 'base'
       ? heightArrow(panel.form, frame)
       : null;
-  const dragging = useArrowHandle(viewport, arrow, (height) =>
-    panel?.update((f) => withDims(f, { ...f.dims, height })),
-  );
+  const dragging = useArrowHandle(viewport, arrow, (height) => panel?.update((f) => ({ dims: { ...f.dims, height } })));
   useClicks(services, viewport, onClick, dragging, onMove);
   useTreeClicks(services, (item) => onClick(item));
   if (!panel) return null;
@@ -291,7 +287,7 @@ export function PrimitivePanel(props: PanelProps) {
         label="Shape"
         value={form.shape}
         options={SHAPES.map((s) => ({ id: s, label: SHAPE_NAMES[s] }))}
-        onChange={(shape) => panel.update(withShape(form, shape))}
+        onChange={(shape) => panel.update({ shape })}
       />
       {SHAPE_FIELDS[form.shape].map((f, i) => (
         <ExprField
@@ -299,7 +295,7 @@ export function PrimitivePanel(props: PanelProps) {
           label={f.label}
           value={form.dims[f.field] ?? ''}
           unit="mm"
-          onChange={(text) => set(withDims(form, { ...form.dims, [f.field]: text }))}
+          onChange={(text) => set({ dims: { ...form.dims, [f.field]: text } })}
           onEnter={panel.confirm}
           autoFocus={i === 0 && !form.drawing}
         />
@@ -333,6 +329,7 @@ export function PrimitivePanel(props: PanelProps) {
       )}
       <Note message={note} />
       <ErrorLine message={panel.error} />
+      <Note message={panel.warning} />
       <Actions onCancel={props.close} onOk={panel.confirm} blocked={panel.blocked} />
     </PanelCard>
   );

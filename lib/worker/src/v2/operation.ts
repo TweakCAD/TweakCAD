@@ -444,6 +444,11 @@ export function runOperation(
   } else if (op === 'join') {
     // The tool joins the targets it meets; a target it does not meet stays as it was, even where it touches one that joins.
     const met = targets.filter((t) => meets(ctx, tool.handle, t.handle));
+    if (met.length === 0)
+      ev.warnings.push({
+        feature: ctx.id,
+        message: 'it touches no body to join, so it is a body of its own',
+      });
     // A tool that meets no target is a new body, kept or not.
     let acc = met.length > 0 ? usedUp() : tool;
     for (const target of met) {

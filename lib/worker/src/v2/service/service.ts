@@ -1064,6 +1064,7 @@ export class EvaluationService {
       entities: this.entries.map((e) => ({ ...e.info })),
       pauses: ev.pauses.map((p) => this.pauseShown(p)),
       stale: ev.stale.map((p) => this.pauseShown(p)),
+      warnings: ev.warnings.map((p) => this.pauseShown(p)),
       outOfDate: ev.outOfDate.map((o) => ({ ...o })),
     };
   }
