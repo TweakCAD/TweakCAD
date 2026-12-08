@@ -377,6 +377,9 @@ export interface SketchSessionEvents {
   text?: (at: P2) => void;
 }
 
+/** Which of the sketch origin and axes a pick may take (`pick`). */
+type StandardPick = boolean | 'origin' | 'origin+x' | 'origin+y';
+
 type ToolState =
   | { kind: 'idle' }
   /**
@@ -389,8 +392,11 @@ type ToolState =
   | { kind: 'rectangle'; first: Snap }
   | { kind: 'circle'; center: Snap }
   | { kind: 'arc'; start: Snap; end?: Snap }
-  /** A dimension's first pick; with `second`, both picks, its label following the cursor until a click places it. */
-  | { kind: 'dimension'; first: string; second?: string }
+  /**
+   * A dimension's first pick and where it was clicked; with `second`, both
+   * picks, its label following the cursor until a click places it.
+   */
+  | { kind: 'dimension'; first: string; at: P2; second?: string }
   | { kind: 'shape'; tool: ShapeTool; snaps: Snap[]; sweep: number; angle: number | null }
   | { kind: 'fillet'; first: string }
   /** The Offset dialog open on a curve, its copies previewed on `side` until OK. */
@@ -1483,13 +1489,14 @@ export class SketchSession {
   /**
    * The point or curve under `uv`: points first, then the nearest curve.
    * With `standard`, the sketch origin after the points and its axes after
-   * the curves, for constraints and dimensions against them.
+   * the curves, for constraints and dimensions against them: `true` both
+   * axes, `'origin'` neither, `'origin+x'` or `'origin+y'` that one only.
    */
   private pick(
     uv: P2,
     pixel = this.pixel,
     exclude?: ReadonlySet<string>,
-    standard: boolean | 'origin' = false,
+    standard: StandardPick = false,
   ): string | null {
     let best: string | null = null;
     let bestDistance = POINT_PICK_PIXELS * pixel;
@@ -1514,10 +1521,11 @@ export class SketchSession {
         bestDistance = d;
       }
     }
-    if (best || standard !== true) return best;
+    if (best || standard === false || standard === 'origin') return best;
+    const [xAxis, yAxis] = [standard !== 'origin+y', standard !== 'origin+x'];
     const [dx, dy] = [Math.abs(uv[1]), Math.abs(uv[0])];
-    if (dx <= bestDistance && dx <= dy) return STANDARD_IDS.x;
-    if (dy <= bestDistance) return STANDARD_IDS.y;
+    if (xAxis && dx <= bestDistance && (!yAxis || dx <= dy)) return STANDARD_IDS.x;
+    if (yAxis && dy <= bestDistance) return STANDARD_IDS.y;
     return null;
   }
 
@@ -2290,11 +2298,31 @@ export class SketchSession {
    * Whether the dimension tool picks the sketch origin and axes now: first, or
    * second after a point or curve, so a line and an axis give the angle between
    * them in either order. After the origin or an axis, the
-   * others are not targets. Along an axis, only the origin is a target.
+   * others are not targets. Along an axis, the origin and the axis across the
+   * measure are targets: Dim H measures to the Y axis, Dim V to the X axis.
    */
-  private standardPickable(first: string | null): boolean | 'origin' {
-    if (this.dimensionMode() !== 'free') return first !== STANDARD_IDS.origin ? 'origin' : false;
-    return first === null || !standardName(first);
+  private standardPickable(first: string | null): StandardPick {
+    const mode = this.dimensionMode();
+    if (first !== null && standardName(first)) return false;
+    if (mode === 'free') return true;
+    return mode === 'x' ? 'origin+y' : 'origin+x';
+  }
+
+  /**
+   * What a pick stands for in a dimension of two picks along an axis: a line
+   * for its end nearest where it was clicked, the axis across the measure for
+   * the origin (a circle or arc stands for its centre in `planDimension`).
+   * Each order of the two picks gives the same dimension.
+   */
+  private alongPick(id: string, at: P2): string {
+    if (this.dimensionMode() === 'free') return id;
+    if (standardName(id) === 'x' || standardName(id) === 'y') return STANDARD_IDS.origin;
+    const row = this.geometry.curves.get(id)?.row;
+    if (row?.kind !== 'line') return id;
+    const [a, b] = [row.start as string, row.end as string];
+    const [pa, pb] = [this.geometry.point(a), this.geometry.point(b)];
+    if (!pa || !pb) return id;
+    return near(pa, at) <= near(pb, at) ? a : b;
   }
 
   private dimensionPointer(e: SketchPointer, uv: P2): boolean {
@@ -2329,7 +2357,7 @@ export class SketchSession {
     const picked = this.dimensionTarget(uv, s.kind === 'dimension' ? s.first : null);
     if (s.kind !== 'dimension') {
       if (picked) {
-        this.toolState = { kind: 'dimension', first: picked };
+        this.toolState = { kind: 'dimension', first: picked, at: uv };
         this.selection = [picked];
         this.changed();
       }
@@ -2338,15 +2366,16 @@ export class SketchSession {
     }
     if (picked && picked !== s.first) {
       // A second pick: the next click places the label.
-      const fixed = onlyFixed(this.geometry, [s.first, picked]);
-      if (fixed || !planDimension(this.geometry, [s.first, picked], this.dimensionMode())) {
+      const [first, second] = [this.alongPick(s.first, s.at), this.alongPick(picked, uv)];
+      const fixed = onlyFixed(this.geometry, [first, second]);
+      if (fixed || first === second || !planDimension(this.geometry, [first, second], this.dimensionMode())) {
         this.toolState = { kind: 'idle' };
         this.selection = [];
         this.refuse(fixed ? FIXED_ONLY : 'Those cannot be dimensioned together');
         return true;
       }
-      this.toolState = { kind: 'dimension', first: s.first, second: picked };
-      this.selection = [s.first, picked];
+      this.toolState = { kind: 'dimension', first, at: s.at, second };
+      this.selection = [first, second];
       this.hover = null;
       this.message = null;
       this.changed();

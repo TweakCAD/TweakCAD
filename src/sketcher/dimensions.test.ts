@@ -125,6 +125,36 @@ describe('placing dimensions', () => {
     expect(t.session.tool).toBe('dimensionY');
   });
 
+  it('Dim H and Dim V give the same dimension in either order: a line clicked near its end stands for that end, the axis across for the origin', () => {
+    const cases = [
+      { tool: 'dimensionX', kind: 'distanceX', other: [0, 0], value: 56 },
+      { tool: 'dimensionY', kind: 'distanceY', other: [0, 0], value: 5 },
+      // The axis across the measure, clicked well away from the origin.
+      { tool: 'dimensionX', kind: 'distanceX', other: [0, -30], value: 56 },
+      { tool: 'dimensionY', kind: 'distanceY', other: [30, 0], value: 5 },
+    ] as const;
+    for (const c of cases) {
+      for (const lineFirst of [true, false]) {
+        const t = openTestSession(gcs);
+        // A slanted line, clicked on itself just above its lower end.
+        const l = line(t, [56, 5], [59, 20]);
+        t.session.setTool(c.tool);
+        const near: [number, number] = [56.3, 6.5];
+        const [first, second] = lineFirst ? [near, c.other] : [c.other, near];
+        t.click(...first);
+        t.click(...second);
+        expect(t.session.getState().message).toBeNull();
+        t.click(30, -10);
+        expect(lastConstraint(t)).toMatchObject({
+          kind: c.kind,
+          a: { sketchStandard: { name: 'origin' } },
+          b: { point: { id: l.start } },
+          solved: c.value,
+        });
+      }
+    }
+  });
+
   it('measures along an axis, ordered so the value is positive', () => {
     const t = openTestSession(gcs);
     const l = line(t, [40, 25], [10, 10]);
