@@ -199,8 +199,9 @@ function refinedFuse(ctx: BuildContext, targets: readonly Live[], tools: readonl
 /**
  * One kernel boolean of `a` with `b`, named as a step. A join merges the
  * faces it leaves level with each other (`refinedFuse`); a cut or intersect by a tool
- * divides by its faces, or by `dividers` of them where a tool has so many
- * that telling each piece from all of them is the cost of the feature.
+ * divides by the faces of its lumps that meet `a` (`dividersOf`), or by
+ * `dividers` of them where a tool has so many that telling each piece from
+ * all of them is the cost of the feature.
  */
 export function namedBoolean(
   ctx: BuildContext,
@@ -242,10 +243,39 @@ function namedStep(
   ]);
   namer.step(
     history,
-    { outputs: [], dividers: use === 'tool' && kind !== 'fuse' ? (dividers ?? adapter.topology(b.shape).faces) : [] },
+    {
+      outputs: [],
+      dividers: use === 'tool' && kind !== 'fuse' ? (dividers ?? (() => dividersOf(ctx, a, b, history))) : [],
+    },
     'normal',
   );
   return { live: { shape: history.result, handle: evolution.result }, history };
+}
+
+/**
+ * The tool faces a cut or intersect of `target` by `tool` divides by (9.6):
+ * those of the tool's lumps that meet the target. A lump elsewhere (another
+ * line of text, a far copy of a pattern) divides nothing of it. A lump with a
+ * face the boolean kept or changed into the result meets the target, as
+ * `history` tells; only the others are measured.
+ */
+export function dividersOf(
+  ctx: BuildContext,
+  target: Live,
+  tool: Live,
+  history: OperationHistory,
+): readonly ShapeKey[] {
+  const { adapter } = ctx.ev;
+  const { faces, solids } = adapter.topology(tool.shape);
+  if (solids.length <= 1) return faces;
+  const inResult = new Set([...history.faces.kept, ...history.faces.modified.keys()]);
+  const away = new Set(
+    solids
+      .filter((s) => !s.faces.some((f) => inResult.has(f)))
+      .filter((s) => !meets(ctx, adapter.handleOf(s.solid), target.handle))
+      .flatMap((s) => s.faces),
+  );
+  return faces.filter((f) => !away.has(f));
 }
 
 /**

@@ -155,6 +155,43 @@ describe('extrude', () => {
     expect(body?.ladder).toEqual(bodies(plain, plate())[0]?.ladder);
   });
 
+  it("names a plate's pieces against the slot that cuts it, never a slot cut through another plate", () => {
+    /** Two plates, the second at x 40; slots through the first, and with `far` through the second too, in one cut. */
+    const twoPlates = (far: boolean) => {
+      const d = plate(20, '5 mm', (x) => {
+        const second = x.sketch('xy', (y) => y.rect(40, 0, 20, 10));
+        x.extrude({ sketch: second.feature, profiles: [second.region([41, 1])], sides: [{ distance: '5 mm' }] });
+        const slots = x.sketch('xy', (y) => {
+          y.rect(9, -1, 2, 12);
+          y.rect(49, -1, 2, 12);
+        });
+        const profiles = far ? [slots.region([10, 5]), slots.region([50, 5])] : [slots.region([10, 5])];
+        x.extrude({ sketch: slots.feature, profiles, sides: [{ throughAll: true }], op: 'cut' });
+      });
+      return d;
+    };
+    const xOf = (ev: Evaluation, key: ShapeKey) => {
+      const m = ev.adapter.measures(key);
+      return (m.centroid ?? m.center ?? m.point ?? (m.bbox as [Vec3, Vec3])[0])[0];
+    };
+    const firstPlate = (ev: Evaluation, d: DocBuilder) =>
+      all(ev, d)
+        .filter((e) => e.kind !== 'body' && e.branch.length > 0 && xOf(ev, e.key) < 30)
+        .map((e) => JSON.stringify([e.kind, e.ladder, e.branch]))
+        .sort();
+    const alone = twoPlates(false);
+    const both = twoPlates(true);
+    const one = build(alone);
+    const two = build(both);
+    expect(bodies(two, both)).toHaveLength(4);
+    // Every face, edge and vertex piece of the first plate has the name it has with no second slot.
+    expect(firstPlate(two, both).length).toBeGreaterThan(0);
+    expect(firstPlate(two, both)).toEqual(firstPlate(one, alone));
+    // A slot's lump has 6 faces: no face, edge or vertex piece takes a side against both slots.
+    for (const e of all(two, both))
+      if (e.kind !== 'body') for (const b of e.branch) expect(b.side.length).toBeLessThanOrEqual(6);
+  });
+
   it('cuts a slot through all, and a pick on one piece stays on it when the plate widens', () => {
     const slotted = (width: number) =>
       plate(width, '5 mm', (x) => {

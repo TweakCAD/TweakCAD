@@ -4,10 +4,11 @@
  * answer fails here first. Expected values come from the models' own numbers.
  */
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { BooleanOp, OcctKernel, type EvolutionData, type ShapeHandle } from 'occt-wasm';
+import { BooleanOp, OcctError, OcctKernel, type EvolutionData, type ShapeHandle } from 'occt-wasm';
 import type { OperationHistory, ShapeKey, ShapeRef, Vec3 } from '@tweakcad/format';
 import { HASH_BOUND, NamingAdapter, NamingAdapterError } from './namingAdapter.ts';
-import { cross, dot, sub } from './namingAdapterGeometry.ts';
+import { agreedSign, cross, distance, dot, firstClearPoint, sub } from './namingAdapterGeometry.ts';
+import { sampleSequence } from '@tweakcad/format';
 
 let k: OcctKernel;
 let adapter: NamingAdapter;
@@ -648,6 +649,71 @@ describe('a box', () => {
     expect(adapter.samplePoint(t.vertices[0]?.vertex as ShapeKey)).toEqual(
       adapter.measures(t.vertices[0]?.vertex as ShapeKey).point,
     );
+  });
+});
+
+describe("a body's sample point", () => {
+  /** The 9.6 walk as one classification per point: the point the chunked walk must give too. */
+  const perPoint = (solid: ShapeHandle): Vec3 | null => {
+    const b = k.getBoundingBox(solid);
+    const [low, high] = [
+      [b.xmin, b.ymin, b.zmin],
+      [b.xmax, b.ymax, b.zmax],
+    ] as [Vec3, Vec3];
+    const boundary = k.makeCompound(k.getSubShapes(solid, 'shell'));
+    const diagonal = Math.hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]);
+    return firstClearPoint(
+      sampleSequence(3),
+      ([a = 0, b2 = 0, c = 0]) => {
+        const point: Vec3 = [
+          low[0] + a * (high[0] - low[0]),
+          low[1] + b2 * (high[1] - low[1]),
+          low[2] + c * (high[2] - low[2]),
+        ];
+        if (!k.containsPoint(solid, { x: point[0], y: point[1], z: point[2] })) return null;
+        const vertex = k.makeVertex(point[0], point[1], point[2]);
+        return { point, clearance: k.distanceBetween(vertex, boundary) };
+      },
+      1e-6 * diagonal,
+    );
+  };
+
+  /** A 100 × 70 × 60 box hollowed to 2 mm walls, open at the top: few points of its box lie in it. */
+  const hollow = (): ShapeHandle => {
+    const solid = k.makeBox(100, 70, 60);
+    const top = k.getSubShapes(solid, 'face').find((f) => k.getSurfaceCenterOfMass(f).z > 59.9) as ShapeHandle;
+    return k.shell(solid, [top], 2, 1e-3);
+  };
+
+  it(
+    'is the point the walk gives classifying one point at a time, the chunks notwithstanding',
+    { timeout: 300_000 },
+    () => {
+      start();
+      for (const solid of [hollow(), k.makeSphere(15), box(0, 0, 0, 10, 20, 30), k.makeTorus(20, 3)]) {
+        const ref = adapter.addShape(solid);
+        const body = adapter.topology(ref).solids[0]?.solid as ShapeKey;
+        expect(adapter.samplePoint(body)).toEqual(perPoint(adapter.handleOf(body)));
+      }
+    },
+  );
+
+  it('classifies a thin-walled body with one classifier per chunk, not one per point', () => {
+    start();
+    const ref = adapter.addShape(hollow());
+    const body = adapter.topology(ref).solids[0]?.solid as ShapeKey;
+    const [one, many] = [k.containsPoint.bind(k), k.containsPoints.bind(k)];
+    let single = 0;
+    let batches = 0;
+    k.containsPoint = (...a) => (single++, one(...a));
+    k.containsPoints = (...a) => (batches++, many(...a));
+    try {
+      expect(adapter.samplePoint(body)).not.toBeNull();
+    } finally {
+      [k.containsPoint, k.containsPoints] = [one, many];
+    }
+    expect(single).toBe(0);
+    expect(batches).toBeLessThan(20);
   });
 });
 
@@ -1533,5 +1599,115 @@ describe('retain', () => {
     a.addShape(box(2, 0, 0, 1, 1, 1));
     a.retain((ref) => ref !== one);
     expect(() => a.addShape(box(4, 0, 0, 1, 1, 1))).not.toThrow();
+  });
+});
+
+describe('the normal side of a point', () => {
+  const CONFUSION = 1e-7;
+  const xyz = (p: Vec3) => ({ x: p[0], y: p[1], z: p[2] });
+  const toVec = (p: { x: number; y: number; z: number }): Vec3 => [p.x, p.y, p.z];
+  const unlessRefused = <T>(project: () => T): T | undefined => {
+    try {
+      return project();
+    } catch (e) {
+      if (e instanceof OcctError) return undefined;
+      throw e;
+    }
+  };
+  const wrap = (value: number, min: number, max: number): number => {
+    let w = value;
+    while (w < min - CONFUSION) w += 2 * Math.PI;
+    while (w > max + CONFUSION) w -= 2 * Math.PI;
+    return w;
+  };
+
+  /** 9.6 taken at every candidate closest point of the face, none left out: the side the adapter must give. */
+  const everyCandidate = (point: Vec3, face: ShapeHandle): 1 | -1 | 0 | null => {
+    const foot = unlessRefused(() => toVec(k.projectPointOnFace(face, xyz(point))));
+    if (foot && distance(point, foot) <= CONFUSION) return 0;
+    const type = k.surfaceType(face);
+    const onFace = (q: Vec3): boolean => {
+      const { uMin, uMax, vMin, vMax } = k.uvBounds(face);
+      const uv = unlessRefused(() => k.uvFromPoint(face, xyz(q)));
+      if (!uv) return false;
+      const u = ['cylinder', 'cone', 'sphere', 'torus'].includes(type) ? wrap(uv.u, uMin, uMax) : uv.u;
+      const v = type === 'torus' ? wrap(uv.v, vMin, vMax) : uv.v;
+      return k.classifyPointOnFace(face, u, v) !== 'out';
+    };
+    const candidates: Vec3[] = [];
+    if (foot && onFace(foot)) candidates.push(foot);
+    for (const edge of k.getSubShapes(face, 'edge')) {
+      if (k.curveLength(edge) <= CONFUSION) continue;
+      const on = unlessRefused(() => toVec(k.projectPointOnEdge(edge, xyz(point)).point));
+      if (on) candidates.push(on);
+    }
+    for (const vertex of k.getSubShapes(face, 'vertex')) candidates.push(toVec(k.vertexPosition(vertex)));
+    const nearest = Math.min(...candidates.map((q) => distance(point, q)));
+    const vertex = k.makeVertex(...point);
+    if (nearest > k.distanceBetween(vertex, face) + CONFUSION) return null;
+    return agreedSign(
+      candidates
+        .filter((q) => distance(point, q) <= nearest + CONFUSION)
+        .map((q) => {
+          const normal = unlessRefused(() => {
+            const { u, v } = k.uvFromPoint(face, xyz(q));
+            return toVec(k.surfaceNormal(face, u, v));
+          });
+          if (!normal) return 0;
+          const side = dot(sub(point, q), normal);
+          return side > 0 ? 1 : side < 0 ? -1 : 0;
+        }),
+    );
+  };
+
+  /** A slab whose side is a B-spline swept straight, as an extruded text glyph's is. */
+  const glyph = (): ShapeHandle => {
+    const curve = k.interpolatePoints([
+      { x: 10, y: 0, z: 0 },
+      { x: 6, y: 4, z: 0 },
+      { x: 2, y: 1, z: 0 },
+      { x: 0, y: 0, z: 0 },
+    ]);
+    return k.extrude(
+      k.makeFace(k.makeWire([curve, k.makeLineEdge({ x: 0, y: 0, z: 0 }, { x: 10, y: 0, z: 0 })])),
+      0,
+      0,
+      0.6,
+    );
+  };
+
+  it.each([
+    ['a box', () => box(0, 0, 0, 10, 20, 30)],
+    ['a cylinder', () => k.makeCylinder(5, 10)],
+    ['a cone', () => k.makeCone(5, 2, 10)],
+    ['a sphere', () => k.makeSphere(7)],
+    ['a torus', () => k.makeTorus(20, 3)],
+    ['an extruded spline', glyph],
+    ['a box with a bore', () => k.cut(box(-10, -10, 0, 20, 20, 10), k.makeCylinder(4, 10))],
+  ])('of every face of %s is the one every candidate closest point gives', { timeout: 120_000 }, (_, make) => {
+    start();
+    const solid = make();
+    const ref = adapter.addShape(solid);
+    const b = k.getBoundingBox(solid);
+    const steps = [-0.7, -0.05, 0.13, 0.5, 0.91, 1.3];
+    const points = steps.flatMap((a) =>
+      steps.flatMap((c) =>
+        steps.map((e): Vec3 => [
+          b.xmin + a * (b.xmax - b.xmin),
+          b.ymin + c * (b.ymax - b.ymin),
+          b.zmin + e * (b.zmax - b.zmin),
+        ]),
+      ),
+    );
+    let signs = 0;
+    for (const face of adapter.topology(ref).faces) {
+      const handle = adapter.handleOf(face);
+      for (const point of points) {
+        const side = adapter.side(point, face, 'normal');
+        expect([point, side]).toEqual([point, everyCandidate(point, handle)]);
+        if (side === 1 || side === -1) signs++;
+      }
+    }
+    expect(signs).toBeGreaterThan(0);
   });
 });

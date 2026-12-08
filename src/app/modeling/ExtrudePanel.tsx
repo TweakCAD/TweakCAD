@@ -395,6 +395,8 @@ export function ExtrudePanel({ services, request, viewport, close }: PanelProps)
         else void pickProfile(item);
       },
       handle,
+      undefined,
+      () => latest.current.armed === 'profiles',
     );
   }, [services, viewport, pickFace, pickProfile, pickTarget, handle]);
 

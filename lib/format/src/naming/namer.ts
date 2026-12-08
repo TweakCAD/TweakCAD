@@ -149,7 +149,7 @@ export function startFeature(
   /** Input body entities consumed by this feature, by shape. */
   const consumedBodies = new Map<ShapeRef, NamedEntity[]>();
   /** Edges split by a step: result edge → the divider faces and test of that step. */
-  const splitEdges = new Map<ShapeKey, { dividers: readonly ShapeKey[]; test: DividerTest; from: NamedEntity }>();
+  const splitEdges = new Map<ShapeKey, { dividers: () => readonly ShapeKey[]; test: DividerTest; from: NamedEntity }>();
   /** Names of the faces of each input edge, for blends standing in for them. */
   const edgeFaceNames = new Map<ShapeKey, string[]>();
   /** Divider face names stay valid after their step consumed them. */
@@ -159,7 +159,7 @@ export function startFeature(
   /** Tool shapes of booleans, dropped when the feature finishes. */
   const tools = new Set<ShapeRef>();
   /** Every step's dividers, for body pieces. */
-  const allDividers: { dividers: readonly ShapeKey[]; test: DividerTest }[] = [];
+  const allDividers: { dividers: () => readonly ShapeKey[]; test: DividerTest }[] = [];
 
   const entityOf = (k: ShapeKey): NamedEntity | undefined => entities.get(k) ?? retiredNames.get(k);
 
@@ -248,7 +248,10 @@ export function startFeature(
         }
       }
 
-      if (report.dividers.length > 0) allDividers.push({ dividers: report.dividers, test });
+      const given = report.dividers;
+      let read: readonly ShapeKey[] | undefined;
+      const dividers = (): readonly ShapeKey[] => (read ??= typeof given === 'function' ? given() : given);
+      allDividers.push({ dividers, test });
       const kept = new Set(history.faces.kept);
       const result = facts.topology(history.result);
       const reported = new Map(report.outputs.map((o) => [o.entity, o]));
@@ -323,15 +326,15 @@ export function startFeature(
       // Pieces get their sides once every face of the result is known.
       for (const [f, e] of named) {
         const entry = e.branch.find((b) => b.split === feature);
-        if (entry && entry.side.length === 0 && report.dividers.length > 0) {
-          named.set(f, withBranch(e, { split: feature, side: sides(f, report.dividers, test) }));
+        if (entry && entry.side.length === 0 && dividers().length > 0) {
+          named.set(f, withBranch(e, { split: feature, side: sides(f, dividers(), test) }));
         }
       }
       if ([...named.values()].some((e) => e.branch.some((b) => b.split === feature))) splits.add(feature);
 
       for (const [from, to] of history.edges.modified) {
         const e = entities.get(from);
-        if (e && to.length > 1) for (const t of to) splitEdges.set(t, { dividers: report.dividers, test, from: e });
+        if (e && to.length > 1) for (const t of to) splitEdges.set(t, { dividers, test, from: e });
       }
 
       for (const { input, topology } of inputTopologies) {
@@ -551,7 +554,7 @@ export function startFeature(
           });
           const split = splitEdges.get(edge.edge);
           if (split && !entity.branch.some((b) => b.split === feature)) {
-            entity = withBranch(entity, { split: feature, side: sides(edge.edge, split.dividers, split.test) });
+            entity = withBranch(entity, { split: feature, side: sides(edge.edge, split.dividers(), split.test) });
           }
           entities.set(edge.edge, entity);
         }
@@ -606,7 +609,7 @@ export function startFeature(
             entity = { ...survivor, key: outcome.solid, body: shape, aliases };
             const pieces = carriedFrom.get(outcome.from.carry.join('\u0000')) ?? 1;
             if (inputs.length === 1 && pieces > 1) {
-              const side = allDividers.flatMap((d) => sides(outcome.solid, d.dividers, d.test));
+              const side = allDividers.flatMap((d) => sides(outcome.solid, d.dividers(), d.test));
               entity = withBranch(entity, { split: feature, side });
               splits.add(feature);
             }

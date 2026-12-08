@@ -73,27 +73,34 @@ export function LoftPanel(props: PanelProps) {
   const targetRefs = form && form.operation !== 'new' ? form.targets.map((t) => t.reference) : [];
   useShownPicks(services, part, [...profileReferences(shown).refs, ...targetRefs]);
 
-  useClicks(services, viewport, (item) => {
-    if (!panel || !part || !item || !('key' in item)) return;
-    if (armed === 'targets') {
-      void toggleTarget(services, panel.target, item).then((r) => {
-        if ('hint' in r) setHint(r.hint);
-        else {
-          setHint(null);
-          panel.update((f) => ({ targets: r.toggle(f.targets) }));
-        }
+  useClicks(
+    services,
+    viewport,
+    (item) => {
+      if (!panel || !part || !item || !('key' in item)) return;
+      if (armed === 'targets') {
+        void toggleTarget(services, panel.target, item).then((r) => {
+          if ('hint' in r) setHint(r.hint);
+          else {
+            setHint(null);
+            panel.update((f) => ({ targets: r.toggle(f.targets) }));
+          }
+        });
+        return;
+      }
+      if (item.instance) return;
+      void toggleProfile(services, part, sectionProfiles(panel.latest.current.sections), item.key, {
+        anySketch: true,
+      }).then((r) => {
+        if (!r || 'hint' in r) return;
+        setHint(null);
+        panel.update((f) => ({ sections: asSections(r.toggle(sectionProfiles(f.sections)), f.sections) }));
       });
-      return;
-    }
-    if (item.instance) return;
-    void toggleProfile(services, part, sectionProfiles(panel.latest.current.sections), item.key, {
-      anySketch: true,
-    }).then((r) => {
-      if (!r || 'hint' in r) return;
-      setHint(null);
-      panel.update((f) => ({ sections: asSections(r.toggle(sectionProfiles(f.sections)), f.sections) }));
-    });
-  });
+    },
+    undefined,
+    undefined,
+    () => armed !== 'targets',
+  );
 
   if (!panel || !form) return null;
   const row = (s: LoftSection) => {

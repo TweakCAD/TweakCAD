@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readDocument } from '@tweakcad/format';
-import { Editor, seededIds } from '@tweakcad/editor';
+import { Editor, seededIds, type Json } from '@tweakcad/editor';
 import { DocBuilder } from '@tweakcad/worker/src/v2/docBuilder';
 import type {
   Display,
@@ -8,6 +8,7 @@ import type {
   ExportOptions,
   Picked,
   PickTarget,
+  Progress,
   ResolveScope,
 } from '@tweakcad/worker/src/v2/service/types';
 import { bootApp, defaultIncludes, type AppServiceClient } from './services';
@@ -76,6 +77,7 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 class SlowService extends FakeService {
   hang = false;
   restarts = 0;
+  onProgress?: (listener: (p: Progress) => void) => () => void;
   private waiting: ((e: Error) => void)[] = [];
   override evaluate(doc: unknown) {
     if (!this.hang) return super.evaluate(doc);
@@ -116,6 +118,77 @@ describe('another document while one builds', () => {
     expect(client.restarts).toBe(1);
     expect(services.display.getState().error).toBeNull();
     expect(client.evaluated.at(-1)).toBe(services.editor.document);
+  });
+
+  it('restarts the worker when a panel is cancelled while its preview builds, and shows the document as it was', async () => {
+    const client = new SlowService();
+    const services = await boot(client);
+    const { editor, scheduler } = services;
+    const part = (editor.document.root as { part: { id: string } }).part.id;
+    const parts = editor.document.parts as { id: string; timeline: unknown[] }[];
+    const candidate = {
+      ...editor.document,
+      parts: parts.map((p) => (p.id === part ? { ...p, timeline: [...p.timeline, { id: 'feat_shell' }] } : p)),
+    };
+    client.hang = true;
+    scheduler.setBefore({ part, feature: 'feat_shell' });
+    scheduler.setPreview(candidate);
+    await settle();
+    expect(scheduler.evaluatingNow).toBe(true);
+    // Cancel: the panel writes nothing and lets go.
+    scheduler.setBefore(null);
+    scheduler.setPreview(null);
+    const started = Date.now();
+    await services.whenShown();
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(client.restarts).toBe(1);
+    expect(client.evaluated.at(-1)).toBe(editor.document);
+    expect(services.display.getState()).toMatchObject({ error: null, evaluating: false, preview: false });
+  });
+
+  it('Stop on a long build of an edit restarts the worker, keeps the edit, and shows the model up to the stopped feature', async () => {
+    const client = new SlowService();
+    const listeners: ((p: Progress) => void)[] = [];
+    client.onProgress = (l) => {
+      listeners.push(l);
+      return () => undefined;
+    };
+    const services = await boot(client);
+    const { editor, scheduler } = services;
+    // A sketch and its extrude, whose build does not end.
+    const d = new DocBuilder();
+    const s = d.sketch('xy', (x) => x.rect(0, 0, 10, 10));
+    const extrude = d.extrude({ sketch: s.feature, profiles: [s.region([1, 1])], sides: [{ distance: '5 mm' }] });
+    client.hang = true;
+    editor.store.replace(d.document());
+    await settle();
+    expect(scheduler.evaluatingNow).toBe(true);
+    const edited = editor.document;
+    const part = ((edited.root as Json).part as Json).id as string;
+    for (const l of listeners)
+      l({
+        phase: 'building',
+        done: 1,
+        total: 2,
+        kept: 0,
+        part,
+        feature: extrude,
+        name: 'Extrude 1',
+        type: 'core.extrude',
+      });
+    expect(services.display.getState().stoppable).toBe(true);
+    expect(scheduler.stop()).toBe(true);
+    await services.whenShown();
+    expect(client.restarts).toBe(1);
+    expect(editor.document).toBe(edited);
+    const state = services.display.getState();
+    expect(state.stopped).toMatchObject({ feature: extrude, name: 'Extrude 1' });
+    expect(state.display?.pauses).toEqual([{ feature: extrude, message: 'not computed: stopped' }]);
+    // The build stopped short of the feature: the part was asked for up to it.
+    const asked = client.evaluated.at(-1) as Json;
+    expect(((asked.parts as Json[]).find((p) => p.id === part) as Json).rollback).toEqual({
+      before: { id: extrude },
+    });
   });
 
   it('leaves the worker alone when nothing builds', async () => {

@@ -4,7 +4,7 @@ import type { BeforeScope, Display, EvaluateServiceOptions, Progress } from '@tw
 import { setVisible } from '../attributes';
 import { newDocument } from '../document';
 import { pauseWarnings } from '../pauseNames';
-import { RebuildScheduler, rolledBefore, rolledThrough, type Evaluator } from './scheduler';
+import { NOT_COMPUTED, RebuildScheduler, rolledBefore, rolledThrough, type Evaluator } from './scheduler';
 import { statusText } from './status';
 
 function display(generation: number): Display {
@@ -451,7 +451,8 @@ describe('the part a panel works in', () => {
     expect(evaluator.calls).toHaveLength(2);
     expect(shown()).toEqual({ before: { id: 'feat_b' } });
     expect(evaluator.calls.at(-1)?.options).toMatchObject({ restyle: 1 });
-    expect(evaluator.calls.at(-1)?.options?.preview).toBeUndefined();
+    // Built only up to the rollback, should the worker not show it from the evaluation it keeps.
+    expect(evaluator.calls.at(-1)?.options?.preview).toBe(true);
     await evaluator.finish();
     expect(scheduler.store.getState()).toMatchObject({ preview: true, candidate: false, committed });
 
@@ -541,5 +542,316 @@ describe('the pauses of a display', () => {
     const paused = { ...display(2), pauses: [{ feature: 'feat_x', message: 'broken' }] };
     expect(pauseWarnings(paused, { ...paused, generation: 3 }, doc)).toEqual([]);
     expect(pauseWarnings(null, paused, doc)).toEqual(['feat_x: broken']);
+  });
+});
+
+/** A manual evaluator that can be restarted: every call waiting ends, as a worker that is stopped. */
+class RestartableEvaluator extends ManualEvaluator {
+  restarts = 0;
+  restart(): void {
+    this.restarts++;
+    for (const call of this.calls) call.reject(new Error('The worker was restarted'));
+  }
+}
+
+describe('a panel closed while its preview builds', () => {
+  const STOP_AFTER = 20;
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  /** A new feature `feat_new` at the end of `doc`, as a panel's candidate document. */
+  const withNew = (doc: Doc, inputs: Json = { thickness: '2 mm' }): Doc => {
+    const part = (doc.parts as Json[])[0] as Json;
+    return {
+      ...doc,
+      parts: [{ ...part, timeline: [...(part.timeline as Json[]), { id: 'feat_new', inputs }] }],
+    } as Doc;
+  };
+  /** Opens a panel on a new feature and leaves its preview building. */
+  const open = async (evaluator: RestartableEvaluator, source: { document: Doc }) => {
+    const scheduler = new RebuildScheduler(evaluator, undefined, {}, undefined, STOP_AFTER);
+    scheduler.attach(fixedSource(source.document));
+    await evaluator.finish();
+    scheduler.setBefore({ part: 'part_1', feature: 'feat_new' });
+    scheduler.setPreview(withNew(source.document));
+    expect(evaluator.calls.at(-1)?.options?.preview).toBe(true);
+    expect(scheduler.evaluatingNow).toBe(true);
+    return scheduler;
+  };
+
+  it('Cancel stops the worker, and the document as it was is built again', async () => {
+    const evaluator = new RestartableEvaluator();
+    const doc = threeFeatures();
+    const scheduler = await open(evaluator, { document: doc });
+    // Cancel: the panel lets go and writes nothing.
+    scheduler.setBefore(null);
+    scheduler.setPreview(null);
+    await wait(STOP_AFTER * 3);
+    expect(evaluator.restarts).toBe(1);
+    expect(evaluator.calls.at(-1)?.doc).toBe(doc);
+    expect(evaluator.calls.at(-1)?.options?.preview).toBeUndefined();
+    await evaluator.finish();
+    const state = scheduler.store.getState();
+    expect(state).toMatchObject({ evaluating: false, preview: false, error: null });
+    expect(state.committed).toBe(state.display);
+  });
+
+  it('OK waits for the build, which the committed document takes over', async () => {
+    const evaluator = new RestartableEvaluator();
+    const source = { document: threeFeatures() };
+    const scheduler = await open(evaluator, source);
+    // OK: the editor's document now holds the feature as the preview built it.
+    const committed = withNew(source.document);
+    scheduler.request(committed, 2);
+    scheduler.setBefore(null);
+    scheduler.setPreview(null);
+    await wait(STOP_AFTER * 3);
+    expect(evaluator.restarts).toBe(0);
+    await evaluator.finish(1);
+    await evaluator.finish();
+    expect(evaluator.calls.at(-1)?.doc).toBe(committed);
+  });
+
+  it('a preview that ends soon after Cancel is not stopped', async () => {
+    const evaluator = new RestartableEvaluator();
+    const doc = threeFeatures();
+    const scheduler = await open(evaluator, { document: doc });
+    scheduler.setBefore(null);
+    scheduler.setPreview(null);
+    await evaluator.finish(1);
+    await wait(STOP_AFTER * 3);
+    expect(evaluator.restarts).toBe(0);
+    await evaluator.finish();
+    expect(evaluator.calls.at(-1)?.doc).toBe(doc);
+  });
+
+  it('two form changes while a preview builds: the worker stops, and only the newest is built and shown', async () => {
+    const evaluator = new RestartableEvaluator();
+    const doc = threeFeatures();
+    const scheduler = await open(evaluator, { document: doc });
+    const building = evaluator.calls.length;
+    scheduler.setPreview(withNew(doc, { thickness: '1 mm' }));
+    scheduler.setPreview(withNew(doc, { thickness: '3 mm' }));
+    await wait(STOP_AFTER * 3);
+    expect(evaluator.restarts).toBe(1);
+    // The middle form never builds; the newest builds as a preview on the fresh worker.
+    expect(evaluator.calls).toHaveLength(building + 1);
+    const newest = evaluator.calls.at(-1);
+    expect(newest?.options?.preview).toBe(true);
+    const thickness = (d: unknown) =>
+      (d as { parts: { timeline: { inputs?: { thickness?: string } }[] }[] }).parts[0]?.timeline.at(-1)?.inputs
+        ?.thickness;
+    expect(thickness(newest?.doc)).toBe('3 mm');
+    await evaluator.finish();
+    const state = scheduler.store.getState();
+    expect(state).toMatchObject({ evaluating: false, candidate: true, error: null });
+    expect(thickness(state.document)).toBe('3 mm');
+  });
+
+  it('a form change that keeps the feature as it builds leaves the build alone', async () => {
+    const evaluator = new RestartableEvaluator();
+    const doc = threeFeatures();
+    const scheduler = await open(evaluator, { document: doc });
+    scheduler.setPreview(withNew(doc));
+    await wait(STOP_AFTER * 3);
+    expect(evaluator.restarts).toBe(0);
+  });
+
+  it('an edited feature whose preview is cancelled stops the worker too', async () => {
+    const evaluator = new RestartableEvaluator();
+    const base = withNew(threeFeatures(), { thickness: '1 mm' });
+    const scheduler = new RebuildScheduler(evaluator, undefined, {}, undefined, STOP_AFTER);
+    scheduler.attach(fixedSource(base));
+    await evaluator.finish();
+    scheduler.setBefore({ part: 'part_1', feature: 'feat_new' });
+    await evaluator.finish();
+    scheduler.setPreview(withNew(threeFeatures(), { thickness: '20 mm' }));
+    expect(scheduler.evaluatingNow).toBe(true);
+    scheduler.setBefore(null);
+    scheduler.setPreview(null);
+    await wait(STOP_AFTER * 3);
+    expect(evaluator.restarts).toBe(1);
+    expect(evaluator.calls.at(-1)?.doc).toBe(base);
+  });
+});
+
+/** A restartable evaluator that reports progress as a worker does. */
+class ReportingEvaluator extends RestartableEvaluator {
+  private listeners: ((p: Progress) => void)[] = [];
+  onProgress(listener: (p: Progress) => void): () => void {
+    this.listeners.push(listener);
+    return () => (this.listeners = this.listeners.filter((l) => l !== listener));
+  }
+  building(feature: string, name: string): void {
+    for (const l of this.listeners)
+      l({ phase: 'building', done: 1, total: 3, kept: 0, part: 'part_1', feature, name, type: 'core.shell' });
+  }
+  meshing(): void {
+    for (const l of this.listeners) l({ phase: 'meshing', done: 0, total: 1 });
+  }
+}
+
+describe('Stop on a build of the document', () => {
+  /** A scheduler that has shown `doc` once and is building `edited` now. */
+  const building = async (evaluator: ReportingEvaluator) => {
+    const source = { document: threeFeatures() };
+    const scheduler = new RebuildScheduler(evaluator);
+    scheduler.attach(fixedSource(source.document));
+    await evaluator.finish();
+    const edited = { ...threeFeatures(), metadata: { ...(source.document.metadata as object), name: 'edited' } } as Doc;
+    scheduler.request(edited, 2);
+    return { scheduler, edited };
+  };
+
+  it('restarts the worker, keeps the document as edited, and shows it built up to the feature that was building', async () => {
+    const evaluator = new ReportingEvaluator();
+    const { scheduler, edited } = await building(evaluator);
+    expect(scheduler.store.getState().stoppable).toBe(false);
+    evaluator.building('feat_b', 'Shell 1');
+    expect(scheduler.store.getState().stoppable).toBe(true);
+    expect(scheduler.stop()).toBe(true);
+    expect(evaluator.restarts).toBe(1);
+    await new Promise((r) => setTimeout(r, 0));
+    const asked = evaluator.calls.at(-1);
+    expect(nameOf(asked?.doc)).toBe('edited');
+    expect(rollbackOf(asked?.doc)).toEqual({ before: { id: 'feat_b' } });
+    // Built only up to the rollback, as a preview is.
+    expect(asked?.options?.preview).toBe(true);
+    await evaluator.finish();
+    const state = scheduler.store.getState();
+    expect(state).toMatchObject({ evaluating: false, stoppable: false, error: null, preview: false });
+    expect(state.stopped).toEqual({ part: 'part_1', feature: 'feat_b', name: 'Shell 1' });
+    expect(state.committed).toBe(state.display);
+    // The feature it stopped at, the one inside it and the one after it are not computed.
+    expect(state.display?.pauses).toEqual(
+      ['feat_b', 'feat_b1', 'feat_c'].map((feature) => ({ feature, message: NOT_COMPUTED })),
+    );
+
+    // Recompute builds the document as edited, all of it.
+    scheduler.recompute();
+    expect(evaluator.calls.at(-1)?.doc).toBe(edited);
+    await evaluator.finish();
+    expect(scheduler.store.getState()).toMatchObject({ stopped: null });
+    expect(scheduler.store.getState().display?.pauses).toEqual([]);
+  });
+
+  it('offers no Stop while meshing, nor for a panel preview, and a stop then does nothing', async () => {
+    const evaluator = new ReportingEvaluator();
+    const { scheduler } = await building(evaluator);
+    evaluator.building('feat_b', 'Shell 1');
+    evaluator.meshing();
+    expect(scheduler.store.getState().stoppable).toBe(false);
+    expect(scheduler.stop()).toBe(false);
+    await evaluator.finish();
+
+    scheduler.setBefore({ part: 'part_1', feature: 'feat_new' });
+    scheduler.setPreview(threeFeatures());
+    evaluator.building('feat_new', 'Shell 2');
+    expect(scheduler.store.getState().stoppable).toBe(false);
+    expect(scheduler.stop()).toBe(false);
+    expect(evaluator.restarts).toBe(0);
+  });
+});
+
+describe('Stop after OK on a preview that still builds', () => {
+  it('stops the build as the document OK wrote, and the status waits for the next build', async () => {
+    const evaluator = new ReportingEvaluator();
+    const doc = threeFeatures();
+    const part = (doc.parts as Json[])[0] as Json;
+    const withShell = {
+      ...doc,
+      parts: [{ ...part, timeline: [...(part.timeline as Json[]), { id: 'feat_new', inputs: { t: '2 mm' } }] }],
+    } as Doc;
+    const scheduler = new RebuildScheduler(evaluator);
+    scheduler.attach(fixedSource(doc));
+    await evaluator.finish();
+    scheduler.setBefore({ part: 'part_1', feature: 'feat_new' });
+    scheduler.setPreview({ ...withShell });
+    evaluator.building('feat_new', 'Shell 1');
+    // While the panel is open its preview offers no Stop.
+    expect(scheduler.store.getState().stoppable).toBe(false);
+    // OK: the editor's document holds the feature as the preview builds it, and the panel lets go.
+    scheduler.request(withShell, 2);
+    scheduler.setBefore(null);
+    scheduler.setPreview(null);
+    expect(scheduler.store.getState().stoppable).toBe(true);
+    expect(scheduler.stop()).toBe(true);
+    expect(evaluator.restarts).toBe(1);
+    expect(scheduler.store.getState().status).toBeNull();
+    await new Promise((r) => setTimeout(r, 0));
+    const asked = evaluator.calls.at(-1);
+    // Built only up to the rollback, as a preview is.
+    expect(asked?.options?.preview).toBe(true);
+    expect(rollbackOf(asked?.doc)).toEqual({ before: { id: 'feat_new' } });
+    await evaluator.finish();
+    expect(scheduler.store.getState().stopped).toMatchObject({ feature: 'feat_new' });
+    expect(scheduler.store.getState().display?.pauses).toEqual([{ feature: 'feat_new', message: NOT_COMPUTED }]);
+  });
+});
+
+describe('a panel opened on a feature a stop left out', () => {
+  const STOP_AFTER = 20;
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  /** `threeFeatures` with a slow `feat_hole` at the end, its extent as given. */
+  const withHole = (extent: string): Doc => {
+    const doc = threeFeatures();
+    const part = (doc.parts as Json[])[0] as Json;
+    return {
+      ...doc,
+      parts: [{ ...part, timeline: [...(part.timeline as Json[]), { id: 'feat_hole', inputs: { extent } }] }],
+    } as Doc;
+  };
+  /** The document built and stopped at its hole, as Stop on the badge leaves it. */
+  const stoppedAtHole = async (evaluator: ReportingEvaluator) => {
+    const base = withHole('through');
+    const scheduler = new RebuildScheduler(evaluator, undefined, {}, undefined, STOP_AFTER);
+    scheduler.attach(fixedSource(base));
+    evaluator.building('feat_hole', 'Hole 1');
+    expect(scheduler.stop()).toBe(true);
+    await wait(0);
+    await evaluator.finish();
+    expect(scheduler.store.getState().stopped).toMatchObject({ feature: 'feat_hole' });
+    return { scheduler, base };
+  };
+
+  it('shows the state before the feature built only that far, so a changed form stops the stale preview', async () => {
+    const evaluator = new ReportingEvaluator();
+    const { scheduler } = await stoppedAtHole(evaluator);
+    const scope = { part: 'part_1', feature: 'feat_hole' };
+    scheduler.setBefore(scope);
+    // The part before the hole: what the worker does not keep whole is built only up to the rollback.
+    expect(rollbackOf(evaluator.calls.at(-1)?.doc)).toEqual({ before: { id: 'feat_hole' } });
+    expect(evaluator.calls.at(-1)?.options?.preview).toBe(true);
+    await evaluator.finish();
+    // The panel previews the hole as it stands: a slow build of its own.
+    scheduler.setPreview(withHole('through'));
+    evaluator.building('feat_hole', 'Hole 1');
+    expect(evaluator.calls.at(-1)?.options?.preview).toBe(true);
+    // Blind: the stale preview is stopped, and the new one builds.
+    const restarts = evaluator.restarts;
+    scheduler.setPreview(withHole('blind 8 mm'));
+    await wait(STOP_AFTER * 3);
+    expect(evaluator.restarts).toBe(restarts + 1);
+    const asked = evaluator.calls.at(-1);
+    expect(asked?.options?.preview).toBe(true);
+    expect(JSON.stringify(asked?.doc)).toContain('blind 8 mm');
+  });
+
+  it("previews the form again when Stop ends a build of the panel's own feature behind it", async () => {
+    const evaluator = new ReportingEvaluator();
+    const base = withHole('through');
+    const scheduler = new RebuildScheduler(evaluator, undefined, {}, undefined, STOP_AFTER);
+    scheduler.attach(fixedSource(base));
+    // The document's build reaches the hole, and the panel opens on it meanwhile with a new form.
+    evaluator.building('feat_hole', 'Hole 1');
+    scheduler.setBefore({ part: 'part_1', feature: 'feat_hole' });
+    scheduler.setPreview(withHole('blind 8 mm'));
+    expect(scheduler.store.getState().stoppable).toBe(true);
+    expect(scheduler.stop()).toBe(true);
+    await wait(0);
+    // Not the stopped view: the panel's form, as a preview.
+    const asked = evaluator.calls.at(-1);
+    expect(asked?.options?.preview).toBe(true);
+    expect(JSON.stringify(asked?.doc)).toContain('blind 8 mm');
+    await evaluator.finish();
+    expect(scheduler.store.getState()).toMatchObject({ candidate: true, stopped: null, evaluating: false });
   });
 });

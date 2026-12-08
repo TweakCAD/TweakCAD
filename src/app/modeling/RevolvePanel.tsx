@@ -105,40 +105,47 @@ export function RevolvePanel(props: PanelProps) {
   const targetRefs = form && form.operation !== 'new' ? form.targets.map((t) => t.reference) : [];
   useShownPicks(services, part, [...profileReferences(form?.profiles ?? []).refs, ...axisRef, ...targetRefs]);
 
-  useClicks(services, viewport, (item) => {
-    if (!panel || !part || !item || !('key' in item)) return;
-    if (armed === 'targets') {
-      void toggleTarget(services, panel.target, item).then((r) => {
-        if ('hint' in r) setHint(r.hint);
-        else {
-          setHint(null);
-          panel.update((f) => ({ targets: r.toggle(f.targets) }));
-        }
-      });
-      return;
-    }
-    if (armed === 'profiles') {
-      if (item.instance) return;
-      void toggleProfile(services, part, panel.latest.current.profiles, item.key).then((r) => {
-        if (!r) return;
-        if ('hint' in r) setHint(r.hint);
-        else {
-          setHint(null);
-          panel.update((f) => ({ profiles: r.toggle(f.profiles) }));
-        }
-      });
-      return;
-    }
-    void pickFor(services, panel.target, item).then((picked) => {
-      if (!picked) {
-        setHint('That line is not there before this revolve; pick another');
+  useClicks(
+    services,
+    viewport,
+    (item) => {
+      if (!panel || !part || !item || !('key' in item)) return;
+      if (armed === 'targets') {
+        void toggleTarget(services, panel.target, item).then((r) => {
+          if ('hint' in r) setHint(r.hint);
+          else {
+            setHint(null);
+            panel.update((f) => ({ targets: r.toggle(f.targets) }));
+          }
+        });
         return;
       }
-      setHint(null);
-      chooseAxis({ picked });
-      setArmed('profiles');
-    });
-  });
+      if (armed === 'profiles') {
+        if (item.instance) return;
+        void toggleProfile(services, part, panel.latest.current.profiles, item.key).then((r) => {
+          if (!r) return;
+          if ('hint' in r) setHint(r.hint);
+          else {
+            setHint(null);
+            panel.update((f) => ({ profiles: r.toggle(f.profiles) }));
+          }
+        });
+        return;
+      }
+      void pickFor(services, panel.target, item).then((picked) => {
+        if (!picked) {
+          setHint('That line is not there before this revolve; pick another');
+          return;
+        }
+        setHint(null);
+        chooseAxis({ picked });
+        setArmed('profiles');
+      });
+    },
+    undefined,
+    undefined,
+    () => armed === 'profiles',
+  );
 
   // A standard axis clicked in the browser is the axis.
   useTreeClicks(services, (item) => {

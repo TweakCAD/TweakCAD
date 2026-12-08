@@ -44,6 +44,7 @@ import {
 import { OcctError, type EvolutionData, type OcctKernel, type ShapeHandle } from 'occt-wasm';
 import {
   agreedSign,
+  classified,
   compareVec3,
   curveFacts,
   distance,
@@ -86,6 +87,24 @@ const CLEARANCE = 1e-6;
 /** OCCT's `Precision::Confusion`: points closer than this are the same point to the kernel. */
 const CONFUSION = 1e-7;
 
+/**
+ * The error allowed the kernel's distances and boxes when they rule out a
+ * closest point, as a fraction of 1 + the distance: well over what they are
+ * off by.
+ */
+const SLACK = 1e-6;
+
+/** A point's distance from an axis-aligned box, 0 inside it. */
+function boxDistance(point: Vec3, [low, high]: readonly [Vec3, Vec3]): number {
+  let sum = 0;
+  for (let i = 0; i < 3; i++) {
+    const p = point[i] as number;
+    const gap = Math.max((low[i] as number) - p, 0, p - (high[i] as number));
+    sum += gap * gap;
+  }
+  return Math.sqrt(sum);
+}
+
 const TWO_PI = 2 * Math.PI;
 
 /** Surface kinds periodic in u, and in v. */
@@ -106,8 +125,8 @@ interface Entry {
   /** Compound of this entity's wires or shells, for boundary distances. */
   boundary?: ShapeHandle;
   sample?: Vec3 | null;
-  /** A face's plane normal, or null off a plane; read once. */
-  planeNormal?: Vec3 | null;
+  /** A face's plane, or null off a plane; read once. */
+  plane?: { point: Vec3; normal: Vec3 } | null;
 }
 
 interface ShapeRecord {
@@ -398,12 +417,16 @@ export class NamingAdapter implements KernelFacts {
    * vertices as `measures` reads them.
    */
   planeNormal(face: ShapeKey): Vec3 | null {
-    const entry = this.entryOf(face, 'face');
-    if (entry.planeNormal === undefined) {
-      const surface = this.k.surfaceType(entry.handle) === 'plane' ? this.surface(entry) : undefined;
-      entry.planeNormal = surface?.kind === 'plane' ? surface.normal : null;
+    return this.planeOf(this.entryOf(face, 'face'))?.normal ?? null;
+  }
+
+  /** A face's plane, from the face's own normal at the surface's origin; null off a plane. */
+  private planeOf(face: Entry): { point: Vec3; normal: Vec3 } | null {
+    if (face.plane === undefined) {
+      const surface = this.k.surfaceType(face.handle) === 'plane' ? this.surface(face) : undefined;
+      face.plane = surface?.kind === 'plane' ? { point: surface.point, normal: surface.normal } : null;
     }
-    return entry.planeNormal;
+    return face.plane;
   }
 
   samplePoint(entity: ShapeKey): Vec3 | null {
@@ -837,17 +860,20 @@ export class NamingAdapter implements KernelFacts {
   private bodySample(body: Entry): Vec3 | null {
     const [low, high] = this.bbox(body);
     const boundary = this.boundary(body);
-    return firstClearPoint(
+    // The points are classified a chunk at a time with one classifier: building one per point is
+    // most of the cost where few of the box's points lie in the body (a thin-walled one).
+    const points = classified(
       sampleSequence(3),
-      ([a = 0, b = 0, c = 0]) => {
-        const point: Vec3 = [
-          low[0] + a * (high[0] - low[0]),
-          low[1] + b * (high[1] - low[1]),
-          low[2] + c * (high[2] - low[2]),
-        ];
-        if (!this.k.containsPoint(body.handle, point3(point))) return null;
-        return { point, clearance: this.distanceTo(point, boundary) };
-      },
+      ([a = 0, b = 0, c = 0]) => [
+        low[0] + a * (high[0] - low[0]),
+        low[1] + b * (high[1] - low[1]),
+        low[2] + c * (high[2] - low[2]),
+      ],
+      (chunk) => this.k.containsPoints(body.handle, chunk.map(point3)),
+    );
+    return firstClearPoint(
+      points,
+      ({ point, inside }) => (inside ? { point, clearance: this.distanceTo(point, boundary) } : null),
       this.clearanceFor(body),
     );
   }
@@ -861,13 +887,23 @@ export class NamingAdapter implements KernelFacts {
   }
 
   private normalSide(point: Vec3, face: Entry): 1 | -1 | 0 | null {
+    // On a plane the normal is the same at every closest point, so the side is the sign of the
+    // point's distance from the plane.
+    const plane = this.planeOf(face);
+    if (plane) {
+      const height = dot(sub(point, plane.point), unit(plane.normal));
+      if (Math.abs(height) <= CONFUSION) return 0;
+      return height > 0 ? 1 : -1;
+    }
+
     const onSurface = this.surfaceFoot(point, face);
     if (onSurface && distance(point, onSurface) <= CONFUSION) return 0;
 
-    const candidates = this.closestCandidates(point, face, onSurface);
+    const trimmed = this.distanceTo(point, face.handle);
+    const candidates = this.closestCandidates(point, face, onSurface, trimmed);
     const nearest = Math.min(...candidates.map((q) => distance(point, q)));
     // A nearer point than any candidate means a local minimum no call reports: no answer, not a guess.
-    if (nearest > this.distanceTo(point, face.handle) + CONFUSION) return null;
+    if (nearest > trimmed + CONFUSION) return null;
 
     return agreedSign(
       candidates.filter((q) => distance(point, q) <= nearest + CONFUSION).map((q) => this.signAt(point, q, face)),
@@ -883,18 +919,31 @@ export class NamingAdapter implements KernelFacts {
    * Every point the face's closest point can be. `projectPointOnFace` ignores
    * the trim and `projectPointOnEdge` stops short of an edge's ends, so these
    * are the surface foot when it is on the face, each edge's foot, and each
-   * vertex.
+   * vertex. Those farther than the face's distance `trimmed` and the
+   * confusion twice over are left out, since they are never the nearest nor
+   * within the confusion of it, as are edges whose box is that far; and a
+   * foot nearer than the face is off it, so it is not classified. The box is
+   * the precise one, which holds the whole edge.
    */
-  private closestCandidates(point: Vec3, face: Entry, foot: Vec3 | undefined): Vec3[] {
+  private closestCandidates(point: Vec3, face: Entry, foot: Vec3 | undefined, trimmed: number): Vec3[] {
+    const reach = trimmed + 2 * CONFUSION;
     const candidates: Vec3[] = [];
-    if (foot && this.isOnFace(foot, face)) candidates.push(foot);
+    if (foot) {
+      const away = distance(point, foot);
+      const offFace = away < trimmed - SLACK * (1 + trimmed);
+      if (!offFace && away <= reach && this.isOnFace(foot, face)) candidates.push(foot);
+    }
     for (const edge of this.descendants(face, 'edge')) {
+      if (boxDistance(point, this.bbox(edge)) > reach + SLACK * (1 + reach)) continue;
       const onEdge = this.isDegenerate(edge)
         ? undefined
         : this.unlessNoProjection(() => toVec3(this.k.projectPointOnEdge(edge.handle, point3(point)).point));
       if (onEdge) candidates.push(onEdge);
     }
-    for (const vertex of this.descendants(face, 'vertex')) candidates.push(this.vertexPoint(vertex));
+    for (const vertex of this.descendants(face, 'vertex')) {
+      const at = this.vertexPoint(vertex);
+      if (distance(point, at) <= reach) candidates.push(at);
+    }
     return candidates;
   }
 

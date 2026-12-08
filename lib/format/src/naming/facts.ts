@@ -172,8 +172,11 @@ export type SrcFact = { id: string } | { index: number } | { text: string } | { 
 /** What only the builder knows. An output listed here wins over history. */
 export interface BuilderReport {
   outputs: readonly { entity: ShapeKey; role: string; src: readonly SrcFact[] }[];
-  /** Tool faces of this step, for `branch` signs. */
-  dividers: readonly ShapeKey[];
+  /**
+   * Tool faces of this step, for `branch` signs; given as a function, it is
+   * called once, and only when a piece of this step needs its signs.
+   */
+  dividers: readonly ShapeKey[] | (() => readonly ShapeKey[]);
   /**
    * Result faces that carry on an input face the history does not link them
    * to, as if that face had become them: a shell's outer skin standing for the

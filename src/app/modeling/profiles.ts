@@ -6,7 +6,7 @@ import type { Doc, Json } from '@tweakcad/editor';
 import type { Display, Key, SketchDisplay, SketchRegionDisplay } from '@tweakcad/worker/src/v2/service/types';
 import type { PanelRequest } from '../appState';
 import { partOf } from '../features';
-import { isPickedRegion, regionReference } from '../picking';
+import { regionReference } from '../picking';
 import type { AppServices } from '../services';
 import { regionRowOf, type ExtrudeProfile } from './extrude';
 import { at, type NewRegion } from './feature';
@@ -100,17 +100,21 @@ export function profileKey(display: Display | null, part: string, profile: Extru
 
 /**
  * The profile a region key makes: its region row, or for a detected region
- * no row holds yet, its loops and the id its row will take. Null when the
- * key is not a region or the display is gone.
+ * no row holds yet, its loops and the id its row will take, all read from the
+ * display, so a click never waits for a build. Null when the key is not a
+ * region or the display is gone.
  */
 export async function profileOf(services: AppServices, part: string, key: Key): Promise<ExtrudeProfile | null> {
   const found = regionAt(services.display.getState().display, part, key);
   if (!found) return null;
   if (found.region.row !== null) return { sketch: found.sketch.feature, row: found.region.row };
-  const picked = await services.pick({ key });
-  if (!picked || !isPickedRegion(picked)) return null;
-  const { sketch, loop, holes } = picked.region;
-  return { sketch, row: services.editor.newId('reg'), detected: { loop: loop as never, holes: holes as never } };
+  const detected = found.region.detected;
+  if (!detected) return null;
+  return {
+    sketch: found.sketch.feature,
+    row: services.editor.newId('reg'),
+    detected: { loop: detected.loop as never, holes: detected.holes as never },
+  };
 }
 
 /** The references a set of profiles writes, the names they need, and the region rows to add first. */

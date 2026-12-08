@@ -57,6 +57,35 @@ describe('panel clicks in the viewport', () => {
     expect(got).toEqual([{ key: 9 }]);
   });
 
+  it('take every click on the display shown, while a preview builds, when the panel reads nothing else', async () => {
+    const shown = { item: { key: 4 } as SelectionItem | null };
+    const { viewport, click } = fakeViewport(shown);
+    const { services, settle } = fakeServices(true);
+    const got: (SelectionItem | null)[] = [];
+    let profiles = true;
+    takeClicks(
+      services,
+      viewport,
+      (item) => got.push(item),
+      undefined,
+      undefined,
+      () => profiles,
+    );
+    click();
+    shown.item = { key: 5 };
+    click();
+    expect(got).toEqual([{ key: 4 }, { key: 5 }]);
+    // Armed for something the service must answer, a click waits again.
+    profiles = false;
+    click();
+    expect(got).toHaveLength(2);
+    shown.item = { key: 9 };
+    settle();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(got).toEqual([{ key: 4 }, { key: 5 }, { key: 9 }]);
+  });
+
   it('show the progress cursor while a click waits, and count only the last of several made meanwhile', async () => {
     const shown = { item: { key: 4 } as SelectionItem | null };
     const { viewport, click } = fakeViewport(shown);

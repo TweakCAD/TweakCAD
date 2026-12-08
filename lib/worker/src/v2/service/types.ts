@@ -129,6 +129,8 @@ export interface SketchRegionDisplay {
   row: string | null;
   /** Closed polylines in the part frame, XYZ per point: the outer loop, then each hole. */
   loops: Float32Array[];
+  /** A detected region's boundary as the row it gets will hold it; absent when a row holds it. */
+  detected?: { loop: Loop; holes: JsonSet<Loop> };
 }
 
 export interface SketchDisplay {
