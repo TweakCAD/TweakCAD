@@ -29,7 +29,7 @@ const ROWS = ['doc_', 'part_', 'asm_', 'feat_', 'tbl_', 'par_', 'val_', 'inst_',
 const SOLVER_STATE: Record<string, readonly string[]> = {
   pt_: ['x', 'y'],
   con_: ['solved', 'label'],
-  jnt_: ['state'],
+  jnt_: ['state', 'driven'],
   inst_: ['placement'],
 };
 

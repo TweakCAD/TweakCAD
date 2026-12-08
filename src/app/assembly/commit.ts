@@ -150,7 +150,8 @@ export async function commitSolved(
       const state = services.display.getState();
       const refused = display ? driveOutcome(candidate.doc, display, solve.drive).refusal : null;
       if (refused) return { ok: false, message: refused };
-      solved = display && state.preview && state.error === null ? solvedCommands(candidate.doc, display) : [];
+      solved =
+        display && state.preview && state.error === null ? solvedCommands(candidate.doc, display, solve.drive) : [];
     }
     editor.transaction(label, () => runAll(editor, [...commands, ...solved]));
     return { ok: true };

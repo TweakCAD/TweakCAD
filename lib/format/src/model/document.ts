@@ -750,12 +750,14 @@ function readAssembly(
     a.joints.forEach((row, i) => {
       const jp = child(p('joints'), i);
       // `name` is optional (19): absent, an editor labels the joint by its kind and number.
+      // `driven` (12.2) marks the joint a drive last set: the solve holds it at its `state`.
       const o = r.object(row, jp, {
         required: ['id', 'kind', 'a', 'b', 'limits', 'rest', 'state', 'suppressed'],
-        optional: ['name'],
+        optional: ['name', 'driven'],
       });
       if (!o || !r.define(o.id, child(jp, 'id'), 'jnt')) return;
       if (o.name !== undefined) r.string(o.name, child(jp, 'name'));
+      if (o.driven !== undefined) r.boolean(o.driven, child(jp, 'driven'));
       let dofs: readonly string[] | undefined;
       if (r.string(o.kind, child(jp, 'kind'))) {
         dofs = JOINT_KINDS[o.kind];

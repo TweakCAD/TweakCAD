@@ -419,12 +419,19 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
   // Joints.
   const joints: SolveJoint[] = [];
   const jointRows: Json[] = [];
+  // Joints held only because a drive left them driven (12.2): released when the loop cannot close around them.
+  const drivenOnly = new Set<string>();
+  const driving = ev.drive?.assembly === id;
   for (const row of (asm.joints as Json[]) ?? []) {
     const jid = row.id as string;
     try {
       if (flag(row.suppressed)) continue;
-      // A locked joint holds its state; so does the joint an editor drives, the loop closing around it.
-      const held = locked.has(jid) || (ev.drive?.assembly === id && ev.drive.joint === jid);
+      // A locked joint holds its state; so does the joint an editor drives, the loop closing around it, and,
+      // outside a drive of this assembly, the joint a drive left driven.
+      const drivenNow = driving && ev.drive?.joint === jid;
+      const drivenBefore = !driving && row.driven === true;
+      const held = locked.has(jid) || drivenNow || drivenBefore;
+      if (drivenBefore && !locked.has(jid)) drivenOnly.add(jid);
       const dofs = JOINT_DOFS[row.kind as string];
       if (!dofs) throw new FeaturePause(`a ${String(row.kind)} joint is not built yet`);
       const end = (e: Json): JointEnd => {
@@ -545,7 +552,23 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
       message: `the motion link conflicts with others: through them its second joint already moves ${Number(chain.ratio.toPrecision(6))} × its first`,
     });
   const kept = relations.filter((r) => !conflicts.has(r.id));
-  const solved = solvePose({ bodies, nodes: solveNodes, joints, relations: kept });
+  let solved = solvePose({ bodies, nodes: solveNodes, joints, relations: kept });
+  // A loop that cannot close around a driven joint (a parameter changed it) closes with that joint released, and says so.
+  if (solved.unsatisfied.length > 0 && drivenOnly.size > 0) {
+    const released = joints.map((j) => (drivenOnly.has(j.id) ? { ...j, held: false } : j));
+    const freed = solvePose({ bodies, nodes: solveNodes, joints: released, relations: kept });
+    if (freed.unsatisfied.length === 0) {
+      solved = freed;
+      joints.forEach((j, i) => {
+        const moved = (freed.values[i] ?? []).some((v, k) => Math.abs(v - (j.start[k] as number)) > 1e-9);
+        if (drivenOnly.has(j.id) && moved)
+          ev.pauses.push({
+            feature: j.id,
+            message: 'the loop cannot close with the joint where it was driven: it is moved to close it',
+          });
+      });
+    }
+  }
   for (const unsatisfied of solved.unsatisfied) {
     ev.pauses.push({
       feature: unsatisfied,

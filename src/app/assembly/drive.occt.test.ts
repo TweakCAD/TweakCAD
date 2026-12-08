@@ -17,6 +17,7 @@ import { bootApp, type AppServiceClient, type AppServices } from '../services';
 import { MemoryWorkingCopy } from '../storage/workingCopy';
 import { assemblyOf, driveOutcome, rowsOf } from './assembly';
 import { candidateOf, commitSolved, shownDisplay } from './commit';
+import { parametersOf, setParameterText } from '../parameters';
 
 const FIXTURES = resolvePath(dirname(fileURLToPath(import.meta.url)), '../../../lib/testing/fixtures');
 let k: OcctKernel;
@@ -161,6 +162,54 @@ describe('Drive Joint', { timeout: 180_000 }, () => {
     // Past the end of its travel, from the dead centre or from anywhere: out of reach.
     const refusal = 'Slider 1 cannot reach 0 mm: the joints it moves cannot all hold there';
     expect(await previewed(s, driveOf(s, assembly, slider), { tz: 0 })).toEqual({ refusal, note: null });
+  });
+
+  it('keeps a driven crank at its angle when a parameter changes the linkage, and says so when the loop cannot close there', async () => {
+    const { s, assembly, joint } = await opened('crank-slider.cadjson');
+    const crank = joint('revolute');
+    const slider = joint('slider');
+    const drive = driveOf(s, assembly, crank);
+    expect(await commitSolved(s, 'Drive', driveCommands(crank, { rz: 60 }), () => true, { drive })).toEqual({
+      ok: true,
+    });
+    const row = (id: string) => rowsOf(assemblyOf(s.editor.document, assembly), 'joints').find((j) => j.id === id);
+    expect(row(crank)?.driven).toBe(true);
+    const setParameter = async (name: string, text: string) => {
+      const p = parametersOf(s.editor.document, { document: true }).find((q) => q.name === name);
+      if (!p) throw new Error(`no parameter ${name}`);
+      expect(setParameterText(s.editor, { document: true }, p, text).ok).toBe(true);
+      return (await shownDisplay(s)) as Display;
+    };
+    const crankAt = (d: Display) => d.assemblies.find((a) => a.id === assembly)?.joints[crank]?.rz;
+    const pausesOf = (d: Display) => d.pauses.filter((p) => p.feature === crank);
+
+    // A longer crank and rod: the loop closes around the crank, which stays at 60°.
+    await setParameter('r', '25 mm');
+    let d = await setParameter('rod', '70 mm');
+    expect(crankAt(d)).toBeCloseTo(60, 6);
+    expect(d.pauses).toEqual([]);
+
+    // A rod too short for the crank at 60° (25 sin 60° > 15): the loop closes with the crank moved, and says so.
+    d = await setParameter('rod', '15 mm');
+    expect(Math.abs((crankAt(d) as number) - 60)).toBeGreaterThan(1);
+    expect(pausesOf(d)).toEqual([
+      { feature: crank, message: 'the loop cannot close with the joint where it was driven: it is moved to close it' },
+    ]);
+    expect(row(crank)?.state).toEqual({ rz: 60 });
+
+    // Long enough again: back at 60°.
+    d = await setParameter('rod', '70 mm');
+    expect(crankAt(d)).toBeCloseTo(60, 6);
+    expect(d.pauses).toEqual([]);
+
+    // Driving the piston makes it the joint the loop closes around; the crank is no longer driven.
+    const bySlider = driveOf(s, assembly, slider);
+    const tz = (stateOf(s, assembly, slider).tz as number) + 5;
+    expect(await commitSolved(s, 'Drive', driveCommands(slider, { tz }), () => true, { drive: bySlider })).toEqual({
+      ok: true,
+    });
+    expect(row(slider)?.driven).toBe(true);
+    expect(row(crank)?.driven).toBeUndefined();
   });
 
   it("stops the vise's screw where the jaw reaches its limit, and says so", async () => {
