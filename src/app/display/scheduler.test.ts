@@ -621,6 +621,31 @@ describe('a build stopped at a feature boundary', () => {
     expect(scheduler.store.getState()).toMatchObject({ evaluating: false, preview: true, error: null });
   });
 
+  it("a stop unheard inside a long feature restarts the worker on the timer it is given, though the page's own timers stall", async () => {
+    const evaluator = new StoppableEvaluator();
+    evaluator.longFeature = true;
+    // The deadline is kept by the timer given (the app's watchdog); a hidden page's own timers may not fire for a minute.
+    const due: (() => void)[] = [];
+    const after = (_ms: number, fn: () => void) => {
+      due.push(fn);
+      return () => undefined;
+    };
+    const doc = threeFeatures();
+    const scheduler = new RebuildScheduler(evaluator, undefined, {}, undefined, STOP_AFTER, after);
+    scheduler.attach(fixedSource(doc));
+    await evaluator.finish();
+    scheduler.setBefore({ part: 'part_1', feature: 'feat_new' });
+    scheduler.setPreview(withNew(doc));
+    scheduler.setBefore(null);
+    scheduler.setPreview(null);
+    await wait(STOP_AFTER * 3);
+    expect([evaluator.stops, evaluator.restarts, due.length]).toEqual([1, 0, 1]);
+    due[0]?.();
+    expect(evaluator.restarts).toBe(1);
+    await wait(0);
+    expect(evaluator.calls.at(-1)?.doc).toBe(doc);
+  });
+
   it('a stop unheard inside a long feature restarts the worker once the wait is over', async () => {
     const evaluator = new StoppableEvaluator();
     evaluator.longFeature = true;

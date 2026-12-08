@@ -76,6 +76,7 @@ import { statusOf, type BuildStatus } from './status';
 import { localBuildTimes, type BuildTimesStore } from './buildTimes';
 import type { EarlyParts } from './earlyDisplay';
 import { displayOnly } from './displayOnly';
+import { pageTimer, type After } from './watchdog';
 
 /** The bodies of a part just before a feature, from the evaluation of the display with `generation`. */
 export interface BeforeListing extends BeforeScope {
@@ -296,8 +297,8 @@ export class RebuildScheduler {
   private current: Request | null = null;
   /** The feature the build in the worker reports it is building, while it builds features. */
   private building: StoppedAt | null = null;
-  /** Restarts the worker once an abandoned preview build has run on for `stopAfter`. */
-  private stopTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Cancels the restart due once a build asked to stop has run on for `stopAfter`. */
+  private stopTimer: (() => void) | null = null;
 
   constructor(
     private readonly evaluator: Evaluator,
@@ -307,6 +308,11 @@ export class RebuildScheduler {
     private readonly times: BuildTimesStore = localBuildTimes,
     /** How long an abandoned preview build may run on before the worker is restarted. */
     private readonly stopAfter = STOP_ABANDONED_AFTER_MS,
+    /**
+     * Keeps that deadline: the app's watchdog (`watchdogTimer`) keeps time
+     * while the page is hidden, when the page's own timers are throttled.
+     */
+    private readonly after: After = pageTimer,
   ) {
     this.offProgress = evaluator.onProgress?.((p) => {
       if (p.phase === 'building') this.building = { part: p.part, feature: p.feature, name: p.name };
@@ -726,15 +732,15 @@ export class RebuildScheduler {
     }
     this.evaluator.stopBuild?.();
     if (!this.evaluator.restart || this.stopTimer) return;
-    this.stopTimer = setTimeout(() => {
+    this.stopTimer = this.after(this.stopAfter, () => {
       this.stopTimer = null;
       if (this.disposed || this.current !== running || !still()) return;
       this.restartWorker();
-    }, this.stopAfter);
+    });
   }
 
   private clearStop(): void {
-    if (this.stopTimer) clearTimeout(this.stopTimer);
+    this.stopTimer?.();
     this.stopTimer = null;
   }
 
