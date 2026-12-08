@@ -343,6 +343,78 @@ export function solverSystemSize(inputs: Json): number {
   return unknowns * equations;
 }
 
+const MAJOR_SHORTER = "an ellipse's major radius can't be shorter than its minor radius";
+/** An ellipse whose minor radius is next to nothing beside its major one: a line, not an ellipse. */
+const flat = (minor: number, major: number) => !(minor > 1e-4 * major);
+
+/**
+ * Which point pairs the active constraints hold level (or plumb), and which
+ * lines they hold vertical (or horizontal): a pair held level is square to a
+ * vertical line already, so `symmetric` about one adds only the condition on
+ * the pair's middle, and planegcs counts no part of it redundant. A pair is
+ * held level by `horizontal` on its two points, or by both being held on one
+ * line held `horizontal` (as its ends or by `pointOnCurve`: a rounded
+ * corner's virtual sharp stays on its line) or on the sketch's x axis; the
+ * sketch's y axis is vertical, and so is a line held `vertical`. Plumb and
+ * horizontal likewise.
+ */
+function heldSquare(
+  active: readonly Json[],
+  curves: ReadonlyMap<string, Curve>,
+  operand: (v: unknown) => Operand,
+  axes: { x: string; y: string },
+): {
+  square: (a: string, b: string, axis: string) => boolean;
+  /** `h` for a line held horizontal (the sketch's x axis too), `v` for one held vertical. */
+  turn: (line: string) => 'h' | 'v' | null;
+  /** Whether a point is held on a line: an end of it, or by `pointOnCurve`. */
+  on: (p: string, line: string) => boolean;
+} {
+  const read = (v: unknown): Operand | null => {
+    try {
+      return operand(v);
+    } catch {
+      return null;
+    }
+  };
+  const level = new Set<string>();
+  const plumb = new Set<string>();
+  const onLine = new Set<string>();
+  const vertical = new Set<string>([axes.y]);
+  const horizontal = new Set<string>([axes.x]);
+  for (const c of active) {
+    if (c.kind === 'horizontal' || c.kind === 'vertical') {
+      const isLevel = c.kind === 'horizontal';
+      const of = c.of as Json;
+      if ('curve' in of) {
+        const line = curves.get(read(of)?.id ?? '');
+        if (line?.kind !== 'line') continue;
+        (isLevel ? horizontal : vertical).add(line.id);
+      } else {
+        const pts = of.points as Json;
+        const [a, b] = [read(pts.a), read(pts.b)];
+        if (a?.kind === 'point' && b?.kind === 'point') (isLevel ? level : plumb).add(pairKey(a.id, b.id));
+      }
+    } else if (c.kind === 'pointOnCurve') {
+      const [p, on] = [read(c.point), read(c.curve)];
+      if (p?.kind !== 'point' || on?.kind !== 'curve') continue;
+      onLine.add(pairKey(p.id, on.id));
+    }
+  }
+  const on = (p: string, line: string) => {
+    const row = curves.get(line)?.row;
+    return row?.start === p || row?.end === p || onLine.has(pairKey(p, line));
+  };
+  const together = (a: string, b: string, lines: ReadonlySet<string>) => [...lines].some((l) => on(a, l) && on(b, l));
+  return {
+    square: (a, b, axis) =>
+      (vertical.has(axis) && (level.has(pairKey(a, b)) || together(a, b, horizontal))) ||
+      (horizontal.has(axis) && (plumb.has(pairKey(a, b)) || together(a, b, vertical))),
+    turn: (line) => (horizontal.has(line) ? 'h' : vertical.has(line) ? 'v' : null),
+    on,
+  };
+}
+
 /** The fewest steps a moved dimension is cut into before the arrangement counts as lost. */
 const MOST_STEPS = 64;
 const DIMENSIONS = new Set(['distance', 'distanceX', 'distanceY', 'length', 'radius', 'diameter', 'angle']);
@@ -865,8 +937,17 @@ function solveOnce(
       if (!own.includes(p)) push({ type: 'point_on_line_pl', id: `${id}:${n}`, p_id: p, l_id: a.id });
     });
   };
+  // An ellipse's major and minor radius dimensions, by curve: its major is the distance from its centre to its major end.
+  const majorAxes = new Map<string, string>();
+  for (const e of curves.values()) {
+    if (ELLIPTIC.includes(e.kind) && !fixedCurves.includes(e))
+      majorAxes.set(pairKey(e.row.center as string, e.row.majorEnd as string), e.id);
+  }
+  const majorDims = new Map<string, number>();
+  const minorDims = new Map<string, number>();
   // Parameters of points held on B-splines, checked against the curve's ends after the solve.
   const onSplines: { param: string; curve: Curve }[] = [];
+  const squares = heldSquare(active, curves, operand, STANDARD);
 
   for (const c of active) {
     const id = c.id as string;
@@ -1038,15 +1119,58 @@ function solveOnce(
       case 'symmetric': {
         const axis = curve(c.axis, 'line');
         const ends = { l2p1_id: axis.row.start as string, l2p2_id: axis.row.end as string };
+        /**
+         * Two lines symmetric as lines: b lies on a's mirror image (through
+         * points of the solver's own, held as a's ends mirrored), so b's turn
+         * and offset follow a and the lengths stay free. An end of b on that
+         * image already, or b's turn already set by the sketch, is left out.
+         */
+        const mirroredLines = (a: Curve, b: Curve, axis: Curve) => {
+          const [s, e] = [at(axis.row.start as string), at(axis.row.end as string)];
+          const d: P2 = [e[0] - s[0], e[1] - s[1]];
+          const reflect = (p: P2): P2 => {
+            const t = ((p[0] - s[0]) * d[0] + (p[1] - s[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]);
+            const foot: P2 = [s[0] + d[0] * t, s[1] + d[1] * t];
+            return [2 * foot[0] - p[0], 2 * foot[1] - p[1]];
+          };
+          const image = [a.row.start, a.row.end].map((p, n) => {
+            // An end held on the axis is its own image.
+            if (squares.on(p as string, axis.id)) return p as string;
+            const m = `${id}:image${n}`;
+            const [x, y] = reflect(at(p as string));
+            push({ type: 'point', id: m, x, y, fixed: false });
+            push({ type: 'midpoint_on_line_pppp', id: part(n * 2), l1p1_id: p as string, l1p2_id: m, ...ends });
+            push({ type: 'perpendicular_pppp', id: part(n * 2 + 1), l1p1_id: p as string, l1p2_id: m, ...ends });
+            return m;
+          }) as [string, string];
+          const [ta, tb, tAxis] = [squares.turn(a.id), squares.turn(b.id), squares.turn(axis.id)];
+          // A line held parallel or square to a horizontal or vertical axis mirrors to the same turn.
+          const turned = ta !== null && ta === tb && tAxis !== null;
+          const shared = [b.row.start, b.row.end].find((p) => p === a.row.start || p === a.row.end) as
+            string | undefined;
+          const onImage = (p: string) => p === shared && squares.on(p, axis.id);
+          let needed = turned ? 1 : 2;
+          for (const [n, p] of ([b.row.start, b.row.end] as string[]).entries()) {
+            if (needed === 0 || onImage(p)) continue;
+            push({ type: 'point_on_line_ppp', id: part(4 + n), p_id: p, lp1_id: image[0], lp2_id: image[1] });
+            needed--;
+          }
+        };
         const mirrored = (n: number, a: string, b: string) => {
           push({ type: 'midpoint_on_line_pppp', id: part(n), l1p1_id: a, l1p2_id: b, ...ends });
-          push({ type: 'perpendicular_pppp', id: part(n + 1), l1p1_id: a, l1p2_id: b, ...ends });
+          // Points the sketch already holds square to the axis need only their middle on it.
+          if (!squares.square(a, b, axis.id))
+            push({ type: 'perpendicular_pppp', id: part(n + 1), l1p1_id: a, l1p2_id: b, ...ends });
         };
         if (isPoint(c.a) && isPoint(c.b)) mirrored(0, point(c.a), point(c.b));
         else if (!isPoint(c.a) && !isPoint(c.b)) {
           const [a, b] = [curve(c.a), curve(c.b)];
+          if (a.kind === 'line' && b.kind === 'line') {
+            mirroredLines(a, b, axis);
+            break;
+          }
           if (!ROUND.includes(a.kind) || a.kind !== b.kind) {
-            throw new SketchSolvePause('symmetric curves are solved for two circles or two arcs');
+            throw new SketchSolvePause('symmetric curves are solved for two lines, two circles or two arcs');
           }
           mirrored(0, a.row.center as string, b.row.center as string);
           if (a.kind === 'circle') equalRadius(part(2), a, b);
@@ -1094,7 +1218,10 @@ function solveOnce(
       }
       case 'distance': {
         if (isPoint(c.a) && isPoint(c.b)) {
-          push({ type: 'p2p_distance', id, p1_id: point(c.a), p2_id: point(c.b), distance: length() });
+          const [pa, pb] = [point(c.a), point(c.b)];
+          push({ type: 'p2p_distance', id, p1_id: pa, p2_id: pb, distance: length() });
+          const ellipse = majorAxes.get(pairKey(pa, pb));
+          if (ellipse !== undefined) majorDims.set(ellipse, length());
           break;
         }
         const [p, on] = isPoint(c.a) ? [point(c.a), curve(c.b)] : [point(c.b), curve(c.a)];
@@ -1131,7 +1258,14 @@ function solveOnce(
       case 'radius':
       case 'diameter': {
         const r = c.kind === 'radius' ? length() : length() / 2;
-        const on = curve(c.curve, ...ROUND);
+        const on = curve(c.curve, ...ROUND, ...ELLIPTIC);
+        if (ELLIPTIC.includes(on.kind)) {
+          // An ellipse's radius dimension holds its minor radius; its major is the distance from the centre to the major end.
+          if (c.kind === 'diameter') throw new SketchSolvePause('a diameter is of a circle or an arc');
+          push({ type: 'equal', id, param1: { o_id: on.id, prop: 'radmin' }, param2: r });
+          minorDims.set(on.id, r);
+          break;
+        }
         push(
           on.kind === 'circle'
             ? { type: 'circle_radius', id, c_id: on.id, radius: r }
@@ -1157,6 +1291,11 @@ function solveOnce(
     }
   }
 
+  // A major radius dimension shorter than the minor radius, dimensioned or as drawn, is refused: the minor stays.
+  for (const [ellipse, major] of majorDims) {
+    const minor = minorDims.get(ellipse) ?? (curves.get(ellipse)?.row.minorRadius as number);
+    if (major < minor - 1e-9 * Math.max(1, minor)) throw new SketchSolvePause(MAJOR_SHORTER);
+  }
   if (holding) {
     // Only a start that meets every constraint is taken: one held wishes left unmet (the solve merely converged)
     // would carry its unmet values into the solve proper, a blocked curve's among them.
@@ -1172,6 +1311,21 @@ function solveOnce(
     gcs.apply_solution();
     if (gcs.get_gcs_conflicting_constraints().length > 0) {
       throw new SketchSolvePause('the sketch has conflicting constraints');
+    }
+    // The solver's ellipse has its major radius at least its minor one: one asked to be shorter flattens to a line.
+    for (const e of curves.values()) {
+      if (!majorAxes.has(pairKey(e.row.center as string, e.row.majorEnd as string))) continue;
+      const solved = gcs.sketch_index.get_primitive(e.id);
+      const [o, m] = [
+        gcs.sketch_index.get_primitive(e.row.center as string),
+        gcs.sketch_index.get_primitive(e.row.majorEnd as string),
+      ];
+      if (!solved || !('radmin' in solved) || o?.type !== 'point' || m?.type !== 'point') continue;
+      const major = Math.hypot(m.x - o.x, m.y - o.y);
+      const [so, sm] = [at(e.row.center as string), at(e.row.majorEnd as string)];
+      const storedMajor = Math.hypot(sm[0] - so[0], sm[1] - so[1]);
+      if (flat(solved.radmin, major) && !flat(e.row.minorRadius as number, storedMajor))
+        throw new SketchSolvePause(MAJOR_SHORTER);
     }
   }
   for (const { param, curve: on } of onSplines) {

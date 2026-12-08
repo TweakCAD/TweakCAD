@@ -607,10 +607,39 @@ describe('a closed session', () => {
     ].join('\n');
     expect(t.session.insertDrawing(dxf, 'dxf').ok).toBe(false);
     expect(
-      t.session.addExternal({ reference: {}, names: {} }, 'project', [{ kind: 'line', start: [0, 0], end: [5, 0] }]).ok,
+      t.session.addExternal({ reference: {}, names: {} }, 'project', {
+        shapes: [{ kind: 'line', start: [0, 0], end: [5, 0] }],
+      }).ok,
     ).toBe(false);
     expect(commands(t)).toBe(before);
     expect(rowsOf(t.inputs(), 'curves')).toHaveLength(0);
+  });
+});
+
+describe('a face projected', () => {
+  it("writes one projected row per edge of the face's boundary, each naming its edge, as one edit", () => {
+    const t = openTestSession(gcs);
+    const sources = ['x', 'y', 'z', 'origin'];
+    const edge = (n: number) => ({ reference: { standard: { name: sources[n] } }, names: {} });
+    const square: [number, number][] = [
+      [0, 0],
+      [20, 0],
+      [20, 20],
+      [0, 20],
+    ];
+    const picks = square.map((p, i) => ({
+      picked: edge(i),
+      shapes: [{ kind: 'line' as const, start: p, end: square[(i + 1) % 4] as [number, number] }],
+    }));
+    const before = t.editor.save();
+    expect(t.session.addExternals(picks, 'project').ok).toBe(true);
+    const rows = rowsOf(t.inputs(), 'curves');
+    expect(rows.map((r) => r.kind)).toEqual(['external', 'external', 'external', 'external']);
+    expect(rows.map((r) => (r.source as Json).standard)).toEqual(sources.map((name) => ({ name })));
+    // Projected rows carry no index: each names its own edge.
+    expect(rows.every((r) => r.index === undefined)).toBe(true);
+    expect(t.editor.undo()).toBe(true);
+    expect(t.editor.save()).toBe(before);
   });
 });
 

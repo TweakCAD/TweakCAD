@@ -207,6 +207,64 @@ describe('placing dimensions', () => {
     expect(readsClean(t.editor)).toBe(true);
   });
 
+  it('an ellipse by its minor radius when the label is placed off its minor axis, both radii then driving it', () => {
+    const t = openTestSession(gcs);
+    t.session.setTool('ellipse');
+    t.click(40, 40);
+    t.click(60, 40);
+    t.click(40, 50);
+    const e = rowsOf(t.inputs(), 'curves').at(-1) as Json;
+    t.session.setTool('dimension');
+    t.click(40, 50);
+    t.click(42, 75);
+    const minor = lastConstraint(t);
+    expect(minor).toMatchObject({ kind: 'radius', curve: { curve: { id: e.id } }, solved: 10 });
+    expect(t.session.labels().find((l) => l.id === minor.id)?.text).toBe('R 10 mm');
+    t.session.clearEditing();
+    t.session.setTool('dimension');
+    t.click(40, 50);
+    t.click(85, 42);
+    const major = lastConstraint(t);
+    expect(major).toMatchObject({ kind: 'distance', a: { point: { id: e.center } }, b: { point: { id: e.majorEnd } } });
+    t.session.clearEditing();
+    expect(t.session.setDimension(minor.id as string, '7').ok).toBe(true);
+    expect(t.session.setDimension(major.id as string, '30').ok).toBe(true);
+    const inputs = t.inputs();
+    const row = rowsOf(inputs, 'curves').find((c) => c.id === e.id) as Json;
+    expect(row.minorRadius).toBeCloseTo(7, 6);
+    const [c, m] = [pointXY(inputs, e.center as string), pointXY(inputs, e.majorEnd as string)];
+    expect(Math.hypot(m[0] - c[0], m[1] - c[1])).toBeCloseTo(30, 6);
+    expect(readsClean(t.editor)).toBe(true);
+  });
+
+  it('refuses a major radius shorter than the minor one in words, with or without the minor dimensioned', () => {
+    const t = openTestSession(gcs);
+    t.session.setTool('ellipse');
+    t.click(40, 40);
+    t.click(60, 40);
+    t.click(40, 50);
+    const e = rowsOf(t.inputs(), 'curves').at(-1) as Json;
+    t.session.setTool('dimension');
+    t.click(40, 50);
+    t.click(85, 42);
+    const major = lastConstraint(t);
+    t.session.clearEditing();
+    const before = t.editor.save();
+    const refused = t.session.setDimension(major.id as string, '5');
+    expect(refused.ok).toBe(false);
+    expect(t.session.getState().message).toBe("An ellipse's major radius can't be shorter than its minor radius");
+    // Nothing flattened: the ellipse is as it was.
+    expect(t.editor.save()).toBe(before);
+    expect((rowsOf(t.inputs(), 'curves').find((c) => c.id === e.id) as Json).minorRadius).toBeCloseTo(10, 6);
+    // With the minor radius dimensioned too, the same words.
+    t.session.setTool('dimension');
+    t.click(40, 50);
+    t.click(42, 75);
+    t.session.clearEditing();
+    expect(t.session.setDimension(major.id as string, '5').ok).toBe(false);
+    expect(t.session.getState().message).toBe("An ellipse's major radius can't be shorter than its minor radius");
+  });
+
   it('refuses a dimension the sketch already sets', () => {
     const t = openTestSession(gcs);
     line(t, [10, 10], [40, 10]);
@@ -215,6 +273,74 @@ describe('placing dimensions', () => {
     t.click(25, 10);
     t.click(25, 0);
     expect(t.session.getState().message).toBe('That would over-constrain the sketch');
+    expect(t.editor.save()).toBe(before);
+  });
+});
+
+describe('dimensions to projected curves', () => {
+  /** A session on a sketch holding two projected lines, at y = 40 and y = -40, from -30 to 30. */
+  function projected() {
+    const made = sketchDocument();
+    const sketch = ((made.doc.parts as Json[])[0]?.timeline as Json[]).find((f) => f.id === made.feature) as Json;
+    const ids = [made.t.id('crv'), made.t.id('crv')];
+    for (const id of ids) {
+      ((sketch.inputs as Json).curves as Json[]).push({
+        id,
+        kind: 'external',
+        construction: made.t.flag(false),
+        origin: { drawn: {} },
+        source: { standard: { name: 'x' } },
+        defining: made.t.flag(false),
+        mode: made.t.val('"project"'),
+      });
+    }
+    const t = openTestSession(gcs, made.doc, made.part, made.feature);
+    t.session.setExternals(
+      ids.map((id, n) => ({
+        id: id as string,
+        shape: { kind: 'line' as const, start: [-30, n === 0 ? 40 : -40], end: [30, n === 0 ? 40 : -40] },
+        bounds: false,
+      })),
+    );
+    return { t, top: ids[0] as string, bottom: ids[1] as string };
+  }
+
+  it('dimensions a sketch line and a point to a projected line, driving only the sketch geometry', () => {
+    const { t, top } = projected();
+    const l = line(t, [-10, 20], [10, 20]);
+    t.session.setTool('dimension');
+    t.click(0, 40);
+    t.click(0, 20);
+    t.click(15, 30);
+    expect(t.session.getState().message).toBeNull();
+    const across = lastConstraint(t);
+    expect(across).toMatchObject({ kind: 'distance', b: { external: { id: top } }, solved: 20 });
+    t.session.clearEditing();
+    expect(t.session.setDimension(across.id as string, '12').ok).toBe(true);
+    expect(pointXY(t.inputs(), l.start as string)[1]).toBeCloseTo(28, 6);
+    // A free point to the projected line.
+    const free = line(t, [-20, 0], [-25, 10]);
+    t.session.setTool('dimension');
+    t.click(-25, 10);
+    t.click(-28, 40);
+    t.click(-35, 25);
+    expect(lastConstraint(t)).toMatchObject({ kind: 'distance', b: { external: { id: top } }, solved: 30 });
+    t.session.clearEditing();
+    expect(t.session.setDimension(lastConstraint(t).id as string, '25').ok).toBe(true);
+    expect(pointXY(t.inputs(), free.end as string)[1]).toBeCloseTo(15, 6);
+    expect(readsClean(t.editor)).toBe(true);
+  });
+
+  it('refuses a dimension between two projected curves in words: it would only measure', () => {
+    const { t } = projected();
+    const before = t.editor.save();
+    t.session.setTool('dimension');
+    t.click(0, 40);
+    t.click(0, -40);
+    expect(t.session.getState().message).toBe(
+      'Projected curves are fixed: dimension them to the sketch’s own geometry',
+    );
+    t.click(20, 0);
     expect(t.editor.save()).toBe(before);
   });
 });
@@ -247,6 +373,36 @@ describe('dimensions against the origin and axes', () => {
     expect(pointXY(t.inputs(), l.start as string)[0]).toBeCloseTo(12, 9);
     expect(t.session.setDimension(dim.id, '15').ok).toBe(true);
     expect(pointXY(t.inputs(), l.start as string)[1]).toBeCloseTo(0, 9);
+    expect(readsClean(t.editor)).toBe(true);
+  });
+
+  it.each([
+    ['X', 'line first', [60, 0]],
+    ['Y', 'line first', [0, 60]],
+    ['X', 'axis first', [60, 0]],
+    ['Y', 'axis first', [0, 60]],
+  ] as const)("dimensions a line's angle to the sketch %s axis (%s), and the angle drives it", (_, order, axisAt) => {
+    const t = openTestSession(gcs);
+    const l = line(t, [10, 20], [40, 35]);
+    t.session.setTool('dimension');
+    const picks: (readonly [number, number])[] = [axisAt, [25, 27.5]];
+    if (order === 'line first') picks.reverse();
+    for (const p of picks) t.click(...p);
+    t.click(50, 50);
+    expect(t.session.getState().message).toBeNull();
+    const dim = lastConstraint(t);
+    expect(dim.kind).toBe('angle');
+    t.session.clearEditing();
+    expect(t.session.setDimension(dim.id as string, '30').ok).toBe(true);
+    const inputs = t.inputs();
+    const [a, b] = [pointXY(inputs, l.start as string), pointXY(inputs, l.end as string)];
+    const turn = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+    // 30° from the X axis, or from the Y axis: 60° or 120° from X.
+    expect(
+      axisAt[1] === 0
+        ? [30, 150].some((x) => Math.abs(Math.abs(turn) - x) < 1e-6)
+        : [60, 120].some((x) => Math.abs(Math.abs(turn) - x) < 1e-6),
+    ).toBe(true);
     expect(readsClean(t.editor)).toBe(true);
   });
 });
@@ -346,7 +502,8 @@ describe('editing dimensions', () => {
     expect(t.session.setDimension(dims[0] as string, '30 deg').ok).toBe(false);
     // The third side would have to be longer than the other two together.
     t.click(15, 17.5);
-    t.click(0, 20);
+    // Its label beside the Y axis, not on it: a click on the axis would take the angle to it.
+    t.click(3, 20);
     const third = lastConstraint(t).id as string;
     const withThird = t.editor.save();
     const refused = t.session.setDimension(third, '50 mm');

@@ -214,6 +214,30 @@ function ellipse(
 }
 
 describe('solving the curve kinds past lines, arcs and circles', () => {
+  it("holds an ellipse's minor radius by its radius dimension, and pauses a major radius shorter than the minor", () => {
+    const sized = (major: string, minor: string | null) => {
+      const d = new Draft();
+      const e = ellipse(d, 8, 3);
+      const row = d.constraints.find((c) => c.kind === 'distance') as Json;
+      row.value = d.val(major);
+      if (minor) d.dim('radius', { curve: C2(e.id) }, minor);
+      return { d, e };
+    };
+    const { d, e } = sized('8 mm', '5 mm');
+    const r = d.solve();
+    expect(r.solved.radii.get(e.id)).toBeCloseTo(5, 9);
+    expect(r.at(e.majorEnd)[0]).toBeCloseTo(8, 9);
+    // Shorter than the dimensioned minor, or than the minor as drawn when it has no dimension: the words, never a flat ellipse.
+    for (const [major, minor] of [
+      ['4 mm', '5 mm'],
+      ['2 mm', null],
+    ] as const) {
+      expect(() => sized(major, minor).d.solve()).toThrow(
+        "an ellipse's major radius can't be shorter than its minor radius",
+      );
+    }
+  });
+
   it('holds an ellipse by its major end, and a point on it sets its minor radius', () => {
     const d = new Draft();
     const e = ellipse(d, 8, 3);

@@ -37,6 +37,7 @@ import {
   labelAnchor,
   labelExpression,
   labelText,
+  onlyFixed,
   planDimension,
   valueText,
   type DimensionMode,
@@ -286,6 +287,9 @@ const KIND_TITLES: Record<string, string> = {
   diameter: 'Diameter',
   angle: 'Angle',
 };
+
+/** Why a dimension between projected curves (and the sketch axes) is refused: it would only measure. */
+const FIXED_ONLY = 'Projected curves are fixed: dimension them to the sketch’s own geometry';
 
 /** What the sketch browser calls the sketch's own origin and axes. */
 const STANDARD_TITLES: Record<StandardName, string> = { origin: 'origin', x: 'X axis', y: 'Y axis' };
@@ -942,25 +946,46 @@ export class SketchSession {
   /**
    * Adds the external curves a pick of model geometry yields: the reference
    * and the names it brings, and the curves as the service built them in
-   * this sketch's frame, which the solve holds until evaluation builds them.
+   * this sketch's frame, which the solve holds until evaluation builds them;
+   * an intersection's curves with their `along` and the names it brings.
    */
   addExternal(
     picked: { reference: Json; names: Json },
     mode: ExternalMode,
-    shapes: readonly CurveShape[],
+    curves: { shapes: readonly CurveShape[]; along?: readonly Json[]; names?: Json },
   ): CommandResult {
-    if (shapes.length === 0)
+    return this.addExternals([{ picked, ...curves }], mode);
+  }
+
+  /**
+   * External rows from several picks as one edit: a face projected is one
+   * `project` row per edge of its boundary, each naming its own edge.
+   */
+  addExternals(
+    picks: readonly {
+      picked: { reference: Json; names: Json };
+      shapes: readonly CurveShape[];
+      along?: readonly Json[];
+      names?: Json;
+    }[],
+    mode: ExternalMode,
+  ): CommandResult {
+    if (picks.every((p) => p.shapes.length === 0))
       return this.refuse(
         mode === 'project' ? 'That edge has nothing to project' : 'The sketch plane does not cut that',
       );
-    const { rows, shapes: built } = externalRows(this.make, picked.reference, mode, shapes);
+    const rows: Json[] = [];
+    const built: ExternalShape[] = [];
+    const names: Json = {};
+    for (const pick of picks) {
+      const made = externalRows(this.make, pick.picked.reference, mode, pick.shapes, pick.along);
+      rows.push(...made.rows);
+      built.push(...made.shapes);
+      Object.assign(names, pick.picked.names, pick.names);
+    }
     const before = this.externals;
     this.externals = [...this.externals, ...built];
-    const result = this.commit({
-      label: mode === 'project' ? 'Project' : 'Intersect',
-      add: { curves: rows },
-      names: picked.names,
-    });
+    const result = this.commit({ label: mode === 'project' ? 'Project' : 'Intersect', add: { curves: rows }, names });
     if (!result.ok) this.externals = before;
     return result;
   }
@@ -2246,16 +2271,30 @@ export class SketchSession {
    * to dimension the first alone with its label there.
    */
   /**
-   * Whether the dimension tool picks the sketch origin and axes now: freely
-   * first, or second after a point or round curve. After a line, a click by
-   * an axis places the label instead; an angle to an axis picks the axis first.
-   * Along an axis, only the origin is a target.
+   * What a dimension-tool click picks: a point or curve, or the sketch origin
+   * or an axis where `standardPickable` allows. After a line, an axis it runs
+   * along is no target (there is no angle between them): a click there places
+   * the line's label.
+   */
+  private dimensionTarget(uv: P2, first: string | null): string | null {
+    const picked = this.pick(uv, this.pixel, undefined, this.standardPickable(first));
+    const axis = picked === null ? null : standardName(picked);
+    if (first === null || (axis !== 'x' && axis !== 'y')) return picked;
+    const along = this.geometry.direction(first);
+    if (!along) return picked;
+    const across = axis === 'x' ? along[1] : along[0];
+    return Math.abs(across) < 1e-6 ? this.pick(uv, this.pixel, undefined, 'origin') : picked;
+  }
+
+  /**
+   * Whether the dimension tool picks the sketch origin and axes now: first, or
+   * second after a point or curve, so a line and an axis give the angle between
+   * them in either order. After the origin or an axis, the
+   * others are not targets. Along an axis, only the origin is a target.
    */
   private standardPickable(first: string | null): boolean | 'origin' {
     if (this.dimensionMode() !== 'free') return first !== STANDARD_IDS.origin ? 'origin' : false;
-    if (first === null) return true;
-    const kind = this.geometry.curves.get(first)?.kind;
-    return kind !== 'line' && !standardName(first);
+    return first === null || !standardName(first);
   }
 
   private dimensionPointer(e: SketchPointer, uv: P2): boolean {
@@ -2287,7 +2326,7 @@ export class SketchSession {
       this.changed();
       return true;
     }
-    const picked = this.pick(uv, this.pixel, undefined, this.standardPickable(s.kind === 'dimension' ? s.first : null));
+    const picked = this.dimensionTarget(uv, s.kind === 'dimension' ? s.first : null);
     if (s.kind !== 'dimension') {
       if (picked) {
         this.toolState = { kind: 'dimension', first: picked };
@@ -2299,10 +2338,11 @@ export class SketchSession {
     }
     if (picked && picked !== s.first) {
       // A second pick: the next click places the label.
-      if (!planDimension(this.geometry, [s.first, picked], this.dimensionMode())) {
+      const fixed = onlyFixed(this.geometry, [s.first, picked]);
+      if (fixed || !planDimension(this.geometry, [s.first, picked], this.dimensionMode())) {
         this.toolState = { kind: 'idle' };
         this.selection = [];
-        this.refuse('Those cannot be dimensioned together');
+        this.refuse(fixed ? FIXED_ONLY : 'Those cannot be dimensioned together');
         return true;
       }
       this.toolState = { kind: 'dimension', first: s.first, second: picked };
@@ -2336,7 +2376,8 @@ export class SketchSession {
   }
 
   private placeDimension(picks: string[], labelAt: P2 | null): CommandResult {
-    const plan = planDimension(this.geometry, picks, this.dimensionMode());
+    const plan = planDimension(this.geometry, picks, this.dimensionMode(), labelAt);
+    if (onlyFixed(this.geometry, picks)) return this.refuse(FIXED_ONLY);
     if (!plan)
       return this.refuse(
         picks.length === 1 ? 'That cannot be dimensioned alone' : 'Those cannot be dimensioned together',

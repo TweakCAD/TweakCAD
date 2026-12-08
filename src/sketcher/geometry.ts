@@ -115,13 +115,31 @@ export class SketchGeometry {
     return undefined;
   }
 
+  /**
+   * An ellipse's or elliptical arc's minor radius at the stored positions,
+   * with its centre and the minor axis: the major axis turned a quarter
+   * counter-clockwise.
+   */
+  minorAxis(id: string): { center: P2; dir: P2; radius: number } | undefined {
+    const s = this.curves.get(id)?.shape;
+    if (s?.kind !== 'ellipse' && s?.kind !== 'ellipticalArc') return undefined;
+    const [dx, dy] = [s.majorEnd[0] - s.center[0], s.majorEnd[1] - s.center[1]];
+    const major = Math.hypot(dx, dy);
+    if (!(major > 0)) return undefined;
+    return { center: [s.center[0], s.center[1]], dir: [-dy / major, dx / major], radius: s.minorRadius };
+  }
+
   /** A line's direction from start to end, unit length. */
   direction(id: string): P2 | undefined {
     if (id === STANDARD_IDS.x) return [1, 0];
     if (id === STANDARD_IDS.y) return [0, 1];
     const c = this.curves.get(id);
-    if (!c || c.kind !== 'line') return undefined;
-    const [a, b] = [this.points.get(c.row.start as string), this.points.get(c.row.end as string)];
+    // A projected or intersected line runs as it was built.
+    const built = c?.kind === 'external' && c.shape?.kind === 'line' ? c.shape : null;
+    if (!c || (c.kind !== 'line' && !built)) return undefined;
+    const [a, b] = built
+      ? [built.start, built.end]
+      : [this.points.get(c.row.start as string), this.points.get(c.row.end as string)];
     if (!a || !b) return undefined;
     const n = Math.hypot(b[0] - a[0], b[1] - a[1]);
     return n > 0 ? [(b[0] - a[0]) / n, (b[1] - a[1]) / n] : undefined;
@@ -207,6 +225,9 @@ export class SketchGeometry {
       case 'radius':
       case 'diameter': {
         const c = crv(row.curve);
+        // An ellipse's radius dimension is its minor radius; its major is the distance from the centre to the major end.
+        const minor = c && row.kind === 'radius' ? this.minorAxis(c.id) : undefined;
+        if (minor) return minor.radius;
         const r = c ? this.radius(c.id) : undefined;
         return r === undefined ? null : row.kind === 'radius' ? r : 2 * r;
       }

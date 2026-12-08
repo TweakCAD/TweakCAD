@@ -697,13 +697,15 @@ export async function sketchProject(ctx: AiContext, args: Args): Promise<Json> {
     picked.reference,
     mode,
     shapes.shapes,
+    shapes.along,
   );
   const externals = [...externalsOf(display, at), ...built];
+  const names = { ...picked.names, ...shapes.names };
   const { dof } = commitSketch(
     editor,
     await ctx.solver(),
     at,
-    { label: mode === 'project' ? 'Project' : 'Intersect', add: { curves: rows }, names: picked.names },
+    { label: mode === 'project' ? 'Project' : 'Intersect', add: { curves: rows }, names },
     externals,
   );
   return { curves: rows.map((r) => r.id), dof };

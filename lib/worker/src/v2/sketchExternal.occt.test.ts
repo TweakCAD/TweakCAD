@@ -25,6 +25,7 @@ import {
 } from '@tweakcad/format';
 import { DocBuilder, type SketchDraw } from './docBuilder';
 import { evaluateDocument, type Evaluation } from './evaluate';
+import { externalIntersections } from './sketchExternal';
 import type { Json } from './context';
 
 let k: OcctKernel;
@@ -89,8 +90,8 @@ function carry(d: DocBuilder, picked: { names: Json }): void {
   for (const name of Object.values(picked.names)) d.names.intern(name as never);
 }
 
-/** A plate `width` wide, 30 deep and 5 thick, its width a dimension. */
-function plate(width: number): DocBuilder {
+/** A plate `width` wide, 30 deep and `thick` thick, its width a dimension. */
+function plate(width: number, thick = '5 mm'): DocBuilder {
   const d = new DocBuilder();
   const s = d.sketch('xy', (x) => {
     const r = x.rect(0, 0, 50, 30);
@@ -102,7 +103,7 @@ function plate(width: number): DocBuilder {
     x.distanceX(r.points[0] as string, r.points[1] as string, `${width} mm`);
     x.distanceY(r.points[0] as string, r.points[3] as string, '30 mm');
   });
-  d.extrude({ sketch: s.feature, profiles: [s.region([1, 1])], sides: [{ distance: '5 mm' }] });
+  d.extrude({ sketch: s.feature, profiles: [s.region([1, 1])], sides: [{ distance: thick }] });
   return d;
 }
 
@@ -355,6 +356,94 @@ describe('intersections and silhouettes', () => {
     const ev = evaluate(d.document());
     expect(ev.pauses.map((p) => p.feature)).toEqual([sketch]);
     expect(ev.pauses[0]!.message).toMatch(/yields 1 curves, not 2/);
+  });
+
+  it('cuts a closed outline whose curves share their starts, each row to its own curve, and pauses a row moved', () => {
+    // The plate's section at half its thickness: four lines, two of them starting at its corner (0, 0).
+    const prefix = () => plate(WIDTH);
+    const ev0 = build(prefix());
+    const d0 = prefix();
+    const body = entities(ev0, d0).find((e) => e.kind === 'body') as NamedEntity;
+    const record = writeRecord(body, stateOf(ev0, d0), ev0.adapter);
+    const names = ev0.names.toJson() as Json;
+    const rows: [number, [number, number]][] = [
+      [0, [0, 0]],
+      [1, [0, 0]],
+      [2, [0, 30]],
+      [3, [WIDTH, 0]],
+    ];
+    const sketchWith = (order: [number, [number, number]][]) => {
+      const d = prefix();
+      carry(d, { names });
+      const s = d.sketch(
+        'xy',
+        (x) => {
+          for (const [index, at] of order)
+            x.external({ entity: record }, { mode: 'intersect', index, count: 4, near: at });
+        },
+        2.5,
+      );
+      return { d, sketch: s.feature };
+    };
+    const { d } = sketchWith(rows);
+    build(d);
+    // A row whose curve is no longer where it was (its index now names a curve starting elsewhere) still pauses.
+    const moved = sketchWith([[2, [0, 0]]]);
+    const ev = evaluate(moved.d.document());
+    expect(ev.pauses.map((p) => p.feature)).toEqual([moved.sketch]);
+    expect(ev.pauses[0]!.message).toMatch(/changed order: reconnect the external curve/);
+  });
+
+  it('follows rows by the faces their curves lie on as the plate widens, and pauses in words when the plane misses them', () => {
+    // The rows an editor writes for the plate's section at half its thickness: one per side face.
+    const d0 = plate(WIDTH);
+    const ev0 = build(d0);
+    const body = entities(ev0, d0).find((e) => e.kind === 'body') as NamedEntity;
+    const record = writeRecord(body, stateOf(ev0, d0), ev0.adapter);
+    const names = ev0.names.toJson() as Json;
+    const frame = {
+      origin: [0, 0, 2.5] as Vec3,
+      x: [1, 0, 0] as Vec3,
+      y: [0, 1, 0] as Vec3,
+      normal: [0, 0, 1] as Vec3,
+    };
+    const cut = externalIntersections(k, ev0.adapter, stateOf(ev0, d0), body, frame);
+    // Each line lies on one side face, ends at the two side faces beside it, and is the only curve on its face.
+    const shape = (c: (typeof cut)[number]) => [
+      ((c.along.on as Json).set as string[]).length,
+      (c.along.ends as Json[]).map((e) => (e.set as string[]).length),
+      c.along.n,
+      c.along.index,
+    ];
+    expect(cut.map(shape)).toEqual(cut.map(() => [1, [1, 1], 1, 0]));
+    const sketchWith = (width: number, thick?: string) => {
+      const d = plate(width, thick);
+      carry(d, { names });
+      const ids: string[] = [];
+      const s = d.sketch(
+        'xy',
+        (x) => {
+          for (const c of cut) ids.push(x.external({ entity: record }, { mode: 'intersect', along: c.along }));
+        },
+        2.5,
+      );
+      return { d, sketch: s.feature, ids };
+    };
+    // Four times as wide: each row is still the line on its own side.
+    const wide = sketchWith(4 * WIDTH);
+    const ev = build(wide.d);
+    const lines = ev.parts.get(wide.d.partId)!.sketches.get(wide.sketch)!.lines;
+    const ends = wide.ids.map((id) => lines.get(id)![0]!.flat());
+    const was = cut.map((c) => {
+      const l = c.shape as { start: number[]; end: number[] };
+      return [...l.start, ...l.end].map((v) => (v === WIDTH ? 4 * WIDTH : v));
+    });
+    ends.forEach((e, i) => expect(near(e, was[i]!, 1e-9)).toBe(true));
+    // Thinner than the sketch's height: the plane no longer cuts the faces the rows name.
+    const thin = sketchWith(WIDTH, '2 mm');
+    const missed = evaluate(thin.d.document());
+    expect(missed.pauses.map((p) => p.feature)).toEqual([thin.sketch]);
+    expect(missed.pauses[0]!.message).toMatch(/the sketch plane no longer cuts the faces the curve lay on/);
   });
 
   /** A cylinder of radius 4 lying along x at y = 2 and height 6, seen from above. */

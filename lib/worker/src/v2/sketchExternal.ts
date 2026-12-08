@@ -2,7 +2,8 @@
  * External curves of a sketch (8.1 `external`): model geometry brought into
  * the sketch plane, resolved in the part as it stands before the sketch.
  *
- * - `project` takes one edge and projects it along the sketch normal: a line
+ * - `project` takes one edge (a face is projected as one row per edge of its
+ *   boundary) and projects it along the sketch normal: a line
  *   stays a line, a circle or an ellipse becomes a circle, an ellipse or an
  *   arc of one, and a B-spline the B-spline over its projected poles (a
  *   parallel projection is affine, so all of these are exact).
@@ -17,11 +18,15 @@
  * their arcs counter-clockwise, an open B-spline from its smaller end and a
  * closed one counter-clockwise. A row that cannot be built (its external
  * link broken) pauses its sketch.
+ *
+ * An `intersect` or `silhouette` row follows its curve by `along`: the names
+ * of the faces the curve lies on and of those at its ends, so a parameter
+ * that moves the curves or adds others leaves each row on its own curve.
  */
 import type { OcctKernel, ShapeHandle } from 'occt-wasm';
-import { prepareCurve, type CurveShape, type Vec2 } from '@tweakcad/format';
+import { finest, prepareCurve, type CurveShape, type NamedEntity, type NamedState, type Vec2 } from '@tweakcad/format';
 import { curveFacts } from '@tweakcad/kernel/src/namingAdapterGeometry.ts';
-import { NamingAdapterError } from '@tweakcad/kernel/src/namingAdapter.ts';
+import { NamingAdapterError, type NamingAdapter } from '@tweakcad/kernel/src/namingAdapter.ts';
 import {
   FLAG,
   FeaturePause,
@@ -281,15 +286,20 @@ function endsOf(shape: CurveShape): [Vec2, Vec2] {
   }
 }
 
+/** A curve of the part with the kernel edge it came from. */
+interface Sourced {
+  curve: Curve3;
+  edge: ShapeHandle;
+}
+
 /** The curves of a compound of edges, in the part. */
-function edgesOf(k: OcctKernel, compound: ShapeHandle): Curve3[] {
-  return k.getSubShapes(compound, 'edge').map((e) => edgeCurve(k, e));
+function edgesOf(k: OcctKernel, compound: ShapeHandle): Sourced[] {
+  return k.getSubShapes(compound, 'edge').map((edge) => ({ curve: edgeCurve(k, edge), edge }));
 }
 
 /** Where a cylinder, cone or sphere face turns away from the view along `n`, trimmed to the face. */
-function silhouetteOf(ctx: BuildContext, ref: Json, n: V3): Curve3[] {
+function silhouetteOf(ctx: BuildContext, face: NamedEntity, n: V3): Sourced[] {
   const { kernel: k, adapter } = ctx.ev;
-  const face = entityOf(ctx, ref, 'the source of a silhouette');
   if (face.kind !== 'face') throw new FeaturePause('a silhouette is taken of a face');
   const s = adapter.faceGeometry(face.key).surface;
   const handle = adapter.handleOf(face.key);
@@ -313,7 +323,7 @@ function silhouetteOf(ctx: BuildContext, ref: Json, n: V3): Curve3[] {
     const rhs = rho === 0 ? Infinity : (Math.tan(half) * dot(axis, n)) / rho;
     if (!(Math.abs(rhs) < 1)) return [];
     const phi = Math.atan2(yn, xn);
-    const out: Curve3[] = [];
+    const out: Sourced[] = [];
     for (const theta of [phi + Math.acos(rhs), phi - Math.acos(rhs)]) {
       const g = add(
         scale(axis, Math.cos(half)),
@@ -321,8 +331,9 @@ function silhouetteOf(ctx: BuildContext, ref: Json, n: V3): Curve3[] {
       );
       const normal = cross(g, n);
       if (norm(normal) <= 1e-9) throw new FeaturePause('the view runs along a generator of the cone');
-      for (const c of edgesOf(k, k.sectionPlane(handle, kv(apex), kv(unit(normal))))) {
-        if (c.kind === 'line' && norm(cross(unit(sub(c.b, c.a)), g)) <= 1e-7) out.push(c);
+      for (const s of edgesOf(k, k.sectionPlane(handle, kv(apex), kv(unit(normal))))) {
+        const c = s.curve;
+        if (c.kind === 'line' && norm(cross(unit(sub(c.b, c.a)), g)) <= 1e-7) out.push(s);
       }
     }
     return out;
@@ -330,86 +341,223 @@ function silhouetteOf(ctx: BuildContext, ref: Json, n: V3): Curve3[] {
   throw new FeaturePause(`the silhouette of a ${s.kind} face is not built yet`);
 }
 
-/** The part curves an external row's mode makes from its source. */
-function sourceCurves(ctx: BuildContext, row: Json, mode: string, frame: Frame): Curve3[] {
+/** The part curves an external row's mode makes from its source, with the source. */
+function sourceCurves(
+  ctx: BuildContext,
+  row: Json,
+  mode: string,
+  frame: Frame,
+): { source: NamedEntity; curves: Sourced[] } {
   const { kernel: k, adapter } = ctx.ev;
   const ref = row.source as Json;
   if (!('entity' in ref)) throw new FeaturePause('an external curve takes a model entity as its source');
+  const source = entityOf(ctx, ref, 'the source');
   switch (mode) {
     case 'project': {
-      const edge = entityOf(ctx, ref, 'the source');
-      if (edge.kind !== 'edge')
+      if (source.kind !== 'edge')
         throw new FeaturePause(
           'a projected curve takes one edge; a face is projected as one row per edge of its boundary',
         );
-      return [edgeCurve(k, adapter.handleOf(edge.key))];
+      const edge = adapter.handleOf(source.key);
+      return { source, curves: [{ curve: edgeCurve(k, edge), edge }] };
     }
-    case 'intersect': {
-      const source = entityOf(ctx, ref, 'the source');
-      if (source.kind !== 'face' && source.kind !== 'body')
-        throw new FeaturePause('an intersection takes a face or a body');
-      return edgesOf(k, k.sectionPlane(adapter.handleOf(source.key), kv(frame.origin), kv(frame.normal)));
-    }
+    case 'intersect':
+      return { source, curves: sectionOf(k, adapter.handleOf(source.key), source.kind, frame) };
     case 'silhouette':
-      return silhouetteOf(ctx, ref, frame.normal);
+      return { source, curves: silhouetteOf(ctx, source, frame.normal) };
     default:
       throw new FeaturePause(`the external mode ${mode} is not built yet`);
   }
 }
 
+/** A face or a body cut by the sketch plane, within its bounds. */
+function sectionOf(k: OcctKernel, handle: ShapeHandle, kind: string, frame: Frame): Sourced[] {
+  if (kind !== 'face' && kind !== 'body') throw new FeaturePause('an intersection takes a face or a body');
+  return edgesOf(k, k.sectionPlane(handle, kv(frame.origin), kv(frame.normal)));
+}
+
 /** Curves in the order `index` counts them (8.1): by start point, then end point. */
-function sortedByEnds(shapes: readonly CurveShape[]): { shape: CurveShape; ends: [Vec2, Vec2] }[] {
-  return shapes
-    .map((shape) => ({ shape, ends: endsOf(shape) }))
+function sortedByEnds<T extends { shape: CurveShape }>(items: readonly T[]): (T & { ends: [Vec2, Vec2] })[] {
+  return items
+    .map((item) => ({ ...item, ends: endsOf(item.shape) }))
     .sort((a, b) => comparePoints(a.ends[0], b.ends[0]) || comparePoints(a.ends[1], b.ends[1]));
 }
 
+/** Where a curve lies in the part: the faces it lies on, and the faces at each end besides those. */
+interface Lies {
+  on: NamedEntity[];
+  /** Empty for a closed curve. */
+  ends: NamedEntity[][];
+}
+
 /**
- * The curves an external row of `mode` takes from a model edge, face or
- * body, in the sketch frame and in the order `index` counts them: what an
- * editor writes `index`, `count` and `near` from when it makes the rows.
+ * Finds where curves lie among the faces of `source`'s body: a face holds a
+ * point within 1e-6 of the source's size.
  */
-export function externalCandidates(
-  k: OcctKernel,
-  handle: ShapeHandle,
-  kind: string,
-  mode: 'project' | 'intersect',
-  frame: Frame,
-): CurveShape[] {
-  if (mode === 'project') {
-    if (kind !== 'edge') throw new FeaturePause('a projected curve takes one edge');
-    return [project(frame, edgeCurve(k, handle))];
-  }
-  if (kind !== 'face' && kind !== 'body') throw new FeaturePause('an intersection takes a face or a body');
-  return sortedByEnds(
-    edgesOf(k, k.sectionPlane(handle, kv(frame.origin), kv(frame.normal))).map((c) => project(frame, c)),
-  ).map((s) => s.shape);
+function placer(k: OcctKernel, adapter: NamingAdapter, state: NamedState, source: NamedEntity) {
+  const faces = [...state.entities.values()]
+    .filter((e) => e.kind === 'face' && e.body === source.body)
+    .map((face) => {
+      const handle = adapter.handleOf(face.key);
+      return { face, handle, box: k.getBoundingBox(handle, { precise: false }) };
+    });
+  const b = k.getBoundingBox(adapter.handleOf(source.key), { precise: false });
+  const tolerance = 1e-6 * Math.max(Math.hypot(b.xmax - b.xmin, b.ymax - b.ymin, b.zmax - b.zmin), 1) + 1e-9;
+  const at = (p: V3): NamedEntity[] => {
+    const vertex = k.makeVertex(p[0], p[1], p[2]);
+    return faces
+      .filter(({ box, handle }) => {
+        const outside =
+          p[0] < box.xmin - tolerance ||
+          p[0] > box.xmax + tolerance ||
+          p[1] < box.ymin - tolerance ||
+          p[1] > box.ymax + tolerance ||
+          p[2] < box.zmin - tolerance ||
+          p[2] > box.zmax + tolerance;
+        return !outside && k.distanceBetween(vertex, handle) <= tolerance;
+      })
+      .map(({ face }) => face);
+  };
+  return (edge: ShapeHandle): Lies => {
+    const { first, last } = k.curveParameters(edge);
+    const point = (t: number): V3 => {
+      const q = k.curvePointAtParam(edge, t);
+      return [q.x, q.y, q.z];
+    };
+    // Faces holding two inner points: one point alone could fall where the curve only touches a face.
+    const third = at(point(first + (last - first) / 3));
+    const on = at(point(first + (2 * (last - first)) / 3)).filter((f) => third.includes(f));
+    if (k.curveIsClosed(edge)) return { on, ends: [] };
+    const besides = (p: V3) => at(p).filter((f) => !on.includes(f));
+    return { on, ends: [besides(point(first)), besides(point(last))] };
+  };
 }
 
-/** A curve's start point in its format direction, as `near` records it. */
-export function externalStart(shape: CurveShape): Vec2 {
-  return endsOf(shape)[0];
+/** A set of face names as `along` writes it: each face's finest name, sorted. */
+function namesOf(faces: readonly NamedEntity[]): string[] {
+  const names = faces.map((f) => {
+    if (f.ladder.length === 0) throw new FeaturePause('a face the curve lies on has no name yet');
+    return finest(f.ladder);
+  });
+  return [...new Set(names)].sort();
+}
+
+/** Where a curve lies, as `along` writes it: the two end sets in canonical order. */
+function alongKey(lies: Lies): { on: string[]; ends: string[][] } {
+  const ends = lies.ends.map(namesOf).sort((a, b) => {
+    const [x, y] = [JSON.stringify(a), JSON.stringify(b)];
+    return x < y ? -1 : x > y ? 1 : 0;
+  });
+  return { on: namesOf(lies.on), ends };
+}
+
+/** Whether a face carries a written name: at any level of its ladder, or as an alias. */
+const answersTo = (face: NamedEntity, hash: string) =>
+  face.ladder.includes(hash) || face.aliases.some((a) => a.hash === hash);
+
+/** Whether faces answer to a written set of names: each face to one of the names, each name to one of the faces. */
+function answer(faces: readonly NamedEntity[], names: readonly string[]): boolean {
+  return (
+    names.every((h) => faces.some((f) => answersTo(f, h))) && faces.every((f) => names.some((h) => answersTo(f, h)))
+  );
+}
+
+/** Whether a curve's ends meet the faces a row's `along` names at its ends, either way round. */
+function endsAlong(lies: Lies, ends: readonly string[][]): boolean {
+  if (lies.ends.length !== ends.length) return false;
+  const [p, q] = lies.ends;
+  const [x, y] = ends;
+  if (!p || !q || !x || !y) return true;
+  return (answer(p, x) && answer(q, y)) || (answer(p, y) && answer(q, x));
 }
 
 /**
- * The curve an `intersect` or `silhouette` row selects: by `index` among the
- * curves sorted by start point, then end point, provided there are still
- * `count` of them and the selected one starts nearest `near` (8.1).
+ * The curve a row's `along` follows (8.1): the one curve lying on the faces
+ * `on` names when it was the only one there; otherwise, there being still
+ * `n` curves on those faces, the one numbered `index` (by start point, then
+ * end point) among those ending at the faces `ends` names.
+ */
+function followed(along: Json, curves: readonly { shape: CurveShape; lies: Lies }[]): CurveShape {
+  const on = (along.on as Json).set as string[];
+  const ends = (along.ends as Json[]).map((e) => e.set as string[]);
+  const n = along.n as number;
+  const lying = sortedByEnds(curves.filter((c) => answer(c.lies.on, on)));
+  if (lying.length === 0)
+    throw new FeaturePause('the sketch plane no longer cuts the faces the curve lay on: reconnect the external curve');
+  if (lying.length !== n)
+    throw new FeaturePause(
+      `the faces the curve lay on now give ${lying.length} curves, not ${n}: reconnect the external curve`,
+    );
+  if (n === 1) return (lying[0] as { shape: CurveShape }).shape;
+  const chosen = lying.filter((c) => endsAlong(c.lies, ends))[along.index as number];
+  if (!chosen)
+    throw new FeaturePause('the curves on the faces it lay on now end at other faces: reconnect the external curve');
+  return chosen.shape;
+}
+
+/**
+ * The curves an `intersect` row takes from a model face or body, in the
+ * sketch frame and in the order `index` counts them, each with the `along`
+ * an editor writes for it (8.1): `n` counts the curves on the same faces,
+ * `index` numbers the curve among those of them that also end at the same faces.
+ */
+export function externalIntersections(
+  k: OcctKernel,
+  adapter: NamingAdapter,
+  state: NamedState,
+  source: NamedEntity,
+  frame: Frame,
+): { shape: CurveShape; along: Json }[] {
+  const place = placer(k, adapter, state, source);
+  const curves = sortedByEnds(
+    sectionOf(k, adapter.handleOf(source.key), source.kind, frame).map((s) => {
+      const lies = alongKey(place(s.edge));
+      if (lies.on.length === 0) throw new FeaturePause('a curve of the section lies on no face of the source');
+      return { shape: project(frame, s.curve), lies, on: JSON.stringify(lies.on), key: JSON.stringify(lies) };
+    }),
+  );
+  return curves.map((c) => {
+    const alike = curves.filter((d) => d.key === c.key);
+    return {
+      shape: c.shape,
+      along: {
+        on: { set: c.lies.on },
+        ends: c.lies.ends.map((set) => ({ set })),
+        n: curves.filter((d) => d.on === c.on).length,
+        index: alike.indexOf(c),
+      },
+    };
+  });
+}
+
+/** The curve a `project` row takes from a model edge, in the sketch frame. */
+export function externalProjection(k: OcctKernel, handle: ShapeHandle, kind: string, frame: Frame): CurveShape {
+  if (kind !== 'edge') throw new FeaturePause('project takes an edge or a face');
+  return project(frame, edgeCurve(k, handle));
+}
+
+/**
+ * The curve an `intersect` or `silhouette` row without `along` selects: by
+ * `index` among the curves sorted by start point, then end point, provided
+ * there are still `count` of them and the selected one starts nearest `near`
+ * (8.1), shared with others or not.
  */
 function selected(row: Json, shapes: CurveShape[]): CurveShape {
-  if (row.index === undefined) throw new FeaturePause('an intersect or silhouette row carries index, count and near');
+  if (row.index === undefined)
+    throw new FeaturePause('an intersect or silhouette row carries along, or index, count and near');
   const count = row.count as number;
   if (shapes.length !== count)
     throw new FeaturePause(`the source now yields ${shapes.length} curves, not ${count}: reconnect the external curve`);
-  const sorted = sortedByEnds(shapes);
+  const sorted = sortedByEnds(shapes.map((shape) => ({ shape })));
   const index = row.index as number;
   const chosen = sorted[index];
   if (!chosen) throw new FeaturePause('the external curve selects a curve past the last');
   const near = row.near as Vec2;
   const far = (p: Vec2) => Math.hypot(p[0] - near[0], p[1] - near[1]);
+  // Curves of a closed outline share their starts (two lines leave a rectangle's corner): the one `index` selects
+  // need only be among those starting nearest `near`, as the sort by end point orders them the same each time.
   const best = Math.min(...sorted.map((s) => far(s.ends[0])));
-  const nearest = sorted.filter((s) => level(far(s.ends[0]), best));
-  if (nearest.length !== 1 || nearest[0] !== chosen)
+  if (!level(far(chosen.ends[0]), best))
     throw new FeaturePause('the curves of the source changed order: reconnect the external curve');
   return chosen.shape;
 }
@@ -427,10 +575,16 @@ export function buildExternals(ctx: BuildContext, frame: Frame): ExternalCurve[]
         options: ['project', 'intersect', 'silhouette'],
       }) as string;
       const several = mode !== 'project';
-      if (!several && row.index !== undefined)
-        throw new FeaturePause('a projected curve carries no index, count or near');
-      const shapes = sourceCurves(ctx, row, mode, frame).map((c) => project(frame, c));
-      const shape = several ? selected(row, shapes) : (shapes[0] as CurveShape);
+      if (!several && (row.index !== undefined || row.along !== undefined))
+        throw new FeaturePause('a projected curve carries no along, index, count or near');
+      const { source, curves } = sourceCurves(ctx, row, mode, frame);
+      const shapes = curves.map((c) => project(frame, c.curve));
+      let shape = shapes[0] as CurveShape;
+      if (several && row.along !== undefined) {
+        const place = placer(ctx.ev.kernel, ctx.ev.adapter, ctx.part.state, source);
+        const placed = curves.map((c, i) => ({ shape: shapes[i] as CurveShape, lies: place(c.edge) }));
+        shape = followed(row.along as Json, placed);
+      } else if (several) shape = selected(row, shapes);
       const bounds = values.literal(row.defining, FLAG) === true && values.literal(row.construction, FLAG) !== true;
       out.push({ id, shape, bounds });
     } catch (e) {

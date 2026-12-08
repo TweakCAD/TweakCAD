@@ -18,13 +18,28 @@ export interface DimensionPlan {
   value: number;
 }
 
+/** A curve's kind; a projected or intersected curve's is the kind of its built shape. */
+const kindOf = (g: SketchGeometry, id: string) => {
+  const c = g.curves.get(id);
+  return c?.kind === 'external' ? c.shape?.kind : c?.kind;
+};
 const LINE_LIKE = (g: SketchGeometry, id: string) =>
-  g.curves.get(id)?.kind === 'line' || standardName(id) === 'x' || standardName(id) === 'y';
+  kindOf(g, id) === 'line' || standardName(id) === 'x' || standardName(id) === 'y';
 const ref = (g: SketchGeometry, id: string) => operandFor(g, id);
 const ROUND = (g: SketchGeometry, id: string) => {
-  const k = g.curves.get(id)?.kind;
+  const k = kindOf(g, id);
   return k === 'circle' || k === 'arc';
 };
+
+/**
+ * Whether the picks are all fixed reference geometry, a projected or
+ * intersected curve among them (the rest the sketch's origin and axes). A dimension
+ * between them could only measure; it has nothing of the sketch's own to drive.
+ */
+export function onlyFixed(g: SketchGeometry, picks: readonly string[]): boolean {
+  const external = (id: string) => g.curves.get(id)?.kind === 'external';
+  return picks.some(external) && picks.every((id) => standardName(id) !== null || external(id));
+}
 
 function centerOf(g: SketchGeometry, id: string): string | undefined {
   const row = g.curves.get(id)?.row;
@@ -50,9 +65,16 @@ function between(g: SketchGeometry, a: string, b: string): DimensionPlan | null 
 
 /**
  * The dimension for one or two picked entities (point or curve ids), or
- * null when they cannot be dimensioned together.
+ * null when they cannot be dimensioned together. An ellipse alone gives its
+ * major radius, or its minor radius when `labelAt` lies nearer its minor
+ * axis than its major one.
  */
-export function planDimension(g: SketchGeometry, picks: readonly string[], mode: DimensionMode): DimensionPlan | null {
+export function planDimension(
+  g: SketchGeometry,
+  picks: readonly string[],
+  mode: DimensionMode,
+  labelAt: P2 | null = null,
+): DimensionPlan | null {
   const pointOf = (id: string) =>
     g.points.has(id) || standardName(id) === 'origin'
       ? id
@@ -70,9 +92,17 @@ export function planDimension(g: SketchGeometry, picks: readonly string[], mode:
       return mode === 'free' ? between(g, a, b) : alongAxis(g, axisKind, a, b);
     }
     if (mode !== 'free') return null;
-    // An ellipse alone: its major radius, from the centre to the major axis end.
-    if (row.kind === 'ellipse' || row.kind === 'ellipticalArc')
+    if (row.kind === 'ellipse' || row.kind === 'ellipticalArc') {
+      const minor = g.minorAxis(id);
+      if (minor && labelAt) {
+        const d: P2 = [labelAt[0] - minor.center[0], labelAt[1] - minor.center[1]];
+        const across = Math.abs(d[0] * minor.dir[0] + d[1] * minor.dir[1]);
+        const along = Math.abs(d[0] * minor.dir[1] - d[1] * minor.dir[0]);
+        if (across > along) return { kind: 'radius', fields: { curve: ref(g, id) }, value: minor.radius };
+      }
+      // The major radius: from the centre to the major axis end.
       return between(g, row.center as string, row.majorEnd as string);
+    }
     const r = g.radius(id);
     if (r === undefined) return null;
     return row.kind === 'circle'
@@ -100,8 +130,9 @@ export function planDimension(g: SketchGeometry, picks: readonly string[], mode:
     if (!dx || !dy) return null;
     const cross = dx[0] * dy[1] - dx[1] * dy[0];
     if (Math.abs(cross) < 1e-9) {
-      // Parallel lines: the distance from one to the other, measured from a sketch line's start.
-      const [on, other] = standardName(y) ? [x, y] : [y, x];
+      // Parallel lines: the distance from one to the other, measured from a sketch line's own start.
+      const own = (id: string) => g.curves.get(id)?.kind === 'line';
+      const [on, other] = own(y) ? [y, x] : [x, y];
       const start = g.curves.get(on)?.row.start as string;
       const fields = { a: ref(g, start), b: ref(g, other) };
       const value = g.measure({ kind: 'distance', ...fields });
@@ -251,6 +282,12 @@ export function labelAnchor(g: SketchGeometry, row: Json): P2 | null {
     case 'radius':
     case 'diameter': {
       const c = curve(row.curve);
+      const minor = c && row.kind === 'radius' ? g.minorAxis(c) : undefined;
+      if (minor)
+        return [
+          minor.center[0] + minor.dir[0] * minor.radius * 1.4,
+          minor.center[1] + minor.dir[1] * minor.radius * 1.4,
+        ];
       const shape = c ? g.curves.get(c)?.shape : undefined;
       const r = c ? g.radius(c) : undefined;
       if (!shape || r === undefined || (shape.kind !== 'circle' && shape.kind !== 'arc')) return null;

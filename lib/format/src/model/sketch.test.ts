@@ -193,6 +193,30 @@ describe('core.sketch', () => {
     expect(codes(read(s), 'refuse')).toEqual(['missing-field /curves/4']);
   });
 
+  it('reads an external curve that follows faces by along, never with index, count and near', () => {
+    const [a, b, c] = ['a', 'b', 'c'].map((ch) => `${ch.repeat(25)}a`);
+    const row = (extra: Json): Json => ({
+      id: crv(9),
+      kind: 'external',
+      construction: val('true'),
+      origin: { drawn: {} },
+      source: { standard: { name: 'x' } },
+      defining: val('false'),
+      mode: val('"intersect"'),
+      ...extra,
+    });
+    const along = { on: { set: [a] }, ends: [{ set: [b] }, { set: [c] }], n: 1, index: 0 };
+    const good = rectangle();
+    (good.curves as Json[]).push(row({ along }));
+    expect(codes(read(good), 'refuse')).toEqual([]);
+    const both = rectangle();
+    (both.curves as Json[]).push(row({ along, index: 0, count: 1, near: [0, 0] }));
+    expect(codes(read(both), 'refuse')).toEqual(['bad-value /curves/4']);
+    const bare = rectangle();
+    (bare.curves as Json[]).push(row({ along: { ...along, on: { set: [] }, ends: [{ set: [b] }] } }));
+    expect(codes(read(bare), 'refuse')).toEqual(['bad-value /curves/4/along/on', 'bad-value /curves/4/along/ends']);
+  });
+
   it('follows retired regions merged into live ones, and refuses merge cycles', () => {
     const s = rectangle();
     const region = (s.regions as Json[])[0]!;
