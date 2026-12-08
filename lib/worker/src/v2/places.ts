@@ -132,7 +132,11 @@ export function pointAt(w: Where, ref: Json): V3 {
   const entity = entityOf(w, ref, 'a point');
   const m = w.ev.adapter.measures(entity.key);
   if (entity.kind === 'vertex' && m.point) return m.point as V3;
-  if (entity.kind === 'edge' && m.curve === 'circle' && m.center) return m.center as V3;
+  if (entity.kind === 'edge' && m.curve === 'circle') {
+    // An arc's centre too: the 9.7 measures give a centre to closed edges only.
+    const curve = w.ev.adapter.edgeGeometry(entity.key).curve;
+    if (curve.kind === 'circle') return curve.center as V3;
+  }
   throw new FeaturePause('a point names something that is not a point or a circle');
 }
 
@@ -314,6 +318,20 @@ function faceCenterOf(w: Where, ref: Json): Frame {
   return { ...planeFrameOf(w, ref), origin: w.ev.adapter.outerCentroid(face.key) as V3 };
 }
 
+/**
+ * The `edgeMidpoint` frame of a straight edge: origin its midpoint, z along
+ * it from its start, so it stays at the edge's middle wherever the edge goes.
+ */
+function edgeMidpointOf(w: Where, ref: Json): Frame {
+  const edge = entityOf(w, ref, 'an edge');
+  if (edge.kind !== 'edge') throw new FeaturePause('an edge midpoint names something that is not an edge');
+  const geometry = w.ev.adapter.edgeGeometry(edge.key);
+  if (geometry.curve.kind !== 'line')
+    throw new FeaturePause('the edge is not straight: an edge midpoint is on a straight edge');
+  const [start, end] = [geometry.start as V3, geometry.end as V3];
+  return frameAlong(scale(add(start, end), 0.5), unit(sub(end, start)));
+}
+
 /** The frame an attachment mode (7.3) makes from its supports, before `xAxis`, `offset` and `flip`. */
 function modeFrame(w: Where, mode: unknown, supports: readonly Json[]): Frame {
   const count = (n: number) => {
@@ -369,6 +387,9 @@ function modeFrame(w: Where, mode: unknown, supports: readonly Json[]): Frame {
     case 'faceCenter':
       count(1);
       return faceCenterOf(w, supports[0] as Json);
+    case 'edgeMidpoint':
+      count(1);
+      return edgeMidpointOf(w, supports[0] as Json);
     default:
       throw new FeaturePause(`the ${String(mode)} attachment mode is not built yet`);
   }

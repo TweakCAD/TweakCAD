@@ -3,9 +3,11 @@
  * at the face's centre (the centre of the area its outer loop bounds, holes
  * filled, so a hole or a thread cut into it does not pull it aside) with z
  * its outward normal; a cylindrical or conical face gives a frame on its
- * axis, z along it; a circular edge gives a frame at the circle's centre on
- * the flat face it bounds; a default plane of the assembly gives that
- * plane's frame. The frames are attached to the
+ * axis, z along it; a circular edge (an arc too) gives a frame at the
+ * circle's centre on the flat face it bounds; a straight edge gives a frame
+ * at its midpoint, z along it; a vertex gives a frame there, with the part's
+ * axes; a default plane of the assembly gives that plane's frame. These are
+ * the points a joint origin snaps to. The frames are attached to the
  * picked geometry by name, so they follow the parts; they are read in the
  * instance's own frame (12.2).
  *
@@ -53,8 +55,11 @@ type V3 = [number, number, number];
 
 /** One picked end of a joint. */
 export interface JointEnd {
-  /** How the frame is attached: a flat face's centre, a round face's axis, a circle's centre, or a default plane. */
-  mode: 'face' | 'axis' | 'circle' | 'standard';
+  /**
+   * How the frame is attached: a flat face's centre, a round face's axis, a
+   * circle's centre, a straight edge's midpoint, a vertex, or a default plane.
+   */
+  mode: 'face' | 'axis' | 'circle' | 'edge' | 'vertex' | 'standard';
   /** The supports to write, in order, with the names they need. */
   supports: Json[];
   names: Json;
@@ -92,7 +97,7 @@ export async function jointEnd(
       label: `${item.standard.toUpperCase()} plane`,
     };
   }
-  if (!('key' in item) || !item.instance) return { problem: 'Click a face or a round edge of an instance' };
+  if (!('key' in item) || !item.instance) return { problem: 'Click a face, an edge or a vertex of an instance' };
   const info = services.display.getState().display?.entities[item.key];
   const index = item.instance.index;
   if (info?.kind === 'face') {
@@ -110,16 +115,28 @@ export async function jointEnd(
       };
     }
     if (properties?.measures.surface !== 'plane')
-      return { problem: 'This face is neither flat nor round; click a flat or round face, or a round edge' };
+      return { problem: 'This face is neither flat nor round; click a flat or round face, an edge or a vertex' };
     const picked = await services.pick(item);
     if (!picked || 'region' in picked) return { problem: 'That face is no longer shown; click it again' };
     // Attached to the face's centre, which the build finds again wherever the face goes.
     return { mode: 'face', supports: [picked.reference], names: picked.names, index, label: `Face of ${label}` };
   }
+  if (info?.kind === 'vertex') {
+    const picked = await services.pick(item);
+    if (!picked || 'region' in picked) return { problem: 'That vertex is no longer shown; click it again' };
+    return { mode: 'vertex', supports: [picked.reference], names: picked.names, index, label: `Vertex of ${label}` };
+  }
   if (info?.kind === 'edge') {
-    const m = (await services.client.properties(item.key))?.measures;
-    const centre = m?.center;
-    if (m?.curve !== 'circle' || !centre) return { problem: 'This edge is not round; click a round edge or a face' };
+    const properties = await services.client.properties(item.key);
+    if (properties?.measures.curve === 'line') {
+      const picked = await services.pick(item);
+      if (!picked || 'region' in picked) return { problem: 'That edge is no longer shown; click it again' };
+      return { mode: 'edge', supports: [picked.reference], names: picked.names, index, label: `Midpoint of ${label}` };
+    }
+    // An arc's centre too, which its measures leave out.
+    const centre = properties?.circle?.center;
+    if (!centre)
+      return { problem: 'This edge is neither straight nor round; click a straight or round edge, or a face' };
     const faces = (await services.client.neighbours?.(item.key)) ?? [];
     let flat: number | null = null;
     for (const f of faces) {
@@ -147,7 +164,7 @@ export async function jointEnd(
       label: `Circle of ${label}`,
     };
   }
-  return { problem: 'Click a face or a round edge of an instance' };
+  return { problem: 'Click a face, an edge or a vertex of an instance' };
 }
 
 /** A number field's text as a number, or null. */
@@ -163,6 +180,8 @@ const ATTACH_MODES: Record<JointEnd['mode'], string> = {
   face: '"faceCenter"',
   axis: '"faceAxis"',
   circle: '"planeAtPoint"',
+  edge: '"edgeMidpoint"',
+  vertex: '"point"',
   standard: '"plane"',
 };
 
@@ -439,6 +458,12 @@ function readEnd(
   }
   if (supports.length === 2 && mode === 'planeAtPoint' && u === 0 && v === 0) {
     return { ...base, end: { mode: 'circle', supports, names: {}, index, label: `Circle of ${label}` } };
+  }
+  if (supports.length === 1 && isPlainObject(supports[0]?.entity) && mode === 'edgeMidpoint' && u === 0 && v === 0) {
+    return { ...base, end: { mode: 'edge', supports, names: {}, index, label: `Midpoint of ${label}` } };
+  }
+  if (supports.length === 1 && isPlainObject(supports[0]?.entity) && mode === 'point' && u === 0 && v === 0) {
+    return { ...base, end: { mode: 'vertex', supports, names: {}, index, label: `Vertex of ${label}` } };
   }
   return null;
 }

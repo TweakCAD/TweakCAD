@@ -2348,12 +2348,27 @@ export class EvaluationService {
   /**
    * The 9.7 measures of a model entity, in its part's frame; null for
    * anything else. A planar face also gives `outerCentroid`, the centre of
-   * the area its outer loop bounds with its holes filled.
+   * the area its outer loop bounds with its holes filled; a circular edge
+   * (an arc too, whose measures have no centre) its `circle`.
    */
-  properties(key: Key): { kind: EntityKind; measures: Measures; outerCentroid?: Vec3 } | null {
+  properties(key: Key): {
+    kind: EntityKind;
+    measures: Measures;
+    outerCentroid?: Vec3;
+    circle?: { center: Vec3; axis: Vec3; radius: number };
+  } | null {
     const entry = this.entries[key];
     if (!entry || entry.type !== 'model') return null;
     const measures = this.ev.adapter.measures(entry.key);
+    if (entry.info.kind === 'edge' && measures.curve === 'circle') {
+      const curve = this.ev.adapter.edgeGeometry(entry.key).curve;
+      if (curve.kind === 'circle')
+        return {
+          kind: entry.info.kind,
+          measures,
+          circle: { center: v3(curve.center), axis: v3(curve.axis), radius: curve.radius },
+        };
+    }
     if (entry.info.kind !== 'face' || measures.surface !== 'plane') return { kind: entry.info.kind, measures };
     return { kind: entry.info.kind, measures, outerCentroid: v3(this.ev.adapter.outerCentroid(entry.key)) };
   }

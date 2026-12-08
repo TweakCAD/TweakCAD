@@ -327,6 +327,53 @@ describe('the midplane, faceAxis and center modes', () => {
     expect(ev.pauses).toEqual([{ feature: curved, message: expect.stringMatching(/not flat/) }]);
   });
 
+  it('takes an arc as a point at its centre: a boss whose rim an arm joined over it cuts open', () => {
+    const d = new DocBuilder();
+    // A boss of radius 5 from z 0 to 2, an arm 4 wide standing out of it level with its top: the rim is an arc.
+    cylinder(d, 5, 2, { at: [3, 4, 1] });
+    box(d, 4, 40, 2, { at: [3, 27, 1], op: 'join' });
+    const arc = recordOf(d, (e, ev) => {
+      const m = ev.adapter.measures(e.key);
+      return e.kind === 'edge' && m.curve === 'circle' && m.center === undefined && (m.bbox?.[0][2] ?? 0) > 1;
+    });
+    const top = recordOf(d, faceAt(2, 2));
+    const atCentre = d.feature('core.constructionPoint', { frame: attach(d, 'point', [arc]) });
+    const onTop = frameFeature(d, attach(d, 'planeAtPoint', [top, arc]));
+    const ev = run(d);
+    expect(ev.pauses).toEqual([]);
+    const frames = ev.parts.get(d.partId)?.construction;
+    expect(frames?.get(atCentre)?.frame.origin).toEqual(close([3, 4, 2]));
+    expect(frames?.get(onTop)?.frame.origin).toEqual(close([3, 4, 2]));
+    expect(frames?.get(onTop)?.frame.normal).toEqual(close([0, 0, 1]));
+  });
+
+  it('puts an edgeMidpoint frame at the middle of a straight edge, z along it, and pauses on a curved one', () => {
+    const at = (width: number) => {
+      const d = new DocBuilder();
+      box(d, width, 20, 10);
+      cylinder(d, 5, 20, { at: [40, 0, 0] });
+      // The top edge along y on the +x side, wherever the side goes.
+      const edge = recordOf(d, (e, ev) => {
+        const m = ev.adapter.measures(e.key);
+        const mid = m.midpoint as number[] | undefined;
+        return e.kind === 'edge' && m.curve === 'line' && !!mid && Math.abs(mid[0] - width / 2) < 1e-9 && mid[2] > 4;
+      });
+      const rim = recordOf(d, (e, ev) => e.kind === 'edge' && ev.adapter.measures(e.key).curve === 'circle');
+      const mid = frameFeature(d, attach(d, 'edgeMidpoint', [edge]));
+      const curved = frameFeature(d, attach(d, 'edgeMidpoint', [rim]));
+      const ev = run(d);
+      const frames = ev.parts.get(d.partId)?.construction;
+      return { ev, mid: frames?.get(mid)?.frame, curved };
+    };
+    for (const width of [20, 36]) {
+      const { mid } = at(width);
+      expect(mid?.origin).toEqual(close([width / 2, 0, 5]));
+      expect(mid?.normal).toEqual(close([0, 1, 0]));
+    }
+    const { ev, curved } = at(20);
+    expect(ev.pauses).toEqual([{ feature: curved, message: expect.stringMatching(/not straight/) }]);
+  });
+
   it('puts a center point at the centre of a circular edge or a sphere, and pauses on a flat face', () => {
     const d = new DocBuilder();
     cylinder(d, 5, 20, { at: [3, 4, 1] });

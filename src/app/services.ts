@@ -61,8 +61,17 @@ export interface AppServiceClient extends Evaluator, PickClient {
   exportFile(format: ExportFormat, scope: ExportScope, options?: ExportOptions): Promise<Uint8Array>;
   exportFreeCad(): Promise<FcstdExport>;
   billOfMaterials(assembly?: string): Promise<BomLine[]>;
-  /** A model entity kind and measures (9.7), and a planar face's `outerCentroid` (holes filled); null for anything else. */
-  properties(key: Key): Promise<{ kind: string; measures: Measures; outerCentroid?: Vec3 } | null>;
+  /**
+   * A model entity kind and measures (9.7), a planar face's `outerCentroid`
+   * (holes filled), and a circular edge's `circle` (an arc's too); null for
+   * anything else.
+   */
+  properties(key: Key): Promise<{
+    kind: string;
+    measures: Measures;
+    outerCentroid?: Vec3;
+    circle?: { center: Vec3; axis: Vec3; radius: number };
+  } | null>;
   /** A shown body's volume, surface area, centre of mass and bounding box; absent where the client cannot read them. */
   bodyMeasures?(key: Key): Promise<BodyMeasures | null>;
   /** A measure between picked keys (6.3), in base units. */
