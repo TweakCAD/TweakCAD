@@ -7,15 +7,23 @@ import * as Comlink from 'comlink';
 import { describe, expect, it } from 'vitest';
 import { seededIds, type Json } from '@tweakcad/editor';
 import { ServiceClient } from '@tweakcad/worker/src/v2/service/client';
-import type { Display, PickTarget } from '@tweakcad/worker/src/v2/service/types';
+import type { BodyDisplay, Display, EvaluateServiceOptions, PickTarget } from '@tweakcad/worker/src/v2/service/types';
 import { bootApp } from './services';
 import { MemoryWorkingCopy } from './storage/workingCopy';
 
-/** One worker: displays numbered from 1, as each real worker numbers them, and evaluates that wait while `hang` is set. */
+/**
+ * One worker: displays numbered from 1, as each real worker numbers them, and
+ * evaluates that wait while `hang` is set. With `body`, each display shows
+ * one body, its geometry numbered 1 as a worker numbers its first, and kept
+ * when the client says it holds it.
+ */
 class StandInWorker {
   generation = 0;
   picks: PickTarget[] = [];
-  constructor(readonly hang: () => boolean) {}
+  constructor(
+    readonly hang: () => boolean,
+    readonly body = false,
+  ) {}
   /** Unanswered while `hang` is set, as the answer to init waits behind a build that does not end. */
   init(): Promise<{ loadTimeMs: number }> | { loadTimeMs: number } {
     if (this.hang()) return new Promise(() => undefined);
@@ -25,11 +33,15 @@ class StandInWorker {
   evaluateChange() {
     return null;
   }
-  evaluate(): Promise<Display> | Display {
+  evaluate(_doc: unknown, options?: EvaluateServiceOptions): Promise<Display> | Display {
     if (this.hang()) return new Promise<Display>(() => undefined);
+    const kept = options?.held?.includes(1) ?? false;
+    const bodies = this.body ? [standInBody(kept)] : [];
     return {
       generation: ++this.generation,
-      definitions: [],
+      definitions: this.body
+        ? [{ index: 0, part: 'p', variant: '', rollback: null, bodies, sketches: [], construction: [], threads: [] }]
+        : [],
       parts: {},
       assemblies: [],
       entities: [],
@@ -48,11 +60,37 @@ class StandInWorker {
   }
 }
 
-function standInClient(hang: () => boolean) {
+function standInBody(kept: boolean): BodyDisplay {
+  const empty = kept ? 0 : 9;
+  return {
+    key: 1,
+    id: 'b1',
+    feature: 'f',
+    name: 'Body 1',
+    color: '#6699cc',
+    opacity: 1,
+    visible: true,
+    faceStyles: [],
+    mesh: {
+      positions: new Float32Array(empty),
+      normals: new Float32Array(empty),
+      indices: new Uint32Array(0),
+      faces: new Uint32Array(0),
+      segments: new Float32Array(empty),
+      edges: new Uint32Array(0),
+      points: new Float32Array(0),
+      vertices: new Uint32Array(0),
+    },
+    geometry: 1,
+    ...(kept ? { kept: true as const } : {}),
+  };
+}
+
+function standInClient(hang: () => boolean, body = false) {
   const workers: StandInWorker[] = [];
   const client = new ServiceClient(() => {
     const { port1, port2 } = new MessageChannel();
-    const worker = new StandInWorker(hang);
+    const worker = new StandInWorker(hang, body);
     workers.push(worker);
     Comlink.expose(worker, port2);
     return Object.assign(port1, {
@@ -106,6 +144,23 @@ describe('a restart of the worker', () => {
     // The key came from a display of the old worker: the pick is refused, not asked of the new one.
     expect(await pick).toBeNull();
     expect(workers[1]?.picks).toEqual([]);
+  });
+
+  it("numbers the new worker's geometries past the old ones, so a body of the new document never draws an old body's buffers", async () => {
+    const { client, workers } = standInClient(() => false, true);
+    const geometryOf = (d: Display) => d.definitions[0]?.bodies[0]?.geometry;
+    const before = await client.evaluate({});
+    client.restart();
+    const after = await client.evaluate({});
+    expect(workers).toHaveLength(2);
+    // Both workers call their first geometry 1; the client tells them apart.
+    expect(geometryOf(before)).toBe(1);
+    expect(geometryOf(after)).not.toBe(geometryOf(before));
+    // The new worker's geometry, held by the client, is kept by its own number and shown under the same one.
+    const again = await client.evaluate({ again: true });
+    const body = again.definitions[0]?.bodies[0];
+    expect([body?.kept, body?.mesh.segments.length, geometryOf(again)]).toEqual([undefined, 9, geometryOf(after)]);
+    client.restart();
   });
 
   it('reports the kernel loaded once a fresh worker answers, when the build a new document stops held the first answer back', async () => {

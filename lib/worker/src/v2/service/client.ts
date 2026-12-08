@@ -151,6 +151,14 @@ export class ServiceClient {
    */
   private generationBase = 0;
   private highestGeneration = 0;
+  /**
+   * Added to the geometry ids the worker gives, as `generationBase` to its
+   * generations: each worker numbers its geometries from 1, and the viewport
+   * draws a body whose geometry id it drew before with the buffers it drew
+   * then.
+   */
+  private geometryBase = 0;
+  private highestGeometry = 0;
 
   /** A client over the workers `spawn` makes, each running `worker.ts`: one now, another at each restart. */
   constructor(private readonly spawnWorker: () => Worker) {
@@ -188,6 +196,7 @@ export class ServiceClient {
    */
   restart(): void {
     this.generationBase = this.highestGeneration;
+    this.geometryBase = this.highestGeometry;
     this.stop(new WorkerRestarted());
     this.port.close();
     this.#remote[Comlink.releaseProxy]();
@@ -227,11 +236,11 @@ export class ServiceClient {
    * so `doc` must not change afterwards: pass a copy of one that will.
    */
   async evaluate(doc: unknown, options?: EvaluateServiceOptions): Promise<Display> {
-    const base = this.generationBase;
+    const base = { generation: this.generationBase, geometry: this.geometryBase };
     const sent: EvaluateServiceOptions = { ...options, held: this.meshes.held() };
     // A restyle names a display of this worker; one from before a restart names nothing here.
     if (sent.restyle !== undefined) {
-      if (sent.restyle > base) sent.restyle -= base;
+      if (sent.restyle > base.generation) sent.restyle -= base.generation;
       else delete sent.restyle;
     }
     const display = this.meshes.fill(await this.send(doc, sent));
@@ -242,11 +251,22 @@ export class ServiceClient {
     return this.numbered(this.meshes.fill(await this.send(doc, evaluate)) as Display, base);
   }
 
-  /** `display` with the worker's generations moved past those of the workers before it. */
-  private numbered(display: Display, base: number): Display {
-    display.generation += base;
-    if (display.restyled !== undefined) display.restyled += base;
+  /**
+   * `display` with the worker's generations and geometry ids moved past
+   * those of the workers before it. The store keeps the worker's own ids: a
+   * restart empties it.
+   */
+  private numbered(display: Display, base: { generation: number; geometry: number }): Display {
+    display.generation += base.generation;
+    if (display.restyled !== undefined) display.restyled += base.generation;
     this.highestGeneration = Math.max(this.highestGeneration, display.generation);
+    for (const def of display.definitions) {
+      for (const body of def.bodies) {
+        if (body.geometry === undefined) continue;
+        body.geometry += base.geometry;
+        this.highestGeometry = Math.max(this.highestGeometry, body.geometry);
+      }
+    }
     return display;
   }
 
