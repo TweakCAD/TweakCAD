@@ -577,8 +577,8 @@ describe('fillet pauses', () => {
     expect(near(ev.adapter.measures(faulty!).midpoint as Vec3, [20, 10, 2.5])).toBe(true);
   });
 
-  it('pauses before the kernel on an edge ending where two bodies touch along a line, naming it', () => {
-    // A floor and a Ø30/Ø22 tube whose outside touches the floor's top along a line: the join leaves two
+  it('pauses where the kernel refuses an edge ending where two bodies touch along a line, naming every such edge', () => {
+    // A floor and a �30/�22 tube whose outside touches the floor's top along a line: the join leaves two
     // bodies sharing that line, which splits the tube's outer rim into two arcs.
     const tube = () => {
       const d = new DocBuilder();
@@ -614,25 +614,45 @@ describe('fillet pauses', () => {
     expect(arcs).toHaveLength(2);
     const inner = rim(11);
     expect(inner).toHaveLength(1);
+    // The floor's top front edge, from the contact line's end to the floor's end.
+    const floorEdge = edgeAt(ev0, d0, [120, 4, 20]);
 
-    const plain = tube();
-    fillet(plain, [pick(ev0, d0, inner[0]!)]);
-    build(plain);
+    const blends = [
+      {
+        label: 'fillet',
+        add: (d: DocBuilder, picked: NamedEntity[]) =>
+          fillet(
+            d,
+            picked.map((e) => pick(ev0, d0, e)),
+          ),
+      },
+      {
+        label: 'chamfer',
+        add: (d: DocBuilder, picked: NamedEntity[]) =>
+          chamfer(
+            d,
+            picked.map((e) => pick(ev0, d0, e)),
+            { distance: { d: d.val('1 mm') } },
+          ),
+      },
+    ];
+    for (const { label, add } of blends) {
+      const plain = tube();
+      add(plain, [inner[0]!]);
+      build(plain);
 
-    for (const picked of [[arcs[1]!], [...arcs, inner[0]!], [arcs[0]!]]) {
-      const d = tube();
-      fillet(
-        d,
-        picked.map((e) => pick(ev0, d0, e)),
-      );
-      const { ev, message } = pauseOf(d);
-      const ends = picked.filter((e) => e !== inner[0]).length;
-      expect(message).toBe(
-        `the fillet cannot be built where bodies touch along a line: ${ends} of its edges ${ends === 1 ? 'ends' : 'end'} there; leave ${ends === 1 ? 'it' : 'them'} out or let the bodies overlap`,
-      );
-      const named = (ev.pauses[0]!.entities ?? []).map((k) => ev.adapter.measures(k).length);
-      const expected = picked.filter((e) => e !== inner[0]).map((e) => ev0.adapter.measures(e.key).length);
-      expect(named.sort()).toEqual(expected.sort());
+      for (const picked of [[arcs[1]!], [...arcs, inner[0]!], [arcs[0]!], [floorEdge]]) {
+        const d = tube();
+        add(d, picked);
+        const { ev, message } = pauseOf(d);
+        const ends = picked.filter((e) => e !== inner[0]).length;
+        expect(message).toBe(
+          `the ${label} cannot be built where bodies touch along a line: ${ends} of its edges ${ends === 1 ? 'ends' : 'end'} there; leave ${ends === 1 ? 'it' : 'them'} out or let the bodies overlap`,
+        );
+        const named = (ev.pauses[0]!.entities ?? []).map((k) => ev.adapter.measures(k).length);
+        const expected = picked.filter((e) => e !== inner[0]).map((e) => ev0.adapter.measures(e.key).length);
+        expect(named.sort()).toEqual(expected.sort());
+      }
     }
   });
 
