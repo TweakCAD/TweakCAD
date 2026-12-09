@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { readDocument } from '@tweakcad/format';
@@ -163,5 +166,19 @@ describe('importing App::Part containers', () => {
     const assembly = (document.assemblies as Json[])[0] as Json;
     expect((assembly.instances as Json[]).length).toBe(2);
     expect(readDocument(document).refused).toBe(false);
+  });
+});
+
+describe('importing a file of two Bodies', () => {
+  it('makes each Body a part of its own, so the second Body joins nothing of the first', () => {
+    const bytes = new Uint8Array(
+      readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../fixtures/second_body.FCStd')),
+    );
+    const result = importFcstd(bytes, options());
+    if (!result.ok) throw new Error(result.error);
+    const parts = result.value.document.parts as Json[];
+    expect(parts).toHaveLength(2);
+    // Each part holds one Body's features: a join in it acts on that part's bodies only.
+    for (const p of parts) expect((p.timeline as Json[]).length).toBeGreaterThan(0);
   });
 });

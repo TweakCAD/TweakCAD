@@ -254,7 +254,7 @@ describe('ModelScene', { timeout: 60_000 }, () => {
     expect(glows((body.material as BodyMaterial[])[0]!)).toBe(false);
   });
 
-  it('draws red where a feature could not build, beside the selection, until told otherwise', () => {
+  it('draws red where a feature could not build, over the selection, until told otherwise', () => {
     const edge = scene.pick(ray([30, -50, 9.9], [0, 1, 0]), 0.5)!;
     if (!('key' in edge)) throw new Error('no edge');
     scene.setHover(null);
@@ -264,10 +264,18 @@ describe('ModelScene', { timeout: 60_000 }, () => {
       .getObjectsByProperty('type', 'LineSegments2')
       .map((o) => (o as unknown as { material: { color: THREE.Color } }).material.color.getHex());
     expect(colors).toContain(0xdc2626);
-    // A selection change keeps them.
-    scene.setSelection([edge]);
+    // A selection change keeps them, and a picked edge that fails shows red, not the selection's colour.
+    const face = scene.pick(ray([10, 10, 100], [0, 0, -1]), 0.5)!;
+    scene.setSelection([edge, face]);
     expect(scene.overlayCount).toEqual({ selection: 1, hover: 0, faults: 1 });
+    const edgeColors = () =>
+      scene.root
+        .getObjectsByProperty('type', 'LineSegments2')
+        .map((o) => (o as unknown as { material: { color: THREE.Color } }).material.color.getHex());
+    expect(edgeColors()).toEqual([0xdc2626]);
+    // Once it builds, the edge shows selected again.
     scene.setFaults([]);
+    expect(scene.overlayCount).toEqual({ selection: 2, hover: 0, faults: 0 });
     scene.setSelection([]);
     expect(scene.overlayCount).toEqual({ selection: 0, hover: 0, faults: 0 });
   });
@@ -425,6 +433,42 @@ describe('ModelScene', { timeout: 60_000 }, () => {
 });
 
 describe('ModelScene framing a part with no bodies', { timeout: 60_000 }, () => {
+  it('draws construction and standard planes over a face they lie in, never fighting it for depth', () => {
+    const d = new DocBuilder();
+    const base = d.sketch('xy', (x) => x.rect(0, 0, 20, 20));
+    d.extrude({ sketch: base.feature, profiles: [base.region([1, 1])], sides: [{ distance: '10 mm' }] });
+    // A plane in the block's top face.
+    d.feature('core.constructionPlane', {
+      frame: {
+        attach: {
+          support: [{ standard: { name: 'xy' } }],
+          mode: d.val('"plane"'),
+          offset: d.val('placement(vector(0 mm, 0 mm, 10 mm), rotate(vector(1, 0, 0), 0 deg))'),
+          flip: d.val('false'),
+        },
+      },
+    });
+    const display = service.evaluate(d.document());
+    expect(display.pauses).toEqual([]);
+    const scene = new ModelScene();
+    scene.setDisplay(display, { part: d.partId });
+    scene.setOriginShown(new Set(['xy', 'xz', 'yz']));
+    const fills: THREE.Material[] = [];
+    scene.root.traverse((o) => {
+      const kind = (o.userData.pick as { kind?: string } | undefined)?.kind;
+      if (o instanceof THREE.Mesh && (kind === 'construction' || kind === 'standard'))
+        fills.push(o.material as THREE.Material);
+    });
+    expect(fills).toHaveLength(4);
+    // Each fill is drawn a little nearer the eye than a coplanar face, so it tints the face evenly.
+    for (const m of fills) {
+      expect(m.polygonOffset).toBe(true);
+      expect(m.polygonOffsetFactor).toBeLessThan(0);
+      expect(m.polygonOffsetUnits).toBeLessThan(0);
+      expect(m.depthWrite).toBe(false);
+    }
+  });
+
   it('frames the sketches and construction planes it shows, and the standard planes when it shows nothing', () => {
     const d = new DocBuilder();
     d.sketch('xz', (x) => x.rect(-35, -30, 70, 60));
