@@ -64,6 +64,30 @@ export interface Variant {
   /** The document and effective overrides, canonical: equal keys share the build. */
   key: string;
   result: Placeable;
+  /** What its build interned and read, for a later evaluation on the same shapes to take it over (`VariantCarry`). */
+  record?: VariantRecord;
+}
+
+/** What a variant's build interned in the host's name table, and the asset rows it read with their content. */
+export interface VariantRecord {
+  names: [string, JsonValue][];
+  assets: [string, string][];
+}
+
+/**
+ * How a host evaluation takes over the variants an earlier evaluation on the
+ * same shapes built: one whose key is the same (the inserted document by its
+ * hash, and the effective overrides) and whose asset reads still hold.
+ */
+export interface VariantCarry {
+  /** The earlier evaluation's variants, by key. */
+  earlier: ReadonlyMap<string, Variant>;
+  /** Whether what a variant's build read reads the same now. */
+  holds: (record: VariantRecord) => boolean;
+  /** Restores what a taken-over variant's build interned. */
+  adopt: (record: VariantRecord) => void;
+  /** Starts recording what a variant's build interns and reads; the function returned ends it. */
+  record: () => () => VariantRecord;
 }
 
 /** Builds one part's timeline into `ev.parts` (the evaluator's step 2). */
@@ -74,6 +98,7 @@ export type AssemblyBuilder = (ev: Evaluation, assembly: Json) => Placeable;
 interface Shared {
   buildPart: PartBuilder;
   variants: Map<string, Variant>;
+  carry: VariantCarry | undefined;
 }
 
 /** What one document's evaluation knows about insertions. */
@@ -124,12 +149,15 @@ export function registerAssemblyBuilder(build: AssemblyBuilder): void {
   assemblyBuilder = build;
 }
 
-/** Makes `ev` the host evaluation of `doc`: its parts build on demand with `buildPart`. */
-export function startInsertions(ev: Evaluation, doc: Json, buildPart: PartBuilder): void {
+/**
+ * Makes `ev` the host evaluation of `doc`: its parts build on demand with
+ * `buildPart`, and its insertions take over what `carry` holds.
+ */
+export function startInsertions(ev: Evaluation, doc: Json, buildPart: PartBuilder, carry?: VariantCarry): void {
   sessions.set(ev, {
     doc,
     docKey: '',
-    shared: { buildPart, variants: new Map() },
+    shared: { buildPart, variants: new Map(), carry },
     building: new Set(),
     built: new Set(),
   });
@@ -296,6 +324,18 @@ export function variantOf(host: Evaluation, of: Json, overrides: readonly Json[]
   }
   const known = s.shared.variants.get(key);
   if (known) return known;
+  // What paused in the variant pauses in the host too, saying which insertion it was built through.
+  const up = (p: Pause) => ({ ...p, through: [label, ...(p.through ?? [])] });
+  const { carry } = s.shared;
+  const earlier = carry?.earlier.get(key);
+  if (carry && earlier?.record && carry.holds(earlier.record)) {
+    carry.adopt(earlier.record);
+    s.shared.variants.set(key, earlier);
+    host.pauses.push(...earlier.ev.pauses.map(up));
+    host.stale.push(...earlier.ev.stale.map(up));
+    return earlier;
+  }
+  const recording = carry?.record();
   if (target.docKey !== s.docKey) mergeNames(host.names, target.doc.names);
   const ev: Evaluation = {
     kernel: host.kernel,
@@ -314,10 +354,16 @@ export function variantOf(host: Evaluation, of: Json, overrides: readonly Json[]
     outOfDate: [],
   };
   sessions.set(ev, { doc: target.doc, docKey: target.docKey, shared: s.shared, building: new Set(), built: new Set() });
-  const variant: Variant = { ev, kind: target.kind, id: target.id, key, result: build(ev) };
+  let result: Placeable;
+  let record: VariantRecord | undefined;
+  try {
+    result = build(ev);
+  } finally {
+    // Ended even when the build pauses, so the reads it recorded do not run on into the host's.
+    record = recording?.();
+  }
+  const variant: Variant = { ev, kind: target.kind, id: target.id, key, result, ...(record ? { record } : {}) };
   s.shared.variants.set(key, variant);
-  // What paused in the variant pauses in the host too, saying which insertion it was built through.
-  const up = (p: Pause) => ({ ...p, through: [label, ...(p.through ?? [])] });
   host.pauses.push(...ev.pauses.map(up));
   host.stale.push(...ev.stale.map(up));
   return variant;

@@ -8,15 +8,31 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { make_gcs_wrapper, type GcsWrapper } from '@salusoft89/planegcs';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OcctKernel } from 'occt-wasm';
 import { canonicalize, type JsonValue } from '@tweakcad/format';
+import type * as Format from '@tweakcad/format';
 import { BASE, attachmentModels, type Params } from '../attachmentDocs';
 import { Docs } from '../assemblyDocs';
 import { evaluateDocument, type Evaluation } from '../evaluate';
+import { variantsOf } from '../variants';
+import { BUILD_STOPPED, evaluateSliced } from './slicing';
 import type { Json } from '../context';
 import { EvaluationService } from './service';
 import { evaluateCached } from './cache';
+
+/** How many times the document reader has run, to show what a sliced build reads once. */
+const reads = vi.hoisted(() => ({ count: 0 }));
+vi.mock('@tweakcad/format', async (original) => {
+  const format = await original<typeof Format>();
+  return {
+    ...format,
+    readDocument: (...args: Parameters<typeof format.readDocument>) => {
+      reads.count++;
+      return format.readDocument(...args);
+    },
+  };
+});
 
 let k: OcctKernel;
 let gcs: GcsWrapper;
@@ -97,6 +113,77 @@ const EDITS: [string, Partial<Params>][] = [
   ['fillet frozen', { frozenFillet: true }],
 ];
 
+describe('a build that gives way at feature boundaries', { timeout: 300_000 }, () => {
+  /** Runs `evaluateSliced` giving way after every feature; `stopAfter` slices on, it hears a stop. */
+  const sliced = (service: EvaluationService, doc: Json, o: { stopAfter?: number; preview?: boolean } = {}) => {
+    let slices = 0;
+    return evaluateSliced(service, doc, o.preview ? { preview: true } : {}, undefined, {
+      sliceMs: 0,
+      between: async () => {
+        slices++;
+      },
+      stopped: () => o.stopAfter !== undefined && slices >= o.stopAfter,
+    }).then((display) => ({ display, slices }));
+  };
+
+  it('builds what a build in one go builds, a feature a slice', async () => {
+    const service = new EvaluationService(k, gcs);
+    try {
+      const base = models.model(BASE);
+      const doc = models.documentOf(base);
+      const { display, slices } = await sliced(service, structuredClone(doc));
+      // Every feature but the first gave way once.
+      expect(slices).toBeGreaterThan(20);
+      expect(display.pauses).toEqual([]);
+      const ev = fresh(structuredClone(doc));
+      expect(fingerprint(service.evaluation as Evaluation, base.d.partId)).toEqual(fingerprint(ev, base.d.partId));
+    } finally {
+      service.release();
+    }
+  });
+
+  it('reads the document once for the whole build, not once a slice', async () => {
+    const service = new EvaluationService(k, gcs);
+    try {
+      const doc = structuredClone(models.documentOf(models.model(BASE)));
+      reads.count = 0;
+      const { slices } = await sliced(service, doc);
+      expect(slices).toBeGreaterThan(20);
+      expect(reads.count).toBe(1);
+    } finally {
+      service.release();
+    }
+  });
+
+  it('stops between features without losing what it built: the next build takes it over and builds as a fresh one', async () => {
+    const service = new EvaluationService(k, gcs);
+    try {
+      const base = models.model(BASE);
+      service.evaluate(models.documentOf(base));
+      // A preview of an edit late in the timeline, stopped after a few features.
+      const edited = models.documentOf(models.model({ ...BASE, holeDiameter: 8 }));
+      await expect(sliced(service, structuredClone(edited), { stopAfter: 3, preview: true })).rejects.toThrow(
+        BUILD_STOPPED,
+      );
+      // A newer edit supersedes it on the same service: it resumes, and builds as a fresh build does.
+      const newer = models.documentOf(models.model({ ...BASE, holeDiameter: 9 }));
+      const { display } = await sliced(service, structuredClone(newer));
+      expect(display.timing.resumed).toBeGreaterThan(10);
+      const ev = fresh(structuredClone(newer));
+      expect(fingerprint(service.evaluation as Evaluation, base.d.partId)).toEqual(fingerprint(ev, base.d.partId));
+      // And back to the document as it was, the evaluation before the preview taken over.
+      const back = models.documentOf(base);
+      const again = service.evaluate(structuredClone(back));
+      expect(again.timing.resumed).toBeGreaterThan(10);
+      expect(fingerprint(service.evaluation as Evaluation, base.d.partId)).toEqual(
+        fingerprint(fresh(structuredClone(back)), base.d.partId),
+      );
+    } finally {
+      service.release();
+    }
+  });
+});
+
 describe('the feature-result cache', { timeout: 300_000 }, () => {
   it('changes no result, whatever an edit changes, and resumes after what it leaves alone', () => {
     const service = new EvaluationService(k, gcs);
@@ -162,6 +249,48 @@ describe('the feature-result cache', { timeout: 300_000 }, () => {
       const ev = fresh(structuredClone(after.doc));
       const kept = service.evaluation as Evaluation;
       for (const id of [...after.parts, after.asm]) expect(fingerprint(kept, id)).toEqual(fingerprint(ev, id));
+    } finally {
+      service.release();
+    }
+  });
+
+  it('takes over the builds of components inserted with the overrides they had, rebuilding only those whose overrides changed', () => {
+    const doc = (height: string, wide: string) => {
+      const lib = new Docs(7);
+      const spacer = lib.part('Spacer');
+      const width = spacer.parameter('width', '10 mm');
+      spacer.box(width, '10 mm', '10 mm');
+      const d = new Docs();
+      const entry = d.embed(lib.document({ part: { id: spacer.id } }));
+      const base = d.part('Base');
+      base.box('40 mm', '40 mm', base.parameter('height', height));
+      const a = d.assembly('Stack');
+      a.instance({ part: { id: base.id } }, { grounded: true });
+      const component = { component: { value: d.val('c', { c: entry }) } };
+      a.instance(component, { grounded: true, at: [0, 0, 20], overrides: [d.override(width, '20 mm')] });
+      a.instance(component, { grounded: true, at: [0, 0, 40], overrides: [d.override(width, wide)] });
+      return { doc: d.document({ assembly: { id: a.id } }), asm: a.id, base: base.id };
+    };
+    const service = new EvaluationService(k, gcs);
+    try {
+      service.evaluate(doc('4 mm', '30 mm').doc);
+      const built = new Map(variantsOf(service.evaluation as Evaluation).map((v) => [v.key, v]));
+      expect(built.size).toBe(2);
+      // An edit to the part the components do not read: both builds are taken over, not built again.
+      const edited = doc('9 mm', '30 mm');
+      service.evaluate(structuredClone(edited.doc));
+      const kept = service.evaluation as Evaluation;
+      for (const v of variantsOf(kept)) if (v.ev !== kept) expect(v).toBe(built.get(v.key));
+      const ev = fresh(structuredClone(edited.doc));
+      for (const id of [edited.base, edited.asm]) expect(fingerprint(kept, id)).toEqual(fingerprint(ev, id));
+      // One instance's override changed: that build is new, the other is taken over.
+      const widened = doc('9 mm', '35 mm');
+      service.evaluate(structuredClone(widened.doc));
+      const now = service.evaluation as Evaluation;
+      const reused = variantsOf(now).filter((v) => v.ev !== now && v === built.get(v.key));
+      expect(reused).toHaveLength(1);
+      const again = fresh(structuredClone(widened.doc));
+      expect(fingerprint(now, widened.asm)).toEqual(fingerprint(again, widened.asm));
     } finally {
       service.release();
     }

@@ -10,6 +10,7 @@ import planegcsWasmUrl from '@salusoft89/planegcs/dist/planegcs_dist/planegcs.wa
 import type { EntityRecord } from '@tweakcad/format';
 import type { Json } from '../context';
 import { EvaluationService } from './service';
+import { evaluateSliced } from './slicing';
 import { buffers } from './transfer';
 import { applyPatch, type PatchOp } from './docPatch';
 import type { ImportFormat, ImportProgress } from './importShape';
@@ -44,8 +45,61 @@ function reporter(job: number | undefined): ((p: Progress) => void) | undefined 
   return (p) => port.postMessage({ job, ...p });
 }
 
+/** How long a build runs before it gives way to the messages that came meanwhile (`evaluateSliced`). */
+const SLICE_MS = 200;
+/** The evaluate running, if any: every other call waits for it, so none sees a build half done. */
+let running: Promise<unknown> | null = null;
+/** Set by `stopBuild` while an evaluate runs: it ends at its next feature boundary. */
+let stopping = false;
+
+/** One task later: the messages that came meanwhile are heard first. */
+function nextTask(): Promise<void> {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => {
+      channel.port1.close();
+      resolve();
+    };
+    channel.port2.postMessage(null);
+  });
+}
+
+/** Waits until no evaluate runs. */
+async function idle(): Promise<void> {
+  while (running) await running.catch(() => undefined);
+}
+
+/** Evaluates `doc` a slice at a time, after any evaluate before it; a stop heard between slices ends it. */
+async function evaluateInSlices(doc: Json, options: EvaluateServiceOptions | undefined, job: number | undefined) {
+  await idle();
+  const run = (async () => {
+    const svc = await load();
+    try {
+      return await evaluateSliced(svc, doc, options, reporter(job), {
+        sliceMs: SLICE_MS,
+        between: nextTask,
+        stopped: () => stopping,
+      });
+    } finally {
+      stopping = false;
+    }
+  })();
+  running = run;
+  try {
+    return await run;
+  } finally {
+    if (running === run) running = null;
+  }
+}
+
+/** The service, once no evaluate runs. */
+async function service(): Promise<EvaluationService> {
+  await idle();
+  return load();
+}
+
 /** The service, its kernel and solver loaded once per worker; a failed load is tried again on the next call. */
-function service(): Promise<EvaluationService> {
+function load(): Promise<EvaluationService> {
   loading ??= (async () => {
     const [kernel, solver] = await Promise.all([OcctKernel.init(), make_gcs_wrapper(planegcsWasmUrl)]);
     return new EvaluationService(kernel, solver);
@@ -60,7 +114,7 @@ const api = {
   /** Loads the kernel and solver; later calls return at once. */
   async init(): Promise<{ loadTimeMs: number }> {
     const t0 = performance.now();
-    await service();
+    await load();
     return { loadTimeMs: Math.round(performance.now() - t0) };
   },
 
@@ -76,8 +130,17 @@ const api = {
    */
   async evaluate(doc: Json, options?: EvaluateServiceOptions, job?: number, id?: number): Promise<Display> {
     kept = id === undefined ? null : { id, doc };
-    const display = (await service()).evaluate(doc, options, reporter(job));
+    const display = await evaluateInSlices(doc, options, job);
     return Comlink.transfer(display, buffers(display));
+  },
+
+  /**
+   * Ends the evaluate running at its next feature boundary: it fails with
+   * `BUILD_STOPPED`, and what it built stays for the next evaluate to take
+   * over. Nothing happens when none runs.
+   */
+  stopBuild(): void {
+    if (running) stopping = true;
   },
 
   /**
@@ -95,7 +158,7 @@ const api = {
     if (!kept || kept.id !== base) return null;
     const doc = applyPatch(kept.doc, patch) as Json;
     kept = { id, doc };
-    const display = (await service()).evaluate(doc, options, reporter(job));
+    const display = await evaluateInSlices(doc, options, job);
     return Comlink.transfer(display, buffers(display));
   },
 
