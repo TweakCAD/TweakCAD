@@ -1,8 +1,10 @@
 /**
  * The React side of an assembly panel, after the feature panels: the form
  * is local state; a moment after it changes, the preview shows the
- * assembly with the pending rows, solved; OK writes them, with the pose
- * they solve to, as one undo step; Cancel writes nothing.
+ * assembly with the pending rows, solved; OK writes them at once and
+ * closes, and the pose they solve to follows into the same undo step
+ * (`writeSolved`); Cancel writes nothing. A drive (Drive Joint) is solved
+ * before it is written, so the panel stays open until it is.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Editor, EditorCommand } from '@tweakcad/editor';
@@ -10,7 +12,7 @@ import type { Drive } from '@tweakcad/worker/src/v2/service/types';
 import type { PanelProps } from '../AppShell';
 import type { AppServices } from '../services';
 import { PREVIEW_DELAY } from '../modeling/usePanel';
-import { candidateOf, commitSolved } from './commit';
+import { candidateOf, commitSolved, writeSolved } from './commit';
 import { currentAssembly, warn } from './commands';
 import { assemblyOf } from './assembly';
 import { useDocument } from '../hooks';
@@ -121,9 +123,20 @@ export function useAssemblyPanel<F>(
       setError(built.message);
       return;
     }
+    if (!built.drive) {
+      const written = writeSolved(services, built.label, built.commands);
+      if (!written.ok) {
+        setError(written.message);
+        return;
+      }
+      committing.current = true;
+      close();
+      spec.after?.(services, built);
+      return;
+    }
     setBusy(true);
     committing.current = true;
-    const solve = built.drive ? { drive: built.drive } : {};
+    const solve = { drive: built.drive };
     void commitSolved(services, built.label, built.commands, () => mounted.current, solve).then((written) => {
       committing.current = false;
       if (!mounted.current) return;

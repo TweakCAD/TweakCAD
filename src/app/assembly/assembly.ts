@@ -11,7 +11,7 @@
  */
 import { GRAMMAR, canonicalRotation, isPlainObject, makeSet, type Quaternion } from '@tweakcad/format';
 import type { Doc, Editor, EditorCommand, Json } from '@tweakcad/editor';
-import type { AssemblyDisplay, Display, Placement } from '@tweakcad/worker/src/v2/service/types';
+import type { AssemblyDisplay, Display, Drive, Placement } from '@tweakcad/worker/src/v2/service/types';
 import { emptyPart } from '../document';
 import { flagReader, partOf, partsOf } from '../features';
 import { literal } from '../modeling/common';
@@ -537,8 +537,13 @@ export function driveOutcome(
  * placement and each joint's state, where they differ from what is stored.
  * Copies, and instances inside nested assemblies, are their own rows'
  * business and are left as they are.
+ *
+ * A drive marks its joint `driven`, so later solves hold it, and takes the
+ * mark off every other joint whose values it changes. Outside a drive, a
+ * driven joint keeps its `state`: where the loop could not close around it,
+ * the value it was driven to stays the one the next solve holds.
  */
-export function solvedCommands(doc: Doc, display: Display): EditorCommand[] {
+export function solvedCommands(doc: Doc, display: Display, drive?: Drive): EditorCommand[] {
   const out: EditorCommand[] = [];
   for (const shown of display.assemblies) {
     const row = assemblyOf(doc, shown.id);
@@ -558,24 +563,29 @@ export function solvedCommands(doc: Doc, display: Display): EditorCommand[] {
         out.push({ type: 'editAssemblyRow', row: id, set: { placement: solved as unknown as Json } });
       }
     }
+    const driving = drive?.assembly === shown.id;
     for (const joint of rowsOf(row, 'joints')) {
-      const values = shown.joints[joint.id as string];
+      const id = joint.id as string;
+      const values = shown.joints[id];
+      const marked = joint.driven === true;
+      if (driving && drive?.joint === id && !marked)
+        out.push({ type: 'editAssemblyRow', row: id, set: { driven: true } });
       if (!values || Object.keys(values).length === 0) continue;
       const state = isPlainObject(joint.state) ? (joint.state as Record<string, number>) : {};
       const dofs = Object.keys(values);
-      if (
+      const moved =
         dofs.some((d) => typeof state[d] !== 'number') ||
         differs(
           dofs.map((d) => state[d] as number),
           dofs.map((d) => values[d] as number),
-        )
-      ) {
-        out.push({
-          type: 'editAssemblyRow',
-          row: joint.id as string,
-          set: { state: Object.fromEntries(dofs.map((d) => [d, (values[d] as number) + 0])) },
-        });
-      }
+        );
+      if (!moved || (marked && !driving)) continue;
+      out.push({
+        type: 'editAssemblyRow',
+        row: id,
+        set: { state: Object.fromEntries(dofs.map((d) => [d, (values[d] as number) + 0])) },
+        ...(marked && drive?.joint !== id ? { unset: ['driven'] } : {}),
+      });
     }
   }
   return out;
