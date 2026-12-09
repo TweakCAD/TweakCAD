@@ -65,6 +65,7 @@ import type {
   BeforeScope,
   BodiesBefore,
   Display,
+  Drive,
   EarlyBody,
   EvaluateServiceOptions,
   ListedBody,
@@ -185,6 +186,8 @@ interface Request {
   scope?: BeforeScope;
   /** For a build stopped by `stop`: where it stopped. */
   stopped?: StoppedAt;
+  /** The joint the preview drives. */
+  drive?: Drive;
 }
 
 /**
@@ -257,6 +260,8 @@ export class RebuildScheduler {
   /** The editor's newest document. */
   private base: { document: Doc; revision: number } | null = null;
   private previewDoc: Doc | null = null;
+  /** The joint the preview drives (Drive Joint): its solve holds it. */
+  private previewDrive: Drive | undefined;
   private beforeScope: BeforeScope | null = null;
   /** While held: the editor's document when the hold began. */
   private heldFrom: { document: Doc | null } | null = null;
@@ -401,9 +406,12 @@ export class RebuildScheduler {
    * it works in, the preview shows rolled back to just after its feature,
    * and the editor's document to just before it.
    */
-  setPreview(document: Doc | null): void {
-    if (this.disposed || document === this.previewDoc) return;
+  setPreview(document: Doc | null, solve: { drive?: Drive } = {}): void {
+    const drive = document ? solve.drive : undefined;
+    const same = (a?: Drive, b?: Drive) => a?.assembly === b?.assembly && a?.joint === b?.joint;
+    if (this.disposed || (document === this.previewDoc && same(drive, this.previewDrive))) return;
     this.previewDoc = document;
+    this.previewDrive = drive;
     this.show();
     this.stopIfAbandoned();
     this.followStoppable();
@@ -499,6 +507,7 @@ export class RebuildScheduler {
         preview: true,
         candidate: true,
         ...(scope ? { scope } : {}),
+        ...(this.previewDrive ? { drive: this.previewDrive } : {}),
       };
     if (!this.base) return null;
     const document = scope ? rolledBefore(this.base.document, scope) : this.base.document;
@@ -521,7 +530,7 @@ export class RebuildScheduler {
     this.running = true;
     while (this.pending && !this.disposed) {
       const request = this.pending;
-      const { document, revision, preview, candidate } = request;
+      const { document, revision, preview, candidate, drive } = request;
       this.pending = null;
       try {
         // A change that only shows the kept document otherwise evaluates nothing in the worker.
@@ -535,7 +544,7 @@ export class RebuildScheduler {
         // panel's feature, a build stopped short) is built only up to the parts' rollbacks.
         const options =
           preview || candidate || request.stopped
-            ? { ...restyled, preview: true }
+            ? { ...restyled, preview: true, ...(candidate && drive ? { drive } : {}) }
             : { ...restyled, ...(expected ? { expected } : {}) };
         this.kept = null;
         // Parts shown early belong to the build they came from.

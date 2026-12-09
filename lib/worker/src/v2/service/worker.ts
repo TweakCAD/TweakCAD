@@ -146,6 +146,10 @@ const api = {
     return (await service()).neighbours(key);
   },
 
+  async assemblyFrames(assembly: string, frames: Json[]) {
+    return (await service()).assemblyFrames(assembly, frames);
+  },
+
   async updateContexts(doc: Json, requests: ContextRequest[], options?: { passes?: number; capturedAt?: string }) {
     return (await service()).updateContexts(doc, requests, options);
   },

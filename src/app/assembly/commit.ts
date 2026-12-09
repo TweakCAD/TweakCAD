@@ -6,9 +6,9 @@
  * instances back where they were.
  */
 import { CommandError, Editor, formatRefusals, type Doc, type EditorCommand } from '@tweakcad/editor';
-import type { Display } from '@tweakcad/worker/src/v2/service/types';
+import type { Display, Drive } from '@tweakcad/worker/src/v2/service/types';
 import type { AppServices } from '../services';
-import { solvedCommands } from './assembly';
+import { driveOutcome, solvedCommands } from './assembly';
 
 export type Written = { ok: true } | { ok: false; message: string };
 
@@ -51,13 +51,16 @@ export const CANCELLED = 'Cancelled';
  * solve to written back. The candidate document is evaluated as a preview
  * first, and the pose is read from that preview's display only; the
  * preview is cleared again afterwards. `live` is asked once the solve is
- * shown: false (the panel that asked was closed) writes nothing.
+ * shown: false (the panel that asked was closed) writes nothing. A
+ * `drive` has the solve hold that joint (Drive Joint); a drive whose joints
+ * cannot all hold is refused, in words, and nothing is written.
  */
 export async function commitSolved(
   services: AppServices,
   label: string,
   commands: readonly EditorCommand[],
   live: () => boolean = () => true,
+  solve: { drive?: Drive } = {},
 ): Promise<Written> {
   const { editor, scheduler } = services;
   const candidate = candidateOf(editor.document, commands);
@@ -66,13 +69,15 @@ export async function commitSolved(
   let solved: EditorCommand[] = [];
   try {
     if (assemblies > 0) {
-      scheduler.setPreview(candidate.doc);
+      scheduler.setPreview(candidate.doc, solve);
       const display = await shownDisplay(services);
       if (!live()) return { ok: false, message: CANCELLED };
       // Another preview set while this one waited: its display is not this candidate's.
       if (scheduler.previewDocument !== candidate.doc)
         return { ok: false, message: 'The model changed before it was solved; try again' };
       const state = services.display.getState();
+      const refused = solve.drive && display ? driveOutcome(candidate.doc, display, solve.drive).refusal : null;
+      if (refused) return { ok: false, message: refused };
       solved = display && state.preview && state.error === null ? solvedCommands(candidate.doc, display) : [];
     }
     editor.transaction(label, () => runAll(editor, [...commands, ...solved]));

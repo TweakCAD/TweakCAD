@@ -3,9 +3,11 @@
  * at the face's centre (the centre of the area its outer loop bounds, holes
  * filled, so a hole or a thread cut into it does not pull it aside) with z
  * its outward normal; a cylindrical or conical face gives a frame on its
- * axis, z along it; a circular edge gives a frame at the circle's centre on
- * the flat face it bounds; a default plane of the assembly gives that
- * plane's frame. The frames are attached to the
+ * axis, z along it; a circular edge (an arc too) gives a frame at the
+ * circle's centre on the flat face it bounds; a straight edge gives a frame
+ * at its midpoint, z along it; a vertex gives a frame there, with the part's
+ * axes; a default plane of the assembly gives that plane's frame. These are
+ * the points a joint origin snaps to. The frames are attached to the
  * picked geometry by name, so they follow the parts; they are read in the
  * instance's own frame (12.2).
  *
@@ -19,15 +21,25 @@
  * changed.
  */
 import type { EditorCommand, Json } from '@tweakcad/editor';
-import { withDefaultUnit } from '@tweakcad/editor';
-import { GRAMMAR, isPlainObject } from '@tweakcad/format';
+import { bindExpression } from '@tweakcad/editor';
+import {
+  GRAMMAR,
+  compileExpression,
+  isPlainObject,
+  numberNode,
+  printExpression,
+  printTreeOf,
+  type CompiledExpression,
+  type ExprRef,
+  type PrintNode,
+} from '@tweakcad/format';
 import type { Editor } from '@tweakcad/editor';
 import type { SelectionItem } from '../selection';
 import type { AppServices } from '../services';
-import { planarFrame } from '../modeling/picks';
-import { literal } from '../modeling/common';
 import { exprText, fieldReader, fieldText, optionOf } from '../modeling/feature';
 import type { Display } from '@tweakcad/worker/src/v2/service/types';
+import { compose, inverse, qaxis, type Rigid } from '@tweakcad/worker/src/v2/rigid';
+import { jointMotion } from '@tweakcad/worker/src/v2/poseSolve';
 import {
   JOINT_KINDS,
   instanceLabel,
@@ -44,12 +56,19 @@ type V3 = [number, number, number];
 
 /** One picked end of a joint. */
 export interface JointEnd {
-  /** How the frame is attached: a flat face's centre, a round face's axis, a circle's centre, or a default plane. */
-  mode: 'face' | 'axis' | 'circle' | 'standard';
+  /**
+   * How the frame is attached: a flat face's centre, a round face's axis, a
+   * circle's centre, a straight edge's midpoint, a vertex, or a default plane.
+   */
+  mode: 'face' | 'axis' | 'circle' | 'edge' | 'vertex' | 'standard';
   /** The supports to write, in order, with the names they need. */
   supports: Json[];
   names: Json;
-  /** For a face: the centre in the face's placement frame (mm). */
+  /**
+   * For a face read from a joint written on its plane at a fixed point (mm,
+   * in the face's placement frame): kept so, until the face is picked again.
+   * A face picked now has none: it is attached at the face's centre.
+   */
   centre?: [number, number];
   /** The display index of the instance it lies on; null for the assembly's own default geometry. */
   index: number | null;
@@ -79,7 +98,7 @@ export async function jointEnd(
       label: `${item.standard.toUpperCase()} plane`,
     };
   }
-  if (!('key' in item) || !item.instance) return { problem: 'Click a face or a round edge of an instance' };
+  if (!('key' in item) || !item.instance) return { problem: 'Click a face, an edge or a vertex of an instance' };
   const info = services.display.getState().display?.entities[item.key];
   const index = item.instance.index;
   if (info?.kind === 'face') {
@@ -96,26 +115,29 @@ export async function jointEnd(
         label: `Axis of ${label}`,
       };
     }
-    const frame = await planarFrame(services, item.key);
-    const centre = properties?.outerCentroid;
-    if (!frame || !centre)
-      return { problem: 'This face is neither flat nor round; click a flat or round face, or a round edge' };
+    if (properties?.measures.surface !== 'plane')
+      return { problem: 'This face is neither flat nor round; click a flat or round face, an edge or a vertex' };
     const picked = await services.pick(item);
     if (!picked || 'region' in picked) return { problem: 'That face is no longer shown; click it again' };
-    const d = sub(centre, frame.origin);
-    return {
-      mode: 'face',
-      supports: [picked.reference],
-      names: picked.names,
-      centre: [round(dot(d, frame.x)), round(dot(d, frame.y))],
-      index,
-      label: `Face of ${label}`,
-    };
+    // Attached to the face's centre, which the build finds again wherever the face goes.
+    return { mode: 'face', supports: [picked.reference], names: picked.names, index, label: `Face of ${label}` };
+  }
+  if (info?.kind === 'vertex') {
+    const picked = await services.pick(item);
+    if (!picked || 'region' in picked) return { problem: 'That vertex is no longer shown; click it again' };
+    return { mode: 'vertex', supports: [picked.reference], names: picked.names, index, label: `Vertex of ${label}` };
   }
   if (info?.kind === 'edge') {
-    const m = (await services.client.properties(item.key))?.measures;
-    const centre = m?.center;
-    if (m?.curve !== 'circle' || !centre) return { problem: 'This edge is not round; click a round edge or a face' };
+    const properties = await services.client.properties(item.key);
+    if (properties?.measures.curve === 'line') {
+      const picked = await services.pick(item);
+      if (!picked || 'region' in picked) return { problem: 'That edge is no longer shown; click it again' };
+      return { mode: 'edge', supports: [picked.reference], names: picked.names, index, label: `Midpoint of ${label}` };
+    }
+    // An arc's centre too, which its measures leave out.
+    const centre = properties?.circle?.center;
+    if (!centre)
+      return { problem: 'This edge is neither straight nor round; click a straight or round edge, or a face' };
     const faces = (await services.client.neighbours?.(item.key)) ?? [];
     let flat: number | null = null;
     for (const f of faces) {
@@ -143,10 +165,8 @@ export async function jointEnd(
       label: `Circle of ${label}`,
     };
   }
-  return { problem: 'Click a face or a round edge of an instance' };
+  return { problem: 'Click a face, an edge or a vertex of an instance' };
 }
-
-const round = (n: number) => Math.round(n * 1e6) / 1e6 + 0;
 
 /** A number field's text as a number, or null. */
 export function numberOf(text: string): number | null {
@@ -158,26 +178,87 @@ export function numberOf(text: string): number | null {
 
 /** The attachment mode (7.3) each kind of joint end is written with. */
 const ATTACH_MODES: Record<JointEnd['mode'], string> = {
-  face: '"plane"',
+  face: '"faceCenter"',
   axis: '"faceAxis"',
   circle: '"planeAtPoint"',
+  edge: '"edgeMidpoint"',
+  vertex: '"point"',
   standard: '"plane"',
 };
 
-/** The attached frame of a joint end, moved along its z by `offset` mm and turned about it by `angle` deg. */
+/** A number as a literal, to a billionth: what a frame computed from where parts stand is written with. */
+const fine = (n: number) => Math.round(n * 1e9) / 1e9 + 0;
+
+/**
+ * A rigid motion as a placement value's tree: its translation in mm, then a
+ * turn about an axis (12.1), the axis z for no turn.
+ */
+function placementTree(p: Rigid): PrintNode {
+  const [x, y, z, w] = p.rotation;
+  const half = Math.acos(Math.min(1, Math.abs(w)));
+  const s = Math.sin(half);
+  const sign = w < 0 ? -1 : 1;
+  const axis = s < 1e-12 ? [0, 0, 1] : [(sign * x) / s, (sign * y) / s, (sign * z) / s];
+  const degrees = s < 1e-12 ? 0 : (2 * half * 180) / Math.PI;
+  return call(
+    'placement',
+    call('vector', ...p.position.map((c) => signed(fine(c), 'mm'))),
+    call('rotate', call('vector', ...axis.map((c) => signed(fine(c)))), signed(fine(degrees), 'deg')),
+  );
+}
+
+/** A field's expression as bound and stored: its text and the names it refers to. */
+export interface BoundField {
+  text: string;
+  refs: Json;
+}
+
+const call = (name: string, ...args: PrintNode[]): PrintNode => ({ kind: 'call', name, args });
+
+/** A number in `unit` as a literal, a negative one written with its minus. */
+const signed = (n: number, unit?: string): PrintNode =>
+  n < 0 ? { kind: 'unary', op: '-', operand: numberNode(String(-n), unit) } : numberNode(String(n), unit);
+
+type Node = CompiledExpression['ast'];
+
+const astOf = (text: string, refs: Json): Node =>
+  compileExpression({ text, grammar: GRAMMAR, refs: refs as Record<string, ExprRef> }).ast;
+
+const treeOf = (field: BoundField): PrintNode => printTreeOf(astOf(field.text, field.refs), field.text);
+
+const value = (editor: Editor, text: string, refs: Json = {}): Json => ({
+  id: editor.newId('val'),
+  def: { expr: { text, grammar: GRAMMAR, refs } },
+});
+
+/**
+ * The attached frame of a joint end, moved along its z by the `offset`
+ * expression and turned about it by the `angle` expression: the offset is a
+ * placement whose translation and turn are those expressions.
+ */
 export function endFrame(
   editor: Editor,
   end: JointEnd,
-  o: { flip?: boolean; offset?: number; angle?: number } = {},
+  o: { flip?: boolean; offset?: BoundField; angle?: BoundField; placed?: Rigid } = {},
 ): Json {
   const [u, v] = end.mode === 'face' ? (end.centre ?? [0, 0]) : [0, 0];
-  const text = `placement(vector(${u} mm, ${v} mm, ${o.offset ?? 0} mm), rotate(vector(0, 0, 1), ${o.angle ?? 0} deg))`;
+  const placement = o.placed
+    ? placementTree(o.placed)
+    : call(
+        'placement',
+        call('vector', signed(u, 'mm'), signed(v, 'mm'), o.offset ? treeOf(o.offset) : numberNode('0', 'mm')),
+        call(
+          'rotate',
+          call('vector', numberNode('0'), numberNode('0'), numberNode('1')),
+          o.angle ? treeOf(o.angle) : numberNode('0', 'deg'),
+        ),
+      );
   return {
     attach: {
       support: end.supports,
-      mode: literal(editor, ATTACH_MODES[end.mode]),
-      offset: { id: editor.newId('val'), def: { expr: { text, grammar: GRAMMAR, refs: {} } } },
-      flip: literal(editor, o.flip ? 'true' : 'false'),
+      mode: value(editor, end.mode === 'face' && end.centre ? '"plane"' : ATTACH_MODES[end.mode]),
+      offset: value(editor, printExpression(placement), { ...o.offset?.refs, ...o.angle?.refs }),
+      flip: value(editor, o.flip ? 'true' : 'false'),
     },
   };
 }
@@ -190,11 +271,31 @@ export interface JointForm {
   flip: boolean;
   offset: string;
   angle: string;
-  /** Limits per degree of freedom, as number texts; both empty: free. */
+  /** Limits per degree of freedom, as expressions; both empty: free. */
   limits: Record<string, { min: string; max: string }>;
+  /**
+   * As built: the parts stay where they stand. The
+   * first end's frame is the joint's; the second end is attached to its own
+   * pick with the offset that puts it on the first end's frame where the
+   * parts stand now (`asBuiltOffset`), so every degree of freedom starts at 0.
+   */
+  asBuilt?: boolean;
+  /** That offset, in the second end's support frame, with the two picks it was worked out for. */
+  built?: Built;
   /** The joint the form edits, as it read back; absent for a new joint. */
   editing?: JointEditing;
 }
+
+/** An as-built joint's second offset and the picks it belongs to. */
+export interface Built {
+  a: JointEnd;
+  b: JointEnd;
+  offset: Rigid;
+}
+
+/** The as-built offset of `form`, when it was worked out for the ends picked now. */
+export const builtOffset = (form: JointForm): Rigid | undefined =>
+  form.asBuilt && form.built && form.built.a === form.a && form.built.b === form.b ? form.built.offset : undefined;
 
 /** A joint being edited: its row, its two joint origins, and the form it read back as. */
 export interface JointEditing {
@@ -207,15 +308,75 @@ export interface JointEditing {
     flip: boolean;
     offset: string;
     angle: string;
+    asBuilt: boolean;
+    built?: Built;
     /** The expression the second end's flip is stored as, when it is not a literal. */
     flipBound?: string;
   };
 }
 
-const NUMBER = '(-?\\d+(?:\\.\\d+)?(?:e[-+]?\\d+)?)';
-const OFFSET = new RegExp(
-  `^placement\\(vector\\(${NUMBER} mm, ${NUMBER} mm, ${NUMBER} mm\\), rotate\\(vector\\(0, 0, 1\\), ${NUMBER} deg\\)\\)$`,
-);
+/** The number a literal in `unit` (or a negated one) states; null for anything else. */
+function literalIn(node: Node, source: string, unit: string | undefined): number | null {
+  if (node.kind === 'unary' && node.op === '-') {
+    const n = literalIn(node.operand, source, unit);
+    return n === null ? null : -n;
+  }
+  if (node.kind !== 'number') return null;
+  const tree = printTreeOf(node, source);
+  return tree.kind === 'number' && tree.unit === unit ? Number(tree.digits) : null;
+}
+
+const callOf = (node: Node | undefined, name: string, arity: number) =>
+  node?.kind === 'call' && node.name === name && node.args.length === arity ? node.args : null;
+
+/**
+ * A joint origin's offset as `endFrame` writes it, read from its expression
+ * tree: the centre on the face, and the offset and angle expressions; null
+ * for an offset written another way.
+ */
+function readOffset(
+  offset: unknown,
+): { u: number; v: number; offset: Node; angle: Node; text: string; turned: boolean } | null {
+  const text = exprText(offset);
+  const expr = isPlainObject(offset) && isPlainObject(offset.def) ? offset.def.expr : undefined;
+  const refs = isPlainObject(expr) && isPlainObject(expr.refs) ? expr.refs : {};
+  let root: Node;
+  try {
+    root = astOf(text, refs);
+  } catch {
+    return null;
+  }
+  const [at, turn] = callOf(root, 'placement', 2) ?? [];
+  const [x, y, z] = callOf(at, 'vector', 3) ?? [];
+  const [axis, angle] = callOf(turn, 'rotate', 2) ?? [];
+  const direction = callOf(axis, 'vector', 3)?.map((n) => literalIn(n, text, undefined));
+  const u = x ? literalIn(x, text, 'mm') : null;
+  const v = y ? literalIn(y, text, 'mm') : null;
+  if (!z || !angle || u === null || v === null || !direction || direction.some((c) => c === null)) return null;
+  // Turned about another axis than z: an as-built end's offset.
+  return { u, v, offset: z, angle, text, turned: direction.join() !== '0,0,1' };
+}
+
+/** A placement value of literals only, as `placementTree` writes it: the rigid motion it states; null for anything else. */
+function readPlacement(offset: unknown): Rigid | null {
+  const text = exprText(offset);
+  let root: Node;
+  try {
+    root = astOf(text, {});
+  } catch {
+    return null;
+  }
+  const [at, turn] = callOf(root, 'placement', 2) ?? [];
+  const position = callOf(at, 'vector', 3)?.map((n) => literalIn(n, text, 'mm'));
+  const [axisNode, angleNode] = callOf(turn, 'rotate', 2) ?? [];
+  const axis = callOf(axisNode, 'vector', 3)?.map((n) => literalIn(n, text, undefined));
+  const degrees = angleNode ? literalIn(angleNode, text, 'deg') : null;
+  if (!position || !axis || degrees === null || [...position, ...axis].some((c) => c === null)) return null;
+  const length = Math.hypot(...(axis as number[]));
+  if (length === 0) return null;
+  const unit = (axis as number[]).map((c) => c / length) as [number, number, number];
+  return { position: position as [number, number, number], rotation: qaxis(unit, (degrees * Math.PI) / 180) };
+}
 
 /**
  * The end, offset, angle and flip a joint origin's frame was written with
@@ -227,7 +388,16 @@ function readEnd(
   display: Display | null,
   assembly: string,
   frame: unknown,
-): { end: JointEnd; flip: boolean; offset: number; angle: number; flipBound?: string } | null {
+): {
+  end: JointEnd;
+  flip: boolean;
+  offset: string;
+  angle: string;
+  moved: boolean;
+  /** The whole offset, when it is literals only (an as-built end's). */
+  placed: Rigid | null;
+  flipBound?: string;
+} | null {
   if (!isPlainObject(frame) || !isPlainObject(frame.attach)) return null;
   const attach = frame.attach;
   const supports = Array.isArray(attach.support) ? (attach.support as Json[]) : [];
@@ -236,9 +406,23 @@ function readEnd(
   const mode = read.choice(attach.mode);
   const bound = read.bound(attach.flip);
   const flip = bound ? optionOf(bound.value) : read.choice(attach.flip);
-  const m = OFFSET.exec(exprText(attach.offset).trim());
-  if (!m || (flip !== 'true' && flip !== 'false')) return null;
-  const [u, v, offset, angle] = m.slice(1).map(Number) as [number, number, number, number];
+  const whole = readPlacement(attach.offset);
+  if (flip !== 'true' && flip !== 'false') return null;
+  const placed = readOffset(attach.offset);
+  if (!placed) return null;
+  const { text } = placed;
+  // Moved off its pick: turned, raised or turned about z, or, in every mode but a face's plane at a fixed point
+  // (whose centre is its in-plane offset), shifted within the plane.
+  const shifted = mode !== 'plane' && (placed.u !== 0 || placed.v !== 0);
+  const moved =
+    placed.turned ||
+    shifted ||
+    literalIn(placed.offset, text, 'mm') !== 0 ||
+    literalIn(placed.angle, text, 'deg') !== 0;
+  // An as-built end's offset is its whole motion from its pick, the pick's centre included.
+  const asBuilt = moved && whole !== null && flip === 'false';
+  const [u, v] = asBuilt ? [0, 0] : [placed.u, placed.v];
+  const printed = (node: Node) => printExpression(printTreeOf(node, text));
   const asm = assemblyOf(doc, assembly);
   const instances = rowsOf(asm, 'instances').map((r) => r.id as string);
   const id = endInstance(doc, assembly, frame, instances);
@@ -248,8 +432,11 @@ function readEnd(
     supports,
     names: {},
     flip: flip === 'true',
-    offset,
-    angle,
+    offset: fieldText(printed(placed.offset), 'mm'),
+    angle: fieldText(printed(placed.angle), 'deg'),
+    // Whether the frame is moved off its pick: anything but a zero offset and angle.
+    moved,
+    placed: whole,
     ...(bound ? { flipBound: bound.text } : {}),
   };
   if (supports.length === 1 && isPlainObject(supports[0]?.standard) && mode === 'plane' && u === 0 && v === 0) {
@@ -260,6 +447,10 @@ function readEnd(
     };
   }
   if (index < 0) return null;
+  if (supports.length === 1 && isPlainObject(supports[0]?.entity) && mode === 'faceCenter' && u === 0 && v === 0) {
+    return { ...base, end: { mode: 'face', supports, names: {}, index, label: `Face of ${label}` } };
+  }
+  // A face end written on the face's plane at a fixed point keeps it.
   if (supports.length === 1 && isPlainObject(supports[0]?.entity) && mode === 'plane') {
     return { ...base, end: { mode: 'face', supports, names: {}, centre: [u, v], index, label: `Face of ${label}` } };
   }
@@ -269,11 +460,14 @@ function readEnd(
   if (supports.length === 2 && mode === 'planeAtPoint' && u === 0 && v === 0) {
     return { ...base, end: { mode: 'circle', supports, names: {}, index, label: `Circle of ${label}` } };
   }
+  if (supports.length === 1 && isPlainObject(supports[0]?.entity) && mode === 'edgeMidpoint' && u === 0 && v === 0) {
+    return { ...base, end: { mode: 'edge', supports, names: {}, index, label: `Midpoint of ${label}` } };
+  }
+  if (supports.length === 1 && isPlainObject(supports[0]?.entity) && mode === 'point' && u === 0 && v === 0) {
+    return { ...base, end: { mode: 'vertex', supports, names: {}, index, label: `Vertex of ${label}` } };
+  }
   return null;
 }
-
-/** A number as a field shows it. */
-const shown = (n: number) => String(Math.round(n * 1e6) / 1e6 + 0);
 
 /**
  * The form an existing joint reads back as, for editing; null when its
@@ -293,8 +487,10 @@ export function readJoint(doc: Json, display: Display | null, assembly: string, 
   if (!aId || !bId || !aRow || !bRow) return null;
   const a = readEnd(doc, display, assembly, aRow.frame);
   const b = readEnd(doc, display, assembly, bRow.frame);
-  // The first end carries the offset and angle; the second only the flip.
-  if (!a || !b || a.flip || b.offset !== 0 || b.angle !== 0) return null;
+  // The first end carries the offset and angle; the second only the flip, or, as built, its whole offset.
+  const asBuilt = !!b && b.moved && !b.flip && b.placed !== null;
+  if (!a || !b || a.flip || (b.moved && !asBuilt)) return null;
+  const built: Built | undefined = asBuilt ? { a: a.end, b: b.end, offset: b.placed as Rigid } : undefined;
   const limits: JointForm['limits'] = {};
   const stored = isPlainObject(row.limits) ? row.limits : {};
   for (const dof of JOINT_KINDS[kind].dofs) {
@@ -303,8 +499,7 @@ export function readJoint(doc: Json, display: Display | null, assembly: string, 
     const unit = dof.startsWith('t') ? 'mm' : 'deg';
     limits[dof] = { min: fieldText(exprText(between.min), unit), max: fieldText(exprText(between.max), unit) };
   }
-  const offset = shown(a.offset);
-  const angle = shown(a.angle);
+  const { offset, angle } = a;
   return {
     kind,
     a: a.end,
@@ -323,10 +518,57 @@ export function readJoint(doc: Json, display: Display | null, assembly: string, 
         flip: b.flip,
         offset,
         angle,
+        asBuilt,
+        ...(built ? { built } : {}),
         ...(b.flipBound !== undefined ? { flipBound: b.flipBound } : {}),
       },
     },
+    ...(built ? { asBuilt: true, built } : {}),
   };
+}
+
+/**
+ * The offset that puts the second end on the first end's frame where the
+ * parts stand now (As-built): both ends' frames resolved by the model
+ * service, the second's without an offset; a message where they do not resolve.
+ *
+ * For a joint being edited that keeps its kind (`edited`), the second end is
+ * put where the joint's current values move the first end's frame, so the
+ * joint keeps those values and the parts still do not move.
+ */
+export async function asBuiltOffset(
+  services: AppServices,
+  assembly: string,
+  a: JointEnd,
+  b: JointEnd,
+  edited?: { joint: string; kind: JointKind },
+): Promise<{ ok: true; offset: Rigid } | { ok: false; message: string }> {
+  const editor = services.editor;
+  const frames = await services.client.assemblyFrames?.(assembly, [
+    endFrame(editor, a),
+    endFrame(editor, b.centre ? { ...b, centre: [0, 0] } : b),
+  ]);
+  const [fa, fb] = frames ?? [];
+  if (!fa || !fb) return { ok: false, message: 'Where the two picks stand cannot be worked out; pick them again' };
+  return { ok: true, offset: compose(compose(inverse(fb), fa), heldMotion(services, assembly, edited)) };
+}
+
+/**
+ * The motion an edited joint's current values give (12.1), when the edit
+ * keeps its kind and so its values; none otherwise, as a joint of another
+ * kind starts at 0.
+ */
+function heldMotion(services: AppServices, assembly: string, edited?: { joint: string; kind: JointKind }): Rigid {
+  const none: Rigid = { position: [0, 0, 0], rotation: [0, 0, 0, 1] };
+  if (!edited) return none;
+  const row = rowsOf(assemblyOf(services.editor.document, assembly), 'joints').find((j) => j.id === edited.joint);
+  if (row?.kind !== edited.kind) return none;
+  const values = assemblyDisplay(services.display.getState().display, assembly)?.joints[edited.joint] ?? {};
+  const dofs = JOINT_KINDS[edited.kind].dofs;
+  return jointMotion(
+    dofs,
+    dofs.map((dof) => values[dof] ?? 0),
+  );
 }
 
 export function newJointForm(): JointForm {
@@ -343,23 +585,40 @@ export function jointCommands(
   if (!form.b) return { ok: false, message: 'Click where the second instance joins' };
   if (form.a.index !== null && form.a.index === form.b.index)
     return { ok: false, message: 'The two ends lie on the same instance' };
-  const offset = numberOf(form.offset);
-  const angle = numberOf(form.angle);
-  if (offset === null) return { ok: false, message: 'The offset is a number of mm' };
-  if (angle === null) return { ok: false, message: 'The angle is a number of degrees' };
+  // Each field is an expression over the parameters in scope; one with no unit takes the field's.
+  const bind = (label: string, text: string, quantity: 'length' | 'angle') => {
+    const scope = { part: assembly, feature: '' };
+    const target = { type: 'number', quantity } as const;
+    const bound = bindExpression(editor.document, scope, text.trim() === '' ? '0' : text, target);
+    if (!bound.ok) return { ok: false as const, message: `${label}: ${bound.message}` };
+    const expr = bound.def.expr as Json;
+    const field: BoundField = { text: String(expr.text), refs: (expr.refs as Json | undefined) ?? {} };
+    return { ok: true as const, field, stored: bound.stored };
+  };
+  const boundOffset = bind('Offset', form.offset, 'length');
+  if (!boundOffset.ok) return boundOffset;
+  const boundAngle = bind('Angle', form.angle, 'angle');
+  if (!boundAngle.ok) return boundAngle;
+  const placed = builtOffset(form);
+  if (form.asBuilt && !placed) return { ok: false, message: 'Working out where the parts stand' };
+  const offset = boundOffset.field;
+  const angle = boundAngle.field;
   const limits: Record<string, { min: Json; max: Json }> = {};
   for (const dof of JOINT_KINDS[form.kind].dofs) {
     const l = form.limits[dof];
     if (!l || (l.min.trim() === '' && l.max.trim() === '')) continue;
-    const min = Number(l.min);
-    const max = Number(l.max);
-    if (l.min.trim() === '' || l.max.trim() === '' || !Number.isFinite(min) || !Number.isFinite(max))
-      return { ok: false, message: 'A limit has a lowest and a highest number' };
-    if (min > max) return { ok: false, message: "A limit's lowest value is above its highest" };
-    const unit = dof.startsWith('t') ? 'mm' : 'deg';
+    if (l.min.trim() === '' || l.max.trim() === '')
+      return { ok: false, message: 'A limit has a lowest and a highest value' };
+    const quantity = dof.startsWith('t') ? 'length' : 'angle';
+    const min = bind('Limit', l.min, quantity);
+    if (!min.ok) return min;
+    const max = bind('Limit', l.max, quantity);
+    if (!max.ok) return max;
+    if (typeof min.stored === 'number' && typeof max.stored === 'number' && min.stored > max.stored)
+      return { ok: false, message: "A limit's lowest value is above its highest" };
     limits[dof] = {
-      min: literal(editor, withDefaultUnit(String(min), unit)),
-      max: literal(editor, withDefaultUnit(String(max), unit)),
+      min: value(editor, min.field.text, min.field.refs),
+      max: value(editor, max.field.text, max.field.refs),
     };
   }
   if (form.editing)
@@ -371,8 +630,14 @@ export function jointCommands(
       angle,
       limits,
     );
-  const a = jointOriginRow(editor, endFrame(editor, form.a, { offset, angle }));
-  const b = jointOriginRow(editor, endFrame(editor, form.b, { flip: form.flip }));
+  const a = jointOriginRow(
+    editor,
+    form.asBuilt ? endFrame(editor, form.a) : endFrame(editor, form.a, { offset, angle }),
+  );
+  const b = jointOriginRow(
+    editor,
+    placed ? endFrame(editor, form.b, { placed }) : endFrame(editor, form.b, { flip: form.flip }),
+  );
   const joint = jointRow(editor, form.kind, a.id as string, b.id as string, { limits });
   const names = { ...form.a.names, ...form.b.names };
   return {
@@ -396,8 +661,8 @@ function editCommands(
   editor: Editor,
   assembly: string,
   form: JointForm & { a: JointEnd; b: JointEnd; editing: JointEditing },
-  offset: number,
-  angle: number,
+  offset: BoundField,
+  angle: BoundField,
   limits: Record<string, { min: Json; max: Json }>,
 ): { ok: true; commands: EditorCommand[]; joint: string } {
   const { editing } = form;
@@ -425,16 +690,22 @@ function editCommands(
     } else commands.push({ type: 'editAssemblyRow', row: origin, set: { frame: frame() }, names });
   };
   const read = editing.read;
+  const asBuilt = form.asBuilt === true;
   end(
     'a',
-    form.a !== read.a || form.offset !== read.offset || form.angle !== read.angle,
-    () => endFrame(editor, form.a, { offset, angle }),
+    form.a !== read.a ||
+      asBuilt !== read.asBuilt ||
+      (!asBuilt && (form.offset !== read.offset || form.angle !== read.angle)),
+    () => (asBuilt ? endFrame(editor, form.a) : endFrame(editor, form.a, { offset, angle })),
     form.a.names,
   );
   end(
     'b',
-    form.b !== read.b || form.flip !== read.flip,
-    () => endFrame(editor, form.b, { flip: form.flip }),
+    form.b !== read.b || asBuilt !== read.asBuilt || (asBuilt ? form.built !== read.built : form.flip !== read.flip),
+    () => {
+      const placed = builtOffset(form);
+      return placed ? endFrame(editor, form.b, { placed }) : endFrame(editor, form.b, { flip: form.flip });
+    },
     form.b.names,
   );
   commands.push({ type: 'editAssemblyRow', row: editing.joint, set });

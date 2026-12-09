@@ -135,4 +135,21 @@ describe('Motion Link form', () => {
     expect(rows[0]).toMatchObject({ id: row.id, joints: [r2, r1] });
     expect(exprText(rows[0]?.ratio)).toBe('40 / 20');
   });
+
+  it('refuses a link that contradicts a chain of links already there, naming them, and takes one that agrees', () => {
+    const { editor, assembly, joints } = assemblyWith(['revolute', 'revolute', 'revolute']);
+    const [sun, carrier, planet] = joints as [string, string, string];
+    written(editor, assembly, { first: turn(sun), second: turn(carrier), ratio: '1/4' });
+    written(editor, assembly, { first: turn(carrier), second: turn(planet), ratio: '-3' });
+    expect(relationCommands(editor, assembly, { first: turn(sun), second: turn(planet), ratio: '-1' })).toEqual({
+      ok: false,
+      message:
+        'This link conflicts with Gear 1 and Gear 2: through them, Revolute 3 already moves -0.75 × Revolute 1 (a ratio of -0.75 agrees with them)',
+    });
+    expect(relationCommands(editor, assembly, { first: turn(sun), second: turn(planet), ratio: '-3/4' }).ok).toBe(true);
+    // Editing a link is judged against the others only.
+    const second = rowsOf(assemblyOf(editor.document, assembly), 'relations')[1] as Json;
+    const read = readRelation(editor.document, assembly, second.id as string);
+    expect(relationCommands(editor, assembly, { ...read!, ratio: '-2' }).ok).toBe(true);
+  });
 });

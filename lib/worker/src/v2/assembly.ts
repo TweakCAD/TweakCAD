@@ -22,6 +22,7 @@ import {
   type CopyStep,
   type EntityRecord,
   type ShapeRef,
+  type ValueEvaluator,
 } from '@tweakcad/format';
 import {
   ANGLE,
@@ -30,6 +31,7 @@ import {
   INTEGER,
   LENGTH,
   PLACEMENT,
+  type DriveOutcome,
   type Evaluation,
   type Json,
   type PartResult,
@@ -38,6 +40,7 @@ import {
 import { circularTurns, sideIndices } from './layoutSlots';
 import { STANDARD, axisOf, directionOf, entityOf, frameOf, type Where } from './places';
 import { solvePose, type JointEnd, type SolveJoint, type SolveNode, type SolveRelation } from './poseSolve';
+import { linkConflicts } from './linkChains';
 import {
   IDENTITY,
   apply,
@@ -100,6 +103,15 @@ export interface AssemblyResult extends PartResult {
   activePosition: string | null;
   /** Each exploded view's placements of the nodes it moves, by node key. */
   exploded: Map<string, Map<string, Rigid>>;
+  /** How the joint an editor drives came out, when it is one of this assembly's. */
+  drive?: DriveOutcome;
+  /**
+   * An attached frame of this assembly resolved as its joint origins are
+   * (on the instance its supports lie in), in the assembly at the solved
+   * placements, its values read by `values` (one that knows the frame's own
+   * value objects); throws a pause where it does not resolve.
+   */
+  frameAt?: (frame: Json, values: ValueEvaluator) => Rigid;
 }
 
 /** Joint kinds and their degrees of freedom (12.1). */
@@ -411,7 +423,8 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
     const jid = row.id as string;
     try {
       if (flag(row.suppressed)) continue;
-      const held = locked.has(jid);
+      // A locked joint holds its state; so does the joint an editor drives, the loop closing around it.
+      const held = locked.has(jid) || (ev.drive?.assembly === id && ev.drive.joint === jid);
       const dofs = JOINT_DOFS[row.kind as string];
       if (!dofs) throw new FeaturePause(`a ${String(row.kind)} joint is not built yet`);
       const end = (e: Json): JointEnd => {
@@ -442,14 +455,17 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
         if (range[0] > range[1]) throw new FeaturePause(`the ${dof} limits of the joint are the wrong way round`);
         return range;
       });
-      if (held) {
-        // A locked joint stays at its start, within its limits, as a rigid joint would.
-        const at = start.map((v, k) => {
-          const l = limits[k];
-          return l ? Math.min(Math.max(v, l[0]), l[1]) : v;
-        });
-        joints.push({ id: jid, dofs, a, b, start: at, limits: at.map((v): [number, number] => [v, v]) });
-      } else joints.push({ id: jid, dofs, a, b, start, limits });
+      const from = ev.drive?.assembly === id && ev.drive.joint === jid ? ev.drive.from : undefined;
+      joints.push({
+        id: jid,
+        dofs,
+        a,
+        b,
+        start,
+        limits,
+        ...(held ? { held: true } : {}),
+        ...(from ? { from: dofs.map((dof, k) => from[dof] ?? (start[k] as number)) } : {}),
+      });
       jointRows.push(row);
     } catch (e) {
       pause(jid, e);
@@ -514,7 +530,22 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
     }
   }
 
-  const solved = solvePose({ bodies, nodes: solveNodes, joints, relations });
+  // A link a chain of earlier links already ties another way would leave its joints only 0: it pauses instead.
+  const conflicts = linkConflicts(
+    relations.map((r) => ({
+      id: r.id,
+      a: `${r.a.joint}:${r.a.dof}`,
+      b: `${r.b.joint}:${r.b.dof}`,
+      ratio: r.ratio,
+    })),
+  );
+  for (const [rid, chain] of conflicts)
+    ev.pauses.push({
+      feature: rid,
+      message: `the motion link conflicts with others: through them its second joint already moves ${Number(chain.ratio.toPrecision(6))} × its first`,
+    });
+  const kept = relations.filter((r) => !conflicts.has(r.id));
+  const solved = solvePose({ bodies, nodes: solveNodes, joints, relations: kept });
   for (const unsatisfied of solved.unsatisfied) {
     ev.pauses.push({
       feature: unsatisfied,
@@ -546,6 +577,19 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
     activePosition: active,
     exploded: new Map(),
   };
+  result.frameAt = (frame: Json, read: ValueEvaluator) => {
+    const node = nodeOf(frame);
+    const where: Where = { ev: { ...ev, values: read }, part: node ? view(node.variant, node.steps) : ground };
+    const local = fromFrame(frameOf(where, frame));
+    return node ? compose(node.placement, local) : local;
+  };
+  const driven = ev.drive?.assembly === id ? joints.find((j) => j.id === ev.drive?.joint) : undefined;
+  if (driven)
+    result.drive = {
+      joint: driven.id,
+      closed: solved.unsatisfied.length === 0,
+      stops: solved.stops.filter((s) => s.joint === driven.id).map(({ dof, by }) => ({ dof, by })),
+    };
   ordered.forEach((n, ordinal) => {
     try {
       const source: Placeable = n.steps.length === 1 ? n.variant.result : view(n.variant, n.steps.slice(0, -1));
