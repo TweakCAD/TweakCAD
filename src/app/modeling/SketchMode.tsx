@@ -103,6 +103,8 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
     const { app, editor } = services;
     let cancelled = false;
     let opened: SketchSession | null = null;
+    // Fit All and Home frame the open sketch's curves with the model.
+    let unframe: () => void = () => undefined;
     const group = new THREE.Group();
     group.name = 'sketch session';
     viewport.getScene().add(group);
@@ -138,6 +140,7 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
         return;
       }
       opened = s;
+      unframe = viewport.frameToo(() => s.extent());
       beginSketchEditing(services.scheduler);
       setSession(s);
       sessions.setState({ session: s });
@@ -155,6 +158,7 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
         closeSketchSession(opened, services.scheduler);
         void selectRegions(services, part, feature, points);
       }
+      unframe();
       setSession(null);
       sessions.setState({ session: null });
       viewport.getScene().remove(group);
