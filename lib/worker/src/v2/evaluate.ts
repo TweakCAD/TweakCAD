@@ -21,6 +21,7 @@ import {
   FeaturePause,
   builderFor,
   type BuildContext,
+  type Drive,
   type Evaluation,
   type Json,
   type PartResult,
@@ -108,6 +109,8 @@ export interface EvaluateOptions {
    * preview that shows the part at its rollback). Undefined builds it all.
    */
   until?: (part: string) => number | undefined;
+  /** The joint an editor drives: its assembly's solve holds it at its state. */
+  drive?: Drive;
 }
 
 /**
@@ -238,6 +241,7 @@ export function evaluateDocument(doc: Json, kernel: OcctKernel, options: Evaluat
     warnings: [],
     outOfDate: [],
     ...(options.placements ? { placements: options.placements } : {}),
+    ...(options.drive ? { drive: options.drive } : {}),
   };
   const unread = readerPauses(doc, options.diagnostics ?? readDocument(doc).diagnostics);
   // A part another part derives from builds first; the dependency graph decides, not the table order (10).

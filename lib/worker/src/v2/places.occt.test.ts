@@ -297,6 +297,83 @@ describe('the midplane, faceAxis and center modes', () => {
     expect(frame.normal).toEqual(close([0, 0, 1]));
   });
 
+  it('puts a faceCenter frame at the centre of a flat face, wherever the face is, and pauses on a curved one', () => {
+    const at = (x: number, y: number) => {
+      const d = new DocBuilder();
+      box(d, 20, 20, 10);
+      cylinder(d, 5, 20, { at: [x, y, 1] });
+      const top = recordOf(d, faceAt(2, 11));
+      const side = recordOf(d, faceAt(0, 10));
+      const wall = recordOf(d, (e, ev) => e.kind === 'face' && ev.adapter.measures(e.key).surface === 'cylinder');
+      const pin = frameFeature(d, attach(d, 'faceCenter', [top]));
+      const wide = frameFeature(d, attach(d, 'faceCenter', [side]));
+      const curved = frameFeature(d, attach(d, 'faceCenter', [wall]));
+      const ev = run(d);
+      const frames = ev.parts.get(d.partId)?.construction;
+      return { ev, pin: frames?.get(pin)?.frame, wide: frames?.get(wide)?.frame, curved };
+    };
+    // A pin's top face: its centre, z its outward normal; moved, the frame moves with it.
+    for (const [x, y] of [
+      [3, 4],
+      [24, -7],
+    ] as const) {
+      const { pin } = at(x, y);
+      expect(pin?.origin).toEqual(close([x, y, 11]));
+      expect(pin?.normal).toEqual(close([0, 0, 1]));
+    }
+    const { ev, wide, curved } = at(3, 4);
+    expect(wide?.origin).toEqual(close([10, 0, 0]));
+    expect(wide?.normal).toEqual(close([1, 0, 0]));
+    expect(ev.pauses).toEqual([{ feature: curved, message: expect.stringMatching(/not flat/) }]);
+  });
+
+  it('takes an arc as a point at its centre: a boss whose rim an arm joined over it cuts open', () => {
+    const d = new DocBuilder();
+    // A boss of radius 5 from z 0 to 2, an arm 4 wide standing out of it level with its top: the rim is an arc.
+    cylinder(d, 5, 2, { at: [3, 4, 1] });
+    box(d, 4, 40, 2, { at: [3, 27, 1], op: 'join' });
+    const arc = recordOf(d, (e, ev) => {
+      const m = ev.adapter.measures(e.key);
+      return e.kind === 'edge' && m.curve === 'circle' && m.center === undefined && (m.bbox?.[0][2] ?? 0) > 1;
+    });
+    const top = recordOf(d, faceAt(2, 2));
+    const atCentre = d.feature('core.constructionPoint', { frame: attach(d, 'point', [arc]) });
+    const onTop = frameFeature(d, attach(d, 'planeAtPoint', [top, arc]));
+    const ev = run(d);
+    expect(ev.pauses).toEqual([]);
+    const frames = ev.parts.get(d.partId)?.construction;
+    expect(frames?.get(atCentre)?.frame.origin).toEqual(close([3, 4, 2]));
+    expect(frames?.get(onTop)?.frame.origin).toEqual(close([3, 4, 2]));
+    expect(frames?.get(onTop)?.frame.normal).toEqual(close([0, 0, 1]));
+  });
+
+  it('puts an edgeMidpoint frame at the middle of a straight edge, z along it, and pauses on a curved one', () => {
+    const at = (width: number) => {
+      const d = new DocBuilder();
+      box(d, width, 20, 10);
+      cylinder(d, 5, 20, { at: [40, 0, 0] });
+      // The top edge along y on the +x side, wherever the side goes.
+      const edge = recordOf(d, (e, ev) => {
+        const m = ev.adapter.measures(e.key);
+        const mid = m.midpoint as number[] | undefined;
+        return e.kind === 'edge' && m.curve === 'line' && !!mid && Math.abs(mid[0] - width / 2) < 1e-9 && mid[2] > 4;
+      });
+      const rim = recordOf(d, (e, ev) => e.kind === 'edge' && ev.adapter.measures(e.key).curve === 'circle');
+      const mid = frameFeature(d, attach(d, 'edgeMidpoint', [edge]));
+      const curved = frameFeature(d, attach(d, 'edgeMidpoint', [rim]));
+      const ev = run(d);
+      const frames = ev.parts.get(d.partId)?.construction;
+      return { ev, mid: frames?.get(mid)?.frame, curved };
+    };
+    for (const width of [20, 36]) {
+      const { mid } = at(width);
+      expect(mid?.origin).toEqual(close([width / 2, 0, 5]));
+      expect(mid?.normal).toEqual(close([0, 1, 0]));
+    }
+    const { ev, curved } = at(20);
+    expect(ev.pauses).toEqual([{ feature: curved, message: expect.stringMatching(/not straight/) }]);
+  });
+
   it('puts a center point at the centre of a circular edge or a sphere, and pauses on a flat face', () => {
     const d = new DocBuilder();
     cylinder(d, 5, 20, { at: [3, 4, 1] });

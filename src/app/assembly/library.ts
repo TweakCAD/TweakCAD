@@ -5,7 +5,7 @@
  * values its public parameters take (6.4 insertion overrides): as an
  * instance in an assembly, or derived into a part (11.1).
  */
-import { GRAMMAR, isPlainObject, nameHash } from '@tweakcad/format';
+import { GRAMMAR, isPlainObject, nameHash, textLiteral } from '@tweakcad/format';
 import {
   withDefaultUnit,
   type Doc,
@@ -188,7 +188,7 @@ export function rowOverrides(
       {
         value: {
           target: { parameter: { id: c.input.id } },
-          def: { expr: { text: JSON.stringify(row), grammar: GRAMMAR, refs: {} } },
+          def: { expr: { text: textLiteral(row), grammar: GRAMMAR, refs: {} } },
         },
       },
     ];
@@ -269,7 +269,7 @@ export function insertComponentCommands(
       fixed: { placement: literal(editor, 'placement(vector(0 mm, 0 mm, 0 mm), rotate(vector(0, 0, 1), 0 deg))') },
     },
     operation: {
-      op: literal(editor, JSON.stringify(operation)),
+      op: literal(editor, textLiteral(operation)),
       targets: { all: {} },
       keepTools: literal(editor, 'false'),
     },

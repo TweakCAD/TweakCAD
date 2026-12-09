@@ -1,13 +1,13 @@
 /**
  * The Joint panel: a joint kind, then where the first and the second instance
- * join (a flat face's centre, a round face's axis, a round edge's centre, or
- * a default plane of the assembly), an offset and angle between them, and limits per degree of
+ * join (a flat face's centre, a round face's axis, a round edge's centre, a
+ * straight edge's midpoint, a vertex, or a default plane of the assembly), an offset and angle between them, and limits per degree of
  * freedom. The preview shows the second instance moved onto the first; OK
  * writes both joint origins and the joint, with the pose it solves to. Opened
  * on an existing joint (Edit Joint), it reads the joint back and rewrites
  * what changed.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link2 } from 'lucide-react';
 import type { PanelProps } from '../AppShell';
 import { useClicks, usePicking } from '../modeling/usePanel';
@@ -25,7 +25,7 @@ import {
 } from '../modeling/panelKit';
 import type { SelectionItem } from '../selection';
 import { JOINT_KINDS, DOF_LABELS, assemblyOf, instanceAt, instanceLabel, jointLabel, type JointKind } from './assembly';
-import { jointCommands, jointEnd, newJointForm, readJoint, type JointForm } from './joints';
+import { asBuiltOffset, builtOffset, jointCommands, jointEnd, newJointForm, readJoint, type JointForm } from './joints';
 import { useAssemblyPanel, type AssemblyPanelSpec } from './usePanel';
 import { H } from '../theme/hues';
 
@@ -38,7 +38,8 @@ const SPEC: AssemblyPanelSpec<JointForm> = {
   refusal: 'This joint was not made in the Joint panel; it can be driven, suppressed or deleted',
   build(editor, assembly, form) {
     const built = jointCommands(editor, assembly, form);
-    if (!built.ok) return { ok: false, message: built.message, quiet: !form.a || !form.b };
+    if (!built.ok)
+      return { ok: false, message: built.message, quiet: !form.a || !form.b || (!!form.asBuilt && !builtOffset(form)) };
     const asm = assemblyOf(editor.document, assembly);
     const label = form.editing
       ? `Edit ${asm ? jointLabel(asm, form.editing.joint) : 'joint'}`
@@ -55,7 +56,7 @@ export function JointPanel(props: PanelProps) {
   // An edited joint has both ends: a click replaces the first until another end is armed.
   const [armed, setArmed] = useState<'a' | 'b'>('a');
   const [hint, setHint] = useState<string | null>(null);
-  usePicking(services, { kinds: ['face', 'edge', 'standard'], standardPlanes: true });
+  usePicking(services, { kinds: ['face', 'edge', 'vertex', 'standard'], standardPlanes: true });
 
   useClicks(services, viewport, (item: SelectionItem | null) => {
     if (!panel || !item) return;
@@ -75,6 +76,26 @@ export function JointPanel(props: PanelProps) {
       if (slot === 'a') setArmed('b');
     });
   });
+
+  // As built: once both ends are picked, the second end's offset is worked out from where the parts stand.
+  const pending = panel?.form.asBuilt && panel.form.a && panel.form.b && !builtOffset(panel.form) ? panel.form : null;
+  useEffect(() => {
+    if (!panel || !pending?.a || !pending.b) return;
+    const { a, b } = pending;
+    let live = true;
+    // An edited joint keeps its values: the offset keeps the parts where they stand at them.
+    const edited = pending.editing ? { joint: pending.editing.joint, kind: pending.kind } : undefined;
+    void asBuiltOffset(services, panel.assembly, a, b, edited).then((r) => {
+      if (!live) return;
+      if (r.ok) panel.update({ built: { a, b, offset: r.offset } });
+      else setHint(r.message);
+    });
+    return () => {
+      live = false;
+    };
+    // Worked out again only when the picks or the option change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending?.a, pending?.b]);
 
   if (!panel) return null;
   const { form } = panel;
@@ -102,7 +123,7 @@ export function JointPanel(props: PanelProps) {
         armed={armed === 'a'}
         onArm={() => setArmed('a')}
         onRemove={() => panel.update({ a: null })}
-        empty="Click a face or a round edge"
+        empty="Click a face, an edge or a vertex"
       />
       <PickList
         label="Component 2"
@@ -113,26 +134,31 @@ export function JointPanel(props: PanelProps) {
         onRemove={() => panel.update({ b: null })}
         empty="Click where it joins the first"
       />
-      <Check
-        label="Face to face"
-        checked={form.flip}
-        bound={form.editing && form.flip === form.editing.read.flip ? (form.editing.read.flipBound ?? null) : null}
-        onChange={(flip) => panel.update({ flip })}
-      />
-      <ExprField
-        label="Offset"
-        value={form.offset}
-        unit="mm"
-        onChange={(offset) => panel.update({ offset })}
-        onEnter={panel.confirm}
-      />
-      <ExprField
-        label="Angle"
-        value={form.angle}
-        unit="°"
-        onChange={(angle) => panel.update({ angle })}
-        onEnter={panel.confirm}
-      />
+      <Check label="As built" checked={!!form.asBuilt} onChange={(asBuilt) => panel.update({ asBuilt })} />
+      {!form.asBuilt && (
+        <>
+          <Check
+            label="Face to face"
+            checked={form.flip}
+            bound={form.editing && form.flip === form.editing.read.flip ? (form.editing.read.flipBound ?? null) : null}
+            onChange={(flip) => panel.update({ flip })}
+          />
+          <ExprField
+            label="Offset"
+            value={form.offset}
+            unit="mm"
+            onChange={(offset) => panel.update({ offset })}
+            onEnter={panel.confirm}
+          />
+          <ExprField
+            label="Angle"
+            value={form.angle}
+            unit="°"
+            onChange={(angle) => panel.update({ angle })}
+            onEnter={panel.confirm}
+          />
+        </>
+      )}
       {dofs.length > 0 && (
         <div style={styles.section}>
           <div style={styles.sectionLabel}>Limits</div>

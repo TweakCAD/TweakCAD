@@ -19,7 +19,7 @@ import { ALL_PICKS, ModelScene } from './ModelScene';
 import { diffuseMatcap, isMetal, type BodyMaterial } from './bodyMaterial';
 import { HOUSE_LOOK, type SceneLook } from './look';
 import { SCENE_PALETTES } from '../theme/scene';
-import { DEFAULT_BODY_COLORS } from './style';
+import { CONSTRUCTION_PLANE_SIZE, DEFAULT_BODY_COLORS } from './style';
 
 /** Whether a body material glows, under either shading. */
 const glows = (m: BodyMaterial) => (isMetal(m) ? m.glow.getHex() > 0 : m.emissiveIntensity > 0);
@@ -421,6 +421,43 @@ describe('ModelScene', { timeout: 60_000 }, () => {
     expect(geometryOf(own)).not.toBe(first);
     expect(disposed).toBe(1);
     own.dispose();
+  });
+});
+
+describe('ModelScene framing a part with no bodies', { timeout: 60_000 }, () => {
+  it('frames the sketches and construction planes it shows, and the standard planes when it shows nothing', () => {
+    const d = new DocBuilder();
+    d.sketch('xz', (x) => x.rect(-35, -30, 70, 60));
+    const raised = d.sketch('xz', (x) => x.rect(-43, -36, 86, 72), 100);
+    d.feature('core.constructionPlane', {
+      frame: {
+        attach: {
+          support: [{ standard: { name: 'xz' } }],
+          mode: d.val('"plane"'),
+          offset: d.val('placement(vector(0 mm, 0 mm, 165 mm), rotate(vector(1, 0, 0), 0 deg))'),
+          flip: d.val('false'),
+        },
+      },
+    });
+    const display = service.evaluate(d.document());
+    expect(display.pauses).toEqual([]);
+    const scene = new ModelScene();
+    scene.setDisplay(display, { part: d.partId });
+    expect(scene.bodiesBox().isEmpty()).toBe(true);
+    const box = scene.framingBox();
+    expect(box.min.y).toBeCloseTo(0, 1);
+    expect(box.max.y).toBeCloseTo(165, 1);
+    expect(box.max.x).toBeGreaterThanOrEqual(43);
+
+    // A sketch not drawn is not framed.
+    scene.setMode({ ghost: false, hiddenSketch: raised.feature });
+    expect(scene.shownBox().max.x).toBeCloseTo(CONSTRUCTION_PLANE_SIZE / 2, 3);
+
+    // Nothing shown: the standard planes, for the scale of an empty part.
+    const empty = new ModelScene();
+    empty.setDisplay(service.evaluate(new DocBuilder().document()), { part: d.partId });
+    expect(empty.shownBox().isEmpty()).toBe(true);
+    expect(empty.framingBox().isEmpty()).toBe(false);
   });
 });
 

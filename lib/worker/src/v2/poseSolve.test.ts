@@ -128,6 +128,168 @@ describe('the pose solve', () => {
     expect(stuck.values).toEqual([[0], [5]]);
   });
 
+  it('drives a joint of a closed loop to the value held, the loop closing around it (a Scotch yoke)', () => {
+    const r = Math.SQRT1_2;
+    // z along the world's x, and x along the world's y.
+    const alongX: Rigid = { position: [0, 0, 0], rotation: [0, r, 0, r] };
+    const slotY = (x: number): Rigid => ({ position: [x, 0, 0], rotation: [0, 0, r, r] });
+    const yoke = (theta: number, slide: [number, number] | null = null, held = true): SolveInput => {
+      const t = (47.25 * Math.PI) / 180;
+      return {
+        bodies: [
+          { stored: IDENTITY, grounded: false },
+          { stored: IDENTITY, grounded: false },
+        ],
+        nodes: [0, 1].map((body) => ({ body, offset: IDENTITY })),
+        joints: [
+          { ...revolute('crank', { node: null, frame: IDENTITY }, { node: 0, frame: IDENTITY }, theta), held },
+          {
+            id: 'slider',
+            dofs: ['tz'],
+            a: { node: null, frame: alongX },
+            b: { node: 1, frame: alongX },
+            start: [20 * Math.cos(t)],
+            limits: [slide],
+          },
+          {
+            id: 'pin',
+            dofs: ['tx', 'rz'],
+            a: { node: 1, frame: slotY(0) },
+            b: { node: 0, frame: slotY(20) },
+            start: [20 * Math.sin(t), 47.25],
+            limits: [null, null],
+          },
+        ],
+        relations: [],
+      };
+    };
+    for (const theta of [0, 90, 180, -135]) {
+      const out = solvePose(yoke(theta));
+      expect(out.unsatisfied).toEqual([]);
+      expect(out.values[0]?.[0]).toBe(theta);
+      expect(out.values[1]?.[0]).toBeCloseTo(20 * Math.cos((theta * Math.PI) / 180), 9);
+      expect(out.stops).toEqual([]);
+    }
+    // Without the hold, the loop closes by moving every joint as little as it can, the crank too.
+    expect(solvePose(yoke(0, null, false)).values[0]?.[0]).not.toBeCloseTo(0, 3);
+    // A crank angle the slider's limits keep the loop from closing at: nothing moves, and the solve says so.
+    const out = solvePose(yoke(0, [-10, 10]));
+    expect(out.unsatisfied.length).toBeGreaterThan(0);
+    expect(out.values[0]?.[0]).toBe(0);
+  });
+
+  it('drives a crank-slider through a half turn on the branch it is in, stepping from where the crank was', () => {
+    // A 20 mm crank about the origin, a 60 mm rod, a piston sliding along x: x = 20 cos θ + √(60² − 20² sin² θ).
+    const alongX: Rigid = { position: [0, 0, 0], rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2] };
+    const piston = (theta: number) => {
+      const t = (theta * Math.PI) / 180;
+      return 20 * Math.cos(t) + Math.sqrt(3600 - 400 * Math.sin(t) ** 2);
+    };
+    const input = (theta: number, from?: number): SolveInput => ({
+      bodies: [0, 1, 2].map(() => ({ stored: IDENTITY, grounded: false })),
+      nodes: [0, 1, 2].map((body) => ({ body, offset: IDENTITY })),
+      joints: [
+        {
+          ...revolute('crank', { node: null, frame: IDENTITY }, { node: 0, frame: IDENTITY }, theta),
+          held: true,
+          ...(from !== undefined ? { from: [from] } : {}),
+        },
+        revolute('pin', { node: 0, frame: at(20) }, { node: 1, frame: IDENTITY }, 0),
+        revolute('wrist', { node: 1, frame: at(60) }, { node: 2, frame: IDENTITY }, 0),
+        {
+          id: 'piston',
+          dofs: ['tz'],
+          a: { node: null, frame: alongX },
+          b: { node: 2, frame: alongX },
+          start: [80],
+          limits: [null],
+        },
+      ],
+      relations: [],
+    });
+    // From 0°, in one jump to 180° the closing can land on the other branch; stepping from 0° keeps the piston on its side.
+    const out = solvePose(input(180, 0));
+    expect(out.unsatisfied).toEqual([]);
+    expect(out.values[0]?.[0]).toBe(180);
+    expect(out.values[3]?.[0]).toBeCloseTo(piston(180), 9);
+    const quarter = solvePose(input(90, 0));
+    expect(quarter.values[3]?.[0]).toBeCloseTo(piston(90), 9);
+  });
+
+  it('drives the piston of a crank-slider out of its dead centre, the crank turning the positive way', () => {
+    // At the dead centre (crank 0°, piston 80 mm out) the piston does not move to first order as the crank turns.
+    const alongX: Rigid = { position: [0, 0, 0], rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2] };
+    const drive = (x: number): SolveInput => ({
+      bodies: [0, 1, 2].map(() => ({ stored: IDENTITY, grounded: false })),
+      nodes: [0, 1, 2].map((body) => ({ body, offset: IDENTITY })),
+      joints: [
+        revolute('crank', { node: null, frame: IDENTITY }, { node: 0, frame: IDENTITY }, 0),
+        revolute('pin', { node: 0, frame: at(20) }, { node: 1, frame: IDENTITY }, 0),
+        revolute('wrist', { node: 1, frame: at(60) }, { node: 2, frame: IDENTITY }, 0),
+        {
+          id: 'piston',
+          dofs: ['tz'],
+          a: { node: null, frame: alongX },
+          b: { node: 2, frame: alongX },
+          start: [x],
+          limits: [null],
+          held: true,
+          from: [80],
+        },
+      ],
+      relations: [],
+    });
+    // x = 20 cos θ + √(60² − 20² sin² θ) = 50 at θ = ±110.5°, the positive one the way taken.
+    const out = solvePose(drive(50));
+    expect(out.unsatisfied).toEqual([]);
+    expect(out.values[3]?.[0]).toBe(50);
+    const theta = ((out.values[0]?.[0] as number) * Math.PI) / 180;
+    expect(theta).toBeGreaterThan(0);
+    expect(20 * Math.cos(theta) + Math.sqrt(3600 - 400 * Math.sin(theta) ** 2)).toBeCloseTo(50, 9);
+    // Past the other end of its travel (40 mm), and past the dead centre: out of reach either way.
+    expect(solvePose(drive(30)).unsatisfied.length).toBeGreaterThan(0);
+    expect(solvePose(drive(90)).unsatisfied.length).toBeGreaterThan(0);
+  });
+
+  it("stops a held joint where its own limit or a linked joint's limit stops it", () => {
+    const screw = revolute('screw', { node: 0, frame: IDENTITY }, { node: 1, frame: IDENTITY }, 7200);
+    const jaw: SolveJoint = {
+      id: 'jaw',
+      dofs: ['tz'],
+      a: { node: 0, frame: IDENTITY },
+      b: { node: 2, frame: IDENTITY },
+      start: [0],
+      limits: [[-10, 30]],
+    };
+    const vise = (rz: number, held: 'screw' | 'jaw' | null): SolveInput => ({
+      bodies: [
+        { stored: IDENTITY, grounded: true },
+        { stored: IDENTITY, grounded: false },
+        { stored: IDENTITY, grounded: false },
+      ],
+      nodes: [0, 1, 2].map((body) => ({ body, offset: IDENTITY })),
+      joints: [
+        { ...screw, start: [rz], held: held === 'screw' },
+        { ...jaw, start: [held === 'jaw' ? 50 : 0], held: held === 'jaw' },
+      ],
+      relations: [{ id: 'lead', a: { joint: 0, dof: 0 }, b: { joint: 1, dof: 0 }, ratio: 1.75 / 360 }],
+    });
+    const driven = solvePose(vise(7200, 'screw'));
+    expect(driven.unsatisfied).toEqual([]);
+    expect(driven.values[0]?.[0]).toBeCloseTo(30 / (1.75 / 360), 9);
+    expect(driven.values[1]?.[0]).toBeCloseTo(30, 9);
+    expect(driven.stops).toEqual([{ joint: 'screw', dof: 'rz', by: 'jaw' }]);
+    // Driving the jaw past its own limit stops it there, and the screw follows it.
+    const jawDriven = solvePose(vise(0, 'jaw'));
+    expect(jawDriven.values[1]?.[0]).toBe(30);
+    expect(jawDriven.values[0]?.[0]).toBeCloseTo(30 / (1.75 / 360), 9);
+    expect(jawDriven.stops).toEqual([{ joint: 'jaw', dof: 'tz', by: 'jaw' }]);
+    // Not held, a start past the linked limit starts at it, so the link holds.
+    const free = solvePose(vise(7200, null));
+    expect(free.unsatisfied).toEqual([]);
+    expect(free.values[1]?.[0]).toBeCloseTo(30, 9);
+  });
+
   it('moves a copy with its seed', () => {
     const shift = (p: Rigid): Rigid => ({ ...p, position: [p.position[0] + 100, p.position[1], p.position[2]] });
     const back = (p: Rigid): Rigid => ({ ...p, position: [p.position[0] - 100, p.position[1], p.position[2]] });

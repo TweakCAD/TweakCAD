@@ -2,7 +2,16 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Editor, seededIds, type Json } from '@tweakcad/editor';
 import { newDocument } from './document';
-import { addConfiguration, addParameter, parametersOf, type ParameterView } from './parameters';
+import {
+  addConfiguration,
+  addConfigurationRow,
+  addParameter,
+  configurationsOf,
+  parametersOf,
+  setActiveConfiguration,
+  setConfigurationOverride,
+  type ParameterView,
+} from './parameters';
 import { AddParameterRow, ParameterRow } from './ParametersDialog';
 
 function setup() {
@@ -53,6 +62,26 @@ describe('the parameters dialog', () => {
     );
     expect(html).not.toContain('kind"');
     expect(html).not.toContain('Options:');
+  });
+
+  it("shows the active configuration's value of a parameter it sets, marked, and edited in the configurations table", () => {
+    const { editor, part } = setup();
+    addParameter(editor, { part }, 'phoneT', 'length', '11');
+    addConfiguration(editor, part);
+    addConfigurationRow(editor, configurationsOf(editor.document, part)[0]!, 'L');
+    const phoneT = () => parametersOf(editor.document, { part }).find((p) => p.name === 'phoneT')!;
+    setConfigurationOverride(editor, part, configurationsOf(editor.document, part)[0]!, 'L', phoneT(), '14');
+    const row = () =>
+      table(<ParameterRow editor={editor} doc={editor.document} scope={{ part }} p={phoneT()} run={run} ask={ask} />);
+    // Default overrides nothing: the parameter's own value, editable.
+    expect(row()).toMatch(/aria-label="phoneT value"[^>]*value="11"/);
+    expect(row()).toContain('11 mm</td>');
+    setActiveConfiguration(editor, configurationsOf(editor.document, part)[0]!, 'L');
+    const html = row();
+    expect(html).not.toMatch(/<input[^>]*aria-label="phoneT value"/);
+    expect(html).toContain('aria-label="Set by configuration L"');
+    expect(html).toMatch(/>14<\/span>/);
+    expect(html).toContain('14 mm</td>');
   });
 
   it('adds with Pub, a suggested name, the unit and a description', () => {

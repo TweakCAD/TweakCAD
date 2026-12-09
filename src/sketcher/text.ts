@@ -5,7 +5,14 @@
  * layout), so the editor solves, draws and writes fates for them.
  */
 import type { Font } from 'opentype.js';
-import { contentHash, isPlainObject, nameHash, type SolvedCurve, type ValueEvaluator } from '@tweakcad/format';
+import {
+  contentHash,
+  isPlainObject,
+  nameHash,
+  textLiteral,
+  type SolvedCurve,
+  type ValueEvaluator,
+} from '@tweakcad/format';
 import type { Doc, Json } from '@tweakcad/editor';
 import { fontOf, layoutText, type TextPlacement } from '@tweakcad/worker/src/v2/sketchText';
 import { table, type P2, type RowMaker } from './rows';
@@ -144,7 +151,7 @@ export function textRow(make: RowMaker, options: { string: string; library: stri
   const [x, y] = options.at;
   return {
     id: make.id('txt'),
-    string: make.value(JSON.stringify(options.string)),
+    string: make.value(textLiteral(options.string)),
     font: {
       id: make.id('val'),
       def: { expr: { text: 'typeface', grammar: 1, refs: { typeface: { library: { id: options.library } } } } },

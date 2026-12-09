@@ -25,6 +25,7 @@ import type {
   Measured,
   PickOutline,
   PickTarget,
+  Placement,
   ResolveScope,
   BomLine,
   Resolved,
@@ -60,8 +61,17 @@ export interface AppServiceClient extends Evaluator, PickClient {
   exportFile(format: ExportFormat, scope: ExportScope, options?: ExportOptions): Promise<Uint8Array>;
   exportFreeCad(): Promise<FcstdExport>;
   billOfMaterials(assembly?: string): Promise<BomLine[]>;
-  /** A model entity kind and measures (9.7), and a planar face's `outerCentroid` (holes filled); null for anything else. */
-  properties(key: Key): Promise<{ kind: string; measures: Measures; outerCentroid?: Vec3 } | null>;
+  /**
+   * A model entity kind and measures (9.7), a planar face's `outerCentroid`
+   * (holes filled), and a circular edge's `circle` (an arc's too); null for
+   * anything else.
+   */
+  properties(key: Key): Promise<{
+    kind: string;
+    measures: Measures;
+    outerCentroid?: Vec3;
+    circle?: { center: Vec3; axis: Vec3; radius: number };
+  } | null>;
   /** A shown body's volume, surface area, centre of mass and bounding box; absent where the client cannot read them. */
   bodyMeasures?(key: Key): Promise<BodyMeasures | null>;
   /** A measure between picked keys (6.3), in base units. */
@@ -80,6 +90,8 @@ export interface AppServiceClient extends Evaluator, PickClient {
   externalCurves(key: Key, mode: 'project' | 'intersect', frame: FrameDisplay): Promise<ExternalCandidates>;
   /** The faces an edge or vertex of the shown evaluation lies on. */
   neighbours?(key: Key): Promise<Key[]>;
+  /** Attached frames of an assembly where its instances stand (not where a panel's preview solved them); absent where the client cannot resolve them. */
+  assemblyFrames?(assembly: string, frames: unknown[]): Promise<(Placement | null)[]>;
   /** Re-captures contexts of a document (12.4) apart from the shown evaluation. */
   updateContexts?(
     doc: unknown,

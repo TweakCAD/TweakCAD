@@ -30,9 +30,10 @@ import {
   rowsOf,
 } from './assembly';
 import { commitSolved } from './commit';
+import { addParameter, parametersOf, setParameterText } from '../parameters';
 import { followContextUpdates, inContextPick, contextsOf } from './contexts';
 import { buildDerive, newDeriveForm } from './derive';
-import { jointCommands, jointEnd, newJointForm, jointsOf, readJoint } from './joints';
+import { asBuiltOffset, jointCommands, jointEnd, newJointForm, jointsOf, readJoint } from './joints';
 import { writeMultiHole } from './multiHole';
 import { jointValues } from './pose';
 import { jointTimelineRows } from './jointActions';
@@ -42,7 +43,7 @@ import { planeProblem, sketchOn } from '../modeling/commands';
 import { sketchesOf } from '../modeling/profiles';
 import { embedDocument, insertComponentCommands, overridesFrom, publicParameters } from './library';
 import { Editor, saveDocument } from '@tweakcad/editor';
-import { partView } from '../features';
+import { partOf, partView } from '../features';
 import { setPartsVisible } from '../attributes';
 import {
   addConfiguration,
@@ -84,6 +85,7 @@ function client(): AppServiceClient {
     externalCurves: (key, mode, frame) => Promise.resolve(service.externalCurves(key, mode, frame)),
     neighbours: (key) => Promise.resolve(service.neighbours(key)),
     updateContexts: (doc, requests, options) => Promise.resolve(service.updateContexts(doc as Json, requests, options)),
+    assemblyFrames: (assembly, frames) => Promise.resolve(service.assemblyFrames(assembly, frames as Json[])),
   };
 }
 
@@ -138,6 +140,43 @@ function faceOf(
   const hit = raycast(d, d.parts[part] as number, origin, direction);
   if (!hit) throw new Error('no face there');
   return hit.key;
+}
+
+/** The first entity of `kind` on a part's definition whose measures `test` holds for. */
+function entityOf(
+  d: Display,
+  part: string,
+  kind: 'edge' | 'vertex',
+  test: (m: { curve?: string; center?: number[]; midpoint?: number[]; point?: number[]; bbox?: number[][] }) => boolean,
+): number {
+  const definition = d.parts[part];
+  const found = d.entities.find(
+    (e) =>
+      e?.kind === kind &&
+      'definition' in e.scope &&
+      e.scope.definition === definition &&
+      test((service.properties(e.key)?.measures ?? {}) as Parameters<typeof test>[0]),
+  );
+  if (!found) throw new Error(`no such ${kind}`);
+  return found.key;
+}
+
+/** A cylinder of a part draft: `radius` and `height` along z, centred on `at`. */
+function cylinderIn(
+  d: Docs,
+  part: { add(f: Json): string },
+  radius: string,
+  height: string,
+  at: [number, number, number],
+  op: string,
+) {
+  return part.add(
+    d.feature('core.primitive', {
+      shape: { cylinder: { radius: d.val(radius), height: d.val(height) } },
+      frame: d.fixedFrame(at),
+      operation: { op: d.val(`"${op}"`), targets: { all: {} }, keepTools: d.flag(false) },
+    }),
+  );
 }
 
 /** Bore faces of a part: cylinders, with their centroid and radius. */
@@ -643,7 +682,9 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     expect(Math.hypot(areaCentre[0] as number, areaCentre[1] as number)).toBeGreaterThan(0.01);
     const a = await jointEnd(s, { key: nutTop, instance: { assembly, index: 1 } }, 'Nut:1');
     if ('problem' in a) throw new Error(a.problem);
-    expect(a).toMatchObject({ mode: 'face', centre: [expect.closeTo(0, 6), expect.closeTo(0, 6)] });
+    // Attached at the face's centre, found again at each build: no point of the plane is stored.
+    expect(a).toMatchObject({ mode: 'face' });
+    expect(a.centre).toBeUndefined();
 
     // The block's bore: a round face, whose end lies on its axis.
     const bore = faceOf(shown, block.id, [0, 0, 5], [1, 0, 0]);
@@ -667,6 +708,298 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
       a: { mode: 'axis', index: 0 },
       b: { mode: 'face', index: 1 },
     });
+    s.dispose();
+  });
+
+  it('joins two parts as built: nothing moves, the joint starts at 0, and it reads back and drives from there', async () => {
+    const { s, base, arm } = await boot();
+    const made = newAssemblyCommands(s.editor, 'Assembly 1', [base]);
+    expect(await commitSolved(s, 'New Assembly', made.commands)).toEqual({ ok: true });
+    const assembly = made.assembly;
+    // The arm off to the side, raised and turned 30 degrees about z.
+    const turn = Math.PI / 12;
+    const where: Placement = { position: [100, 20, 30], rotation: [0, 0, Math.sin(turn), Math.cos(turn)] };
+    const row = instanceRow(s.editor, { part: { id: arm } }, { placement: where });
+    const insert = [{ type: 'addAssemblyRow' as const, assembly, table: 'instances', row }];
+    expect(await commitSolved(s, 'Insert Arm', insert)).toEqual({ ok: true });
+    let d = await settled(s);
+    const top = faceOf(d, base, [10, 5, 50], [0, 0, -1]);
+    const under = faceOf(d, arm, [5, 2, -50], [0, 0, 1]);
+    const a = await jointEnd(s, { key: top, instance: { assembly, index: 0 } }, 'Base:1');
+    const b = await jointEnd(s, { key: under, instance: { assembly, index: 1 } }, 'Arm:1');
+    if ('problem' in a || 'problem' in b) throw new Error('no joint end');
+    const worked = await asBuiltOffset(s, assembly, a, b);
+    if (!worked.ok) throw new Error(worked.message);
+    const form = {
+      ...newJointForm(),
+      kind: 'slider' as const,
+      a,
+      b,
+      asBuilt: true,
+      built: { a, b, offset: worked.offset },
+    };
+    // Until the offset is worked out for these picks, the joint is not ready.
+    expect(jointCommands(s.editor, assembly, { ...form, built: { ...form.built, b: a } }).ok).toBe(false);
+    const built = jointCommands(s.editor, assembly, form);
+    if (!built.ok) throw new Error(built.message);
+    expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
+    d = await settled(s);
+    expect(d.pauses).toEqual([]);
+    const placed = stored(s, row.id as string);
+    expect(near(placed.position, where.position)).toBe(true);
+    expect(near(placed.rotation, where.rotation)).toBe(true);
+    const joint = built.joint;
+    expect(d.assemblies[0]?.joints[joint]?.tz).toBeCloseTo(0, 6);
+
+    // Edit Joint reads it back as built; an unchanged edit writes the joint row only.
+    const read = readJoint(s.editor.document, d, assembly, joint);
+    expect(read).toMatchObject({ kind: 'slider', asBuilt: true });
+    const same = jointCommands(s.editor, assembly, read!);
+    expect(same.ok && same.commands.map((c) => c.type)).toEqual(['editAssemblyRow']);
+
+    // The slide runs along the base's top normal, from where the arm stood.
+    const drive = [{ type: 'editAssemblyRow' as const, row: joint, set: { state: { tz: 10 } } }];
+    expect(await commitSolved(s, 'Drive', drive)).toEqual({ ok: true });
+    expect(near(stored(s, row.id as string).position, [100, 20, 40])).toBe(true);
+    s.dispose();
+  });
+
+  it('reads back an as-built joint whose second end is only shifted in its face, as a clip beside a rail end', async () => {
+    const { s, base, arm } = await boot();
+    const made = newAssemblyCommands(s.editor, 'Assembly 1', [base]);
+    expect(await commitSolved(s, 'New Assembly', made.commands)).toEqual({ ok: true });
+    const assembly = made.assembly;
+    // The arm's top (6 mm up its part) level with the base's top (10 mm), off its centre: two parallel faces.
+    const where: Placement = { position: [7, -3, 4], rotation: [0, 0, 0, 1] };
+    const row = instanceRow(s.editor, { part: { id: arm } }, { placement: where });
+    const insert = [{ type: 'addAssemblyRow' as const, assembly, table: 'instances', row }];
+    expect(await commitSolved(s, 'Insert Arm', insert)).toEqual({ ok: true });
+    let d = await settled(s);
+    const top = faceOf(d, base, [-20, -15, 50], [0, 0, -1]);
+    const armTop = faceOf(d, arm, [5, 2, 50], [0, 0, -1]);
+    const a = await jointEnd(s, { key: top, instance: { assembly, index: 0 } }, 'Base:1');
+    const b = await jointEnd(s, { key: armTop, instance: { assembly, index: 1 } }, 'Arm:1');
+    if ('problem' in a || 'problem' in b) throw new Error('no joint end');
+    const worked = await asBuiltOffset(s, assembly, a, b);
+    if (!worked.ok) throw new Error(worked.message);
+    const form = {
+      ...newJointForm(),
+      kind: 'slider' as const,
+      a,
+      b,
+      asBuilt: true,
+      built: { a, b, offset: worked.offset },
+    };
+    const built = jointCommands(s.editor, assembly, form);
+    if (!built.ok) throw new Error(built.message);
+    expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
+    d = await settled(s);
+    expect(near(stored(s, row.id as string).position, where.position)).toBe(true);
+    expect(readJoint(s.editor.document, d, assembly, built.joint)).toMatchObject({ kind: 'slider', asBuilt: true });
+    s.dispose();
+  });
+
+  it("keeps a part joined to a pin's top face on the pin when an edit moves the pin", async () => {
+    const d = new Docs(11);
+    const plate = d.part('Plate');
+    plate.box('60 mm', '40 mm', '10 mm', [0, 0, 5]);
+    const pinFeature = plate.box('6 mm', '6 mm', '10 mm', [20, 5, 15], 'join');
+    const arm = d.part('Arm');
+    arm.box('10 mm', '10 mm', '4 mm', [0, 0, 2]);
+    const { s } = await boot();
+    s.editor.store.replace(d.document({ part: { id: plate.id } }));
+    await settled(s);
+    const made = newAssemblyCommands(s.editor, 'Assembly 1', [plate.id]);
+    expect(await commitSolved(s, 'New Assembly', made.commands)).toEqual({ ok: true });
+    const assembly = made.assembly;
+    const row = instanceRow(
+      s.editor,
+      { part: { id: arm.id } },
+      { placement: { position: [80, 0, 0], rotation: [0, 0, 0, 1] } },
+    );
+    const insert = [{ type: 'addAssemblyRow' as const, assembly, table: 'instances', row }];
+    expect(await commitSolved(s, 'Insert Arm', insert)).toEqual({ ok: true });
+    let shown = await settled(s);
+    const pinTop = faceOf(shown, plate.id, [20, 5, 50], [0, 0, -1]);
+    const under = faceOf(shown, arm.id, [0, 0, -50], [0, 0, 1]);
+    const a = await jointEnd(s, { key: pinTop, instance: { assembly, index: 0 } }, 'Plate:1');
+    const b = await jointEnd(s, { key: under, instance: { assembly, index: 1 } }, 'Arm:1');
+    if ('problem' in a || 'problem' in b) throw new Error('no joint end');
+    const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'revolute', a, b });
+    if (!built.ok) throw new Error(built.message);
+    expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
+    expect(near(stored(s, row.id as string).position, [20, 5, 20])).toBe(true);
+
+    // The pin moves: the arm stays on its top face's centre.
+    const feature = rowsOf(partOf(s.editor.document, plate.id), 'timeline').find((f) => f.id === pinFeature) as Json;
+    const moved = (((feature.inputs as Json).frame as Json).fixed as Json).placement as Json;
+    const def = {
+      expr: { grammar: 1, refs: {}, text: 'placement(vector(-15 mm, 8 mm, 15 mm), rotate(vector(0, 0, 1), 0 deg))' },
+    };
+    expect(await commitSolved(s, 'Move pin', [{ type: 'setValueDef', value: moved.id as string, def }])).toEqual({
+      ok: true,
+    });
+    shown = await settled(s);
+    expect(shown.pauses).toEqual([]);
+    expect(near(stored(s, row.id as string).position, [-15, 8, 20])).toBe(true);
+    s.dispose();
+  });
+
+  it('joins at the centre of an arc: a boss whose rim an arm joined over it cuts open', async () => {
+    const d = new Docs(13);
+    const plate = d.part('Plate');
+    plate.box('60 mm', '40 mm', '10 mm', [0, 0, 5]);
+    // A boss of radius 5 on the plate's top, and an arm level with its top that runs out of it: its rim is an arc.
+    cylinderIn(d, plate, '5 mm', '2 mm', [20, 5, 11], 'join');
+    plate.box('4 mm', '20 mm', '2 mm', [20, 18, 11], 'join');
+    const arm = d.part('Arm');
+    arm.box('10 mm', '10 mm', '4 mm', [0, 0, 2]);
+    const { s } = await boot();
+    s.editor.store.replace(d.document({ part: { id: plate.id } }));
+    await settled(s);
+    const made = newAssemblyCommands(s.editor, 'Assembly 1', [plate.id]);
+    expect(await commitSolved(s, 'New Assembly', made.commands)).toEqual({ ok: true });
+    const assembly = made.assembly;
+    const row = instanceRow(
+      s.editor,
+      { part: { id: arm.id } },
+      { placement: { position: [80, 0, 0], rotation: [0, 0, 0, 1] } },
+    );
+    const insert = [{ type: 'addAssemblyRow' as const, assembly, table: 'instances', row }];
+    expect(await commitSolved(s, 'Insert Arm', insert)).toEqual({ ok: true });
+    const shown = await settled(s);
+    const arc = entityOf(
+      shown,
+      plate.id,
+      'edge',
+      (m) => m.curve === 'circle' && !m.center && (m.bbox?.[0]?.[2] ?? 0) > 11,
+    );
+    const under = faceOf(shown, arm.id, [0, 0, -50], [0, 0, 1]);
+    const a = await jointEnd(s, { key: arc, instance: { assembly, index: 0 } }, 'Plate:1');
+    const b = await jointEnd(s, { key: under, instance: { assembly, index: 1 } }, 'Arm:1');
+    if ('problem' in a || 'problem' in b) throw new Error('problem' in a ? a.problem : 'no second end');
+    expect(a).toMatchObject({ mode: 'circle', label: 'Circle of Plate:1' });
+    const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'revolute', a, b });
+    if (!built.ok) throw new Error(built.message);
+    expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
+    expect((await settled(s)).pauses).toEqual([]);
+    expect(near(stored(s, row.id as string).position, [20, 5, 12])).toBe(true);
+    s.dispose();
+  });
+
+  it('joins as built from a vertex to a straight edge, and stays on the edge when a parameter moves it', async () => {
+    const d = new Docs(17);
+    const plate = d.part('Plate');
+    const len = plate.parameter('len', '60 mm');
+    plate.box(len, '40 mm', '10 mm', [0, 0, 5]);
+    const arm = d.part('Arm');
+    arm.box('10 mm', '10 mm', '4 mm', [0, 0, 2]);
+    const { s } = await boot();
+    s.editor.store.replace(d.document({ part: { id: plate.id } }));
+    await settled(s);
+    const made = newAssemblyCommands(s.editor, 'Assembly 1', [plate.id]);
+    expect(await commitSolved(s, 'New Assembly', made.commands)).toEqual({ ok: true });
+    const assembly = made.assembly;
+    // The arm on the plate's top, just past its +x end.
+    const where: Placement = { position: [35, 0, 10], rotation: [0, 0, 0, 1] };
+    const row = instanceRow(s.editor, { part: { id: arm.id } }, { placement: where });
+    const insert = [{ type: 'addAssemblyRow' as const, assembly, table: 'instances', row }];
+    expect(await commitSolved(s, 'Insert Arm', insert)).toEqual({ ok: true });
+    let shown = await settled(s);
+    const at = (p: number[] | undefined, q: number[]) => !!p && near(p, q);
+    const end = entityOf(shown, plate.id, 'edge', (m) => m.curve === 'line' && at(m.midpoint, [30, 0, 10]));
+    const corner = entityOf(shown, arm.id, 'vertex', (m) => at(m.point, [-5, -5, 0]));
+    const a = await jointEnd(s, { key: corner, instance: { assembly, index: 1 } }, 'Arm:1');
+    const b = await jointEnd(s, { key: end, instance: { assembly, index: 0 } }, 'Plate:1');
+    if ('problem' in a) throw new Error(a.problem);
+    if ('problem' in b) throw new Error(b.problem);
+    expect(a).toMatchObject({ mode: 'vertex', label: 'Vertex of Arm:1' });
+    expect(b).toMatchObject({ mode: 'edge', label: 'Midpoint of Plate:1' });
+    const worked = await asBuiltOffset(s, assembly, a, b);
+    if (!worked.ok) throw new Error(worked.message);
+    const form = {
+      ...newJointForm(),
+      kind: 'revolute' as const,
+      a,
+      b,
+      asBuilt: true,
+      built: { a, b, offset: worked.offset },
+    };
+    const built = jointCommands(s.editor, assembly, form);
+    if (!built.ok) throw new Error(built.message);
+    expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
+    shown = await settled(s);
+    expect(shown.pauses).toEqual([]);
+    expect(near(stored(s, row.id as string).position, where.position)).toBe(true);
+    expect(readJoint(s.editor.document, shown, assembly, built.joint)).toMatchObject({
+      asBuilt: true,
+      a: { mode: 'vertex' },
+      b: { mode: 'edge' },
+    });
+
+    // The plate grows 10 mm each way: its end edge, and the arm on it, go 10 mm further out.
+    const p = parametersOf(s.editor.document, { part: plate.id }).find((q) => q.name === 'len');
+    expect(setParameterText(s.editor, { part: plate.id }, p!, '80 mm').ok).toBe(true);
+    const [, followed] = placements(await settled(s), assembly);
+    expect(near(followed?.position ?? [], [45, 0, 10])).toBe(true);
+    s.dispose();
+  });
+
+  it('keeps the parts where they stand when an as-built end is picked again with the joint turned', async () => {
+    const { s, base, arm } = await boot();
+    const made = newAssemblyCommands(s.editor, 'Assembly 1', [base]);
+    expect(await commitSolved(s, 'New Assembly', made.commands)).toEqual({ ok: true });
+    const assembly = made.assembly;
+    const row = instanceRow(
+      s.editor,
+      { part: { id: arm } },
+      { placement: { position: [5, 3, 10], rotation: [0, 0, 0, 1] } },
+    );
+    const insert = [{ type: 'addAssemblyRow' as const, assembly, table: 'instances', row }];
+    expect(await commitSolved(s, 'Insert Arm', insert)).toEqual({ ok: true });
+    let d = await settled(s);
+    const top = faceOf(d, base, [10, 5, 50], [0, 0, -1]);
+    const under = () => faceOf(d, arm, [5, 2, -50], [0, 0, 1]);
+    const a = await jointEnd(s, { key: top, instance: { assembly, index: 0 } }, 'Base:1');
+    const b = await jointEnd(s, { key: under(), instance: { assembly, index: 1 } }, 'Arm:1');
+    if ('problem' in a || 'problem' in b) throw new Error('no joint end');
+    const worked = await asBuiltOffset(s, assembly, a, b);
+    if (!worked.ok) throw new Error(worked.message);
+    const built = jointCommands(s.editor, assembly, {
+      ...newJointForm(),
+      kind: 'revolute',
+      a,
+      b,
+      asBuilt: true,
+      built: { a, b, offset: worked.offset },
+    });
+    if (!built.ok) throw new Error(built.message);
+    expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
+    const joint = built.joint;
+    const drive = [{ type: 'editAssemblyRow' as const, row: joint, set: { state: { rz: -90 } } }];
+    expect(await commitSolved(s, 'Drive', drive)).toEqual({ ok: true });
+    d = await settled(s);
+    const turned = stored(s, row.id as string);
+
+    // Edit Joint: the second end picked again, as built, with the joint at -90 degrees.
+    const read = readJoint(s.editor.document, d, assembly, joint);
+    if (!read?.a) throw new Error('not read back');
+    const again = await jointEnd(s, { key: under(), instance: { assembly, index: 1 } }, 'Arm:1');
+    if ('problem' in again) throw new Error(again.problem);
+    const reworked = await asBuiltOffset(s, assembly, read.a, again, { joint, kind: 'revolute' });
+    if (!reworked.ok) throw new Error(reworked.message);
+    const edit = jointCommands(s.editor, assembly, {
+      ...read,
+      b: again,
+      built: { a: read.a, b: again, offset: reworked.offset },
+    });
+    if (!edit.ok) throw new Error(edit.message);
+    expect(await commitSolved(s, 'Edit Joint', edit.commands)).toEqual({ ok: true });
+    d = await settled(s);
+    const kept = stored(s, row.id as string);
+    expect(near(kept.position, turned.position)).toBe(true);
+    expect(near(kept.rotation, turned.rotation)).toBe(true);
+    expect(d.assemblies[0]?.joints[joint]?.rz).toBeCloseTo(-90, 6);
     s.dispose();
   });
 
@@ -726,6 +1059,29 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     expect(origins()).toBe(2);
     const again = readJoint(s.editor.document, d, assembly, joint);
     expect(again).toMatchObject({ kind: 'slider', offset: '5', flip: true });
+
+    // The offset and the angle are expressions over the document's parameters; a number with no unit takes the field's.
+    expect(addParameter(s.editor, { document: true }, 'lift', 'length', '3 mm').ok).toBe(true);
+    const driven = jointCommands(s.editor, assembly, { ...again!, offset: 'lift * 2 + 1', angle: '90 / 2' });
+    if (!driven.ok) throw new Error(driven.message);
+    expect(await commitSolved(s, 'Edit Joint', driven.commands)).toEqual({ ok: true });
+    d = await settled(s);
+    expect(near(stored(s, armInstance).position, [0, 0, 17])).toBe(true);
+    const drivenRead = readJoint(s.editor.document, d, assembly, joint);
+    expect(drivenRead).toMatchObject({ offset: 'lift * 2 + 1 mm', angle: '90 deg / 2' });
+    const lift = parametersOf(s.editor.document, { document: true }).find((p) => p.name === 'lift');
+    expect(setParameterText(s.editor, { document: true }, lift!, '4 mm').ok).toBe(true);
+    const [, followed] = placements(await settled(s), assembly);
+    expect(near(followed?.position ?? [], [0, 0, 19])).toBe(true);
+    expect(jointCommands(s.editor, assembly, { ...drivenRead!, offset: '5 deg' })).toEqual({
+      ok: false,
+      message: 'Offset: a length is needed here, not an angle',
+    });
+    // Back to the plain 5 mm offset for what follows.
+    const plain = jointCommands(s.editor, assembly, { ...drivenRead!, offset: '5', angle: '0' });
+    if (!plain.ok) throw new Error(plain.message);
+    expect(await commitSolved(s, 'Edit Joint', plain.commands)).toEqual({ ok: true });
+    d = await settled(s);
 
     // A new second end, the arm's top: the arm turns over, its top face 5 mm over the base's top, facing it.
     const top = faceOf(d, arm, [5, 2, 50], [0, 0, -1]);
