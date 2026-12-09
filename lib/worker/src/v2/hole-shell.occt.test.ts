@@ -904,6 +904,38 @@ describe('shell', () => {
     expect(integrals.filter((kind) => kind !== 'plane')).toEqual([]);
   });
 
+  it('pauses, naming the face, where the kernel returns a valid shell that left a face with no wall', () => {
+    build(shelled('2 mm').d);
+    const { d } = shelled('2 mm');
+    const original = k.shellWithHistory.bind(k);
+    // The kernel as one that leaves the bottom unwalled: its wall, the result face at z 2, loses the
+    // history that says the bottom generated it.
+    k.shellWithHistory = (...args) => {
+      const e = original(...args);
+      const floor = k.getSubShapes(e.result, 'face').find((f) => Math.abs(k.getSurfaceCenterOfMass(f).z - 2) < 1e-9);
+      const position = k.subShapesIndexed(e.result, floor!, 'face')[0];
+      const runs: number[] = [];
+      for (let i = 0; i < e.generatedIndexed.length;) {
+        const count = e.generatedIndexed[i + 2]!;
+        const run = e.generatedIndexed.slice(i, i + 3 + 2 * count);
+        const images = run.slice(3).filter((_, j) => j % 2 === 1);
+        if (!images.includes(position!)) runs.push(...run);
+        i += 3 + 2 * count;
+      }
+      return { ...e, generatedIndexed: runs };
+    };
+    try {
+      const ev = evaluate(d);
+      expect(ev.pauses.map((x) => x.message)).toEqual([
+        'the kernel cannot shell this body: it left a face with no wall',
+      ]);
+      const [named] = ev.pauses[0]!.entities ?? [];
+      centroid(ev, named!).forEach((c, i) => expect(c).toBeCloseTo([10, 10, 0][i]!, 6));
+    } finally {
+      k.shellWithHistory = original;
+    }
+  });
+
   it("takes a click on an outside shell's preview, which shows only new faces, as the face before the shell it came from", () => {
     const { d, p } = shelled('2 mm', 20, 20, 'outside');
     const doc = d.document();
