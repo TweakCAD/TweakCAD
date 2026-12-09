@@ -222,6 +222,8 @@ export class Viewport {
   private animFraming: { from: CameraFraming; to: CameraFraming } | null = null;
   private animStartTime = 0;
   private readonly animDuration = 400;
+  /** A box framed with what is drawn: the curves of the sketch being edited, which the sketch session draws itself. */
+  private framedToo: (() => readonly [Vec3, Vec3] | null) | null = null;
 
   private picking = true;
   private hoverListener: ((item: SelectionItem | null) => void) | null = null;
@@ -461,9 +463,27 @@ export class Viewport {
     this.updateCamera();
   }
 
+  /**
+   * Sets a box Fit All and Home frame with what is drawn, read when they run
+   * (the open sketch's curves); returns the function that drops it.
+   */
+  frameToo(box: () => readonly [Vec3, Vec3] | null): () => void {
+    this.framedToo = box;
+    return () => {
+      if (this.framedToo === box) this.framedToo = null;
+    };
+  }
+
+  /** `box` grown to hold what `frameToo` set. */
+  private withFramedToo(box: THREE.Box3): THREE.Box3 {
+    const extra = this.framedToo?.();
+    if (extra) box.union(new THREE.Box3(new THREE.Vector3(...extra[0]), new THREE.Vector3(...extra[1])));
+    return box;
+  }
+
   /** Frames what is drawn. */
   fitToView(): void {
-    const framing = fitFraming(this.model.shownBox(), this.camera.fov);
+    const framing = fitFraming(this.withFramedToo(this.model.shownBox()), this.camera.fov);
     if (!framing) return;
     this.animFraming = null;
     this.target.copy(framing.target);
@@ -473,7 +493,7 @@ export class Viewport {
 
   /** Animates to the home angles, framing what is drawn (the standard planes when nothing is). */
   resetView(): void {
-    this.animateToView(HOME_THETA, HOME_PHI, homeFraming(this.model.framingBox(), this.camera.fov));
+    this.animateToView(HOME_THETA, HOME_PHI, homeFraming(this.withFramedToo(this.model.framingBox()), this.camera.fov));
   }
 
   setStandardView(view: 'front' | 'back' | 'top' | 'bottom' | 'left' | 'right' | 'home'): void {

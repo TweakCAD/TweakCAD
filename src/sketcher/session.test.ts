@@ -710,3 +710,30 @@ describe('the banner', () => {
     expect(t.session.getState().message).toBe(unsolved);
   });
 });
+
+describe('the sketch extent', () => {
+  it('holds every curve in the part, a circle by its whole circle, for Fit to frame', () => {
+    const frame = { origin: [0, 0, 50], x: [0, 1, 0], y: [0, 0, 1], normal: [1, 0, 0] } as const;
+    const t = openTestSession(gcs, undefined, undefined, undefined, {
+      origin: [...frame.origin],
+      x: [...frame.x],
+      y: [...frame.y],
+      normal: [...frame.normal],
+    });
+    expect(t.session.extent()).toBeNull();
+    t.session.setTool('rectangle');
+    t.click(40, 10);
+    t.click(50, 12.5);
+    t.session.setTool('circle');
+    t.click(-20, 0);
+    t.click(-15, 0);
+    // Sketch x runs along part Y and sketch y along part Z, the plane 50 above the origin.
+    const box = t.session.extent();
+    expect(box?.[0][0]).toBeCloseTo(0, 9);
+    expect(box?.[1][0]).toBeCloseTo(0, 9);
+    expect(box?.[0][1]).toBeCloseTo(-25, 9);
+    expect(box?.[1][1]).toBeCloseTo(50, 9);
+    expect(box?.[0][2]).toBeCloseTo(45, 9);
+    expect(box?.[1][2]).toBeCloseTo(62.5, 9);
+  });
+});
