@@ -165,19 +165,24 @@ function cornerVertex(
 }
 
 /**
- * The pause of a fillet or chamfer the kernel could not build: the target
- * edges on the contours it names, in plain words, or all of them when it
- * names none.
+ * The pause of a fillet or chamfer the kernel could not build. Where an edge
+ * it blames ends where bodies touch along a line, that is the reason, naming
+ * every target edge ending there; otherwise the target edges on the contours
+ * it names, in plain words. It blames all of them when it names none.
  */
-function doesNotFit<S>(
+function refusal<S>(
   ctx: BuildContext,
   label: 'fillet' | 'chamfer',
+  shape: ShapeRef,
   edges: readonly TargetEdge<S>[],
   error: OcctError,
 ): FeaturePause {
   const size = label === 'fillet' ? 'radius' : 'size';
   const faulty = new Set<number>(error.faultyEdges ?? []);
   const failed = edges.filter((e) => faulty.has(ctx.ev.adapter.handleOf(e.edge) as number)).map((e) => e.edge);
+  const touching = endsWhereBodiesTouch(ctx, shape, edges);
+  const blamed = failed.length > 0 ? failed : edges.map((e) => e.edge);
+  if (blamed.some((e) => touching.includes(e))) return touchPause(label, touching);
   if (failed.length === 0) return new FeaturePause(`the ${label} cannot be built on these edges`);
   const one = failed.length === 1;
   return new FeaturePause(
@@ -189,8 +194,7 @@ function doesNotFit<S>(
 /**
  * The target edges with an end where bodies touch along a line: an edge there
  * lies on more than two faces. The kernel's blends need two faces on every
- * edge they meet at a contour's ends; there they refuse, or on some contours
- * never return.
+ * edge they meet at a contour's ends, and refuse there.
  */
 function endsWhereBodiesTouch<S>(ctx: BuildContext, shape: ShapeRef, edges: readonly TargetEdge<S>[]): ShapeKey[] {
   const topology = ctx.ev.adapter.topology(shape);
@@ -255,9 +259,8 @@ function outcomesOf(ctx: BuildContext, history: OperationHistory, shape: ShapeRe
 
 /**
  * Runs `make` once for each live shape holding targets, names each result,
- * and replaces the shapes. A target ending where bodies touch along a line,
- * a kernel refusal or an invalid result pauses the feature, leaving the part
- * as it was.
+ * and replaces the shapes. A kernel refusal or an invalid result pauses the
+ * feature, leaving the part as it was.
  */
 export function buildBlends<S>(
   ctx: BuildContext,
@@ -273,13 +276,11 @@ export function buildBlends<S>(
   const replaced: { from: ShapeRef; to: ShapeRef; handle: ShapeHandle }[] = [];
   for (const [shape, edges] of groups) {
     const handle = part.shapes.get(shape) as ShapeHandle;
-    const touching = endsWhereBodiesTouch(ctx, shape, edges);
-    if (touching.length > 0) throw touchPause(label, touching);
     let evolution: EvolutionData;
     try {
       evolution = make(handle, shape, edges);
     } catch (e) {
-      if (e instanceof OcctError) throw doesNotFit(ctx, label, edges, e);
+      if (e instanceof OcctError) throw refusal(ctx, label, shape, edges, e);
       throw e;
     }
     if (!k.isValid(evolution.result)) throw new FeaturePause(`the kernel built an invalid shape for this ${label}`);

@@ -496,6 +496,42 @@ function differs(a: readonly number[], b: readonly number[]): boolean {
   return a.some((v, i) => Math.abs(v - (b[i] ?? NaN)) > SOLVED_TOLERANCE || Number.isNaN(b[i] ?? NaN));
 }
 
+/** A joint value as a field shows it: mm, or degrees. */
+const amount = (dof: string, v: number) => {
+  const n = Math.round(v * 100) / 100 + 0;
+  return isTranslation(dof) ? `${n} mm` : `${n}°`;
+};
+
+/**
+ * How a drive (Drive Joint) came out in `display`, `doc` holding the
+ * driven joint's typed state: a refusal when the joints it moves cannot
+ * all hold there (nothing is written then), or a note for each degree of
+ * freedom a limit stopped short, its own or a linked joint's.
+ */
+export function driveOutcome(
+  doc: Doc,
+  display: Display,
+  drive: { assembly: string; joint: string },
+): { refusal: string | null; note: string | null } {
+  const asm = assemblyOf(doc, drive.assembly);
+  const shown = display.assemblies.find((a) => a.id === drive.assembly);
+  const outcome = shown?.drive;
+  if (!asm || !outcome || outcome.joint !== drive.joint) return { refusal: null, note: null };
+  const label = jointLabel(asm, drive.joint);
+  if (!outcome.closed) {
+    const row = rowsOf(asm, 'joints').find((j) => j.id === drive.joint);
+    const typed = Object.entries((row?.state as Record<string, number> | undefined) ?? {});
+    const at = typed.map(([dof, v]) => amount(dof, v)).join(', ');
+    return { refusal: `${label} cannot reach ${at}: the joints it moves cannot all hold there`, note: null };
+  }
+  const solved = shown.joints[drive.joint] ?? {};
+  const notes = outcome.stops.map(({ dof, by }) => {
+    const stop = `${label} stops at ${amount(dof, solved[dof] ?? 0)}`;
+    return by === drive.joint ? `${stop}, its limit` : `${stop}, where ${jointLabel(asm, by)} reaches its limit`;
+  });
+  return { refusal: null, note: notes.length > 0 ? notes.join('; ') : null };
+}
+
 /**
  * The edits that write a solve back (12.2): each top-level instance's
  * placement and each joint's state, where they differ from what is stored.

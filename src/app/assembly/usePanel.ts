@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Editor, EditorCommand } from '@tweakcad/editor';
+import type { Drive } from '@tweakcad/worker/src/v2/service/types';
 import type { PanelProps } from '../AppShell';
 import type { AppServices } from '../services';
 import { PREVIEW_DELAY } from '../modeling/usePanel';
@@ -15,7 +16,14 @@ import { assemblyOf } from './assembly';
 import { useDocument } from '../hooks';
 
 export type RowsBuilt =
-  { ok: true; commands: EditorCommand[]; label: string } | { ok: false; message: string; quiet?: boolean };
+  | {
+      ok: true;
+      commands: EditorCommand[];
+      label: string;
+      /** The joint the rows drive: the solve holds it (Drive Joint). */
+      drive?: Drive;
+    }
+  | { ok: false; message: string; quiet?: boolean };
 
 export interface AssemblyPanelSpec<F> {
   title: string;
@@ -93,7 +101,7 @@ export function useAssemblyPanel<F>(
       }
       const candidate = candidateOf(editor.document, built.commands);
       setError(candidate.ok ? null : candidate.message);
-      scheduler.setPreview(candidate.ok ? candidate.doc : null);
+      scheduler.setPreview(candidate.ok ? candidate.doc : null, built.drive ? { drive: built.drive } : {});
     }, PREVIEW_DELAY);
     return () => clearTimeout(timer);
     // `spec` is a module constant of each panel; `doc` rebuilds the preview when the document changes under it.
@@ -115,7 +123,8 @@ export function useAssemblyPanel<F>(
     }
     setBusy(true);
     committing.current = true;
-    void commitSolved(services, built.label, built.commands, () => mounted.current).then((written) => {
+    const solve = built.drive ? { drive: built.drive } : {};
+    void commitSolved(services, built.label, built.commands, () => mounted.current, solve).then((written) => {
       committing.current = false;
       if (!mounted.current) return;
       setBusy(false);

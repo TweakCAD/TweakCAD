@@ -341,7 +341,8 @@ export function Check({
 
 /**
  * A list of picked references. Clicking the list arms it, so the next
- * viewport clicks add to it; each row has a remove button.
+ * viewport clicks add to it; each row has a remove button, which arms the
+ * list too.
  */
 export function PickList({
   label,
@@ -402,6 +403,8 @@ export function PickList({
               onClick={(e) => {
                 e.stopPropagation();
                 onRemove(i);
+                // The list cleared is the one the next click goes to.
+                onArm?.();
               }}
             >
               <X size={11} />

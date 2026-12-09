@@ -1079,7 +1079,9 @@ describe('an assembly edit: a part made in place, hinged and turned', { timeout:
     if (!built.ok) throw new Error(built.message);
     expect(await commitSolved(s, 'Add Revolute joint', built.commands)).toEqual({ ok: true });
     d = await settled(s);
-    expect(d.assemblies[0]?.instances[1]?.placement.position.map((v) => Math.round(v * 1e6) / 1e6)).toEqual([0, 0, 10]);
+    expect(d.assemblies[0]?.instances[1]?.placement.position.map((v) => Math.round(v * 1e6) / 1e6 + 0)).toEqual([
+      0, 0, 10,
+    ]);
 
     expect(
       await commitSolved(s, 'Drive Revolute 1', [

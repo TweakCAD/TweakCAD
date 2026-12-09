@@ -12,7 +12,7 @@
  *   of the part's parameters. The parameter's value is the active row; the
  *   browser switches it.
  */
-import { ValueEvaluator, toStored, type ValueTarget } from '@tweakcad/format';
+import { GRAMMAR, ValueEvaluator, compileExpression, textLiteral, toStored, type ValueTarget } from '@tweakcad/format';
 import {
   CommandError,
   bindExpression,
@@ -114,7 +114,7 @@ function scopeOf(scope: ParameterScope): { part: string; feature: string } {
 export function expressionText(kind: ParameterKind, text: string): string {
   const unit = KINDS.find((k) => k.id === kind)?.unit;
   if (unit) return withDefaultUnit(text, unit);
-  if ((kind === 'choice' || kind === 'text') && !/^\s*".*"\s*$/.test(text)) return JSON.stringify(text.trim());
+  if ((kind === 'choice' || kind === 'text') && !/^\s*".*"\s*$/.test(text)) return textLiteral(text.trim());
   return text;
 }
 
@@ -132,10 +132,23 @@ export function bindParameter(
   return bound.ok ? { ok: true, def: bound.def, stored: bound.stored } : bound;
 }
 
-/** The value a parameter shows now, as text with its unit, or why it has none. */
-export function evaluatedText(doc: Doc, scope: ParameterScope, p: ParameterView): string {
-  const b = bindExpression(doc, scopeOf(scope), p.text, kindTarget(p.kind, p.options) as never);
-  return b.ok ? storedText(p.kind, b.stored) : '—';
+/** The value a parameter comes to now, as the model is built (under the configuration rows selected), as text with its unit; '—' when it comes to nothing. */
+export function evaluatedText(doc: Doc, p: ParameterView): string {
+  try {
+    const value = new ValueEvaluator(doc).parameter(p.id);
+    return storedText(p.kind, toStored(value, kindTarget(p.kind, p.options) as ValueTarget));
+  } catch {
+    return '—';
+  }
+}
+
+/** The active configuration row that sets `p`, a parameter of `part`: its name and expression; null when none does. */
+export function activeOverride(doc: Doc, part: string, p: { id: string }): { option: string; text: string } | null {
+  for (const c of configurationsOf(doc, part)) {
+    const text = c.rows.find((r) => r.option === c.active)?.overrides.get(p.id);
+    if (c.active !== null && text !== undefined) return { option: c.active, text };
+  }
+  return null;
 }
 
 /** A parameter as the browser lists it: its value under the selected configurations, and the row that sets it, if one does. */
@@ -294,7 +307,7 @@ export function setParameterText(editor: Editor, scope: ParameterScope, p: Param
 
 /** Field text of a parameter: a choice or text without its quotes. */
 export const fieldOf = (p: { kind: ParameterKind; text: string }): string =>
-  p.kind === 'choice' || p.kind === 'text' ? (/^\s*"(.*)"\s*$/.exec(p.text)?.[1] ?? p.text) : p.text;
+  p.kind === 'choice' || p.kind === 'text' ? (textOf(p.text) ?? p.text) : p.text;
 
 /** True when a parameter selects the rows of one of its part's configurations: its kind and options are the configuration's. */
 export function isConfigurationInput(doc: Doc, p: ParameterView): boolean {
@@ -378,7 +391,7 @@ export function setParameterOptions(editor: Editor, p: ParameterView, options: r
         editor.dispatch({
           type: 'setValueDef',
           value: p.value,
-          def: { expr: { text: JSON.stringify(list[0]), grammar: 1, refs: {} } },
+          def: { expr: { text: textLiteral(list[0] as string), grammar: 1, refs: {} } },
         }),
       );
     }),
@@ -415,7 +428,7 @@ export function configurationsOf(doc: Doc, part: string): ConfigurationView[] {
       }
       return { option, overrides };
     });
-    const active = /^\s*"(.*)"\s*$/.exec(input.text)?.[1] ?? null;
+    const active = textOf(input.text);
     return [{ id: String(c.id), input, rows, active }];
   });
 }
@@ -448,9 +461,39 @@ export function addConfiguration(editor: Editor, part: string): CommandResult {
   );
 }
 
-/** Adds a row named `option` (a new option of the input), copying no overrides. */
-export function addConfigurationRow(editor: Editor, c: ConfigurationView, option: string): CommandResult {
-  if (option.trim() === '' || c.rows.some((r) => r.option === option))
+/** The text a text literal states, read through the grammar; null for any other expression. */
+export function textOf(text: string): string | null {
+  try {
+    const ast = compileExpression({ text, grammar: GRAMMAR, refs: {} }).ast;
+    return ast.kind === 'text' ? ast.value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A configuration's name as typed: trimmed (a pasted cell brings its tab), or why it cannot be one. */
+function configurationName(
+  typed: string,
+): { ok: true; name: string } | { ok: false; error: { code: 'invalid'; message: string } } {
+  const name = typed.trim();
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(name))
+    return {
+      ok: false,
+      error: {
+        code: 'invalid',
+        message: 'A configuration name cannot hold a tab, a line break or another control character',
+      },
+    };
+  return { ok: true, name };
+}
+
+/** Adds a row named `typed` (a new option of the input), copying no overrides. */
+export function addConfigurationRow(editor: Editor, c: ConfigurationView, typed: string): CommandResult {
+  const named = configurationName(typed);
+  if (!named.ok) return named;
+  const option = named.name;
+  if (option === '' || c.rows.some((r) => r.option === option))
     return { ok: false, error: { code: 'invalid', message: 'Each configuration has its own name' } };
   return asResult(() =>
     editor.transaction(`Add ${option}`, () => {
@@ -474,8 +517,11 @@ export function addConfigurationRow(editor: Editor, c: ConfigurationView, option
 
 /** Renames a row: its option in the input parameter, the row, and the input's value when it selects it. */
 export function renameConfigurationRow(editor: Editor, c: ConfigurationView, from: string, to: string): CommandResult {
-  if (to.trim() === '' || to === from) return { ok: true, label: '', changed: false };
-  if (c.rows.some((r) => r.option === to))
+  const named = configurationName(to);
+  if (!named.ok) return named;
+  const name = named.name;
+  if (name === '' || name === from) return { ok: true, label: '', changed: false };
+  if (c.rows.some((r) => r.option === name))
     return { ok: false, error: { code: 'invalid', message: 'Each configuration has its own name' } };
   return asResult(() =>
     editor.transaction(`Rename ${from}`, () => {
@@ -483,7 +529,7 @@ export function renameConfigurationRow(editor: Editor, c: ConfigurationView, fro
         editor.dispatch({
           type: 'editParameter',
           parameter: c.input.id,
-          set: { options: c.input.options.map((o) => (o === from ? to : o)) },
+          set: { options: c.input.options.map((o) => (o === from ? name : o)) },
         }),
       );
       if (c.active === from)
@@ -491,7 +537,7 @@ export function renameConfigurationRow(editor: Editor, c: ConfigurationView, fro
           editor.dispatch({
             type: 'setValueDef',
             value: c.input.value,
-            def: { expr: { text: JSON.stringify(to), grammar: 1, refs: {} } },
+            def: { expr: { text: textLiteral(name), grammar: 1, refs: {} } },
           }),
         );
       return check(
@@ -499,7 +545,7 @@ export function renameConfigurationRow(editor: Editor, c: ConfigurationView, fro
           type: 'editConfigurationRow',
           configuration: c.id,
           option: from,
-          set: { option: { equals: { literal: to } } },
+          set: { option: { equals: { literal: name } } },
         }),
       );
     }),
@@ -518,11 +564,39 @@ export function removeConfigurationRow(editor: Editor, c: ConfigurationView, opt
           editor.dispatch({
             type: 'setValueDef',
             value: c.input.value,
-            def: { expr: { text: JSON.stringify(rest[0]), grammar: 1, refs: {} } },
+            def: { expr: { text: textLiteral(rest[0] as string), grammar: 1, refs: {} } },
           }),
         );
       check(editor.dispatch({ type: 'removeConfigurationRow', configuration: c.id, option }));
       return check(editor.dispatch({ type: 'editParameter', parameter: c.input.id, set: { options: rest } }));
+    }),
+  );
+}
+
+/**
+ * Removes a configuration and the parameter that chooses its row, as one
+ * step; the part keeps what the active row gives: each value it overrides
+ * takes the row's expression as its own, so the model stays as it is.
+ */
+export function removeConfiguration(editor: Editor, part: string, c: ConfigurationView): CommandResult {
+  const row = ((partOf(editor.document, part)?.configurations as Json[] | undefined) ?? []).find((x) => x.id === c.id)
+    ?.rows as Json[] | undefined;
+  const active = row?.find((r) => ((r.option as Json).equals as Json).literal === c.active);
+  const params = parametersOf(editor.document, { part }).concat(parametersOf(editor.document, { document: true }));
+  return asResult(() =>
+    editor.transaction('Remove configurations', () => {
+      for (const o of (active?.overrides as Json[] | undefined) ?? []) {
+        const v = o.value as Json;
+        const target = v.target as Json;
+        const parameter = (target.parameter as Json | undefined)?.id;
+        const value =
+          parameter !== undefined
+            ? params.find((p) => p.id === parameter)?.value
+            : (target.value as Json | undefined)?.id;
+        if (typeof value === 'string') check(editor.dispatch({ type: 'setValueDef', value, def: v.def as Json }));
+      }
+      check(editor.dispatch({ type: 'removeConfiguration', configuration: c.id }));
+      return check(editor.dispatch({ type: 'removeParameter', parameter: c.input.id }));
     }),
   );
 }
@@ -560,7 +634,7 @@ export function setActiveConfiguration(editor: Editor, c: ConfigurationView, opt
   return editor.dispatch({
     type: 'setValueDef',
     value: c.input.value,
-    def: { expr: { text: JSON.stringify(option), grammar: 1, refs: {} } },
+    def: { expr: { text: textLiteral(option), grammar: 1, refs: {} } },
   });
 }
 

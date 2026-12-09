@@ -16,6 +16,7 @@ import {
   parametersOf,
   plainRow,
   previewText,
+  removeConfiguration,
   removeConfigurationRow,
   renameConfigurationRow,
   setActiveConfiguration,
@@ -57,7 +58,7 @@ describe('parameters', () => {
       ['holes', 'integer', '4'],
       ['finish', 'choice', '"matte"'],
     ]);
-    expect(evaluatedText(editor.document, { part }, own[0] as ParameterView)).toBe('20 mm');
+    expect(evaluatedText(editor.document, own[0] as ParameterView)).toBe('20 mm');
     // A document parameter sees only the document's table.
     expect(addParameter(editor, { document: true }, 'w2', 'length', 'height').ok).toBe(false);
     expect(addParameter(editor, { part }, '2bad', 'length', '1').ok).toBe(false);
@@ -67,9 +68,7 @@ describe('parameters', () => {
       error: { code: 'invalid', message: '"m" is a unit (metres) in expressions, so it cannot be a name' },
     });
     ok(setParameterText(editor, { document: true }, doc[0] as ParameterView, '60'));
-    expect(evaluatedText(editor.document, { part }, parametersOf(editor.document, { part })[0] as ParameterView)).toBe(
-      '30 mm',
-    );
+    expect(evaluatedText(editor.document, parametersOf(editor.document, { part })[0] as ParameterView)).toBe('30 mm');
     expect(setParameterText(editor, { part }, own[0] as ParameterView, '30 deg').ok).toBe(false);
     clean(editor);
   });
@@ -207,6 +206,56 @@ describe('configurations', () => {
     ok(setConfigurationOverride(editor, part, configurationsOf(editor.document, part)[0]!, 'M3x10', length, ''));
     expect(configurationsOf(editor.document, part)[0]?.rows[1]?.overrides.size).toBe(0);
     clean(editor);
+  });
+});
+
+describe('configuration names', () => {
+  it('trims a name, refuses one with a control character in words, and writes any other as a text literal', () => {
+    const { editor, part } = setup();
+    ok(addConfiguration(editor, part));
+    const c = () => configurationsOf(editor.document, part)[0]!;
+    // A cell pasted from a spreadsheet brings its tab.
+    ok(renameConfigurationRow(editor, c(), 'Default', 'R5\t'));
+    expect(c()).toMatchObject({ active: 'R5', rows: [{ option: 'R5' }] });
+    expect(c().input.options).toEqual(['R5']);
+    clean(editor);
+    const refusal = 'A configuration name cannot hold a tab, a line break or another control character';
+    expect(renameConfigurationRow(editor, c(), 'R5', 'R\t6')).toEqual({
+      ok: false,
+      error: { code: 'invalid', message: refusal },
+    });
+    expect(addConfigurationRow(editor, c(), 'R\n7')).toEqual({
+      ok: false,
+      error: { code: 'invalid', message: refusal },
+    });
+    ok(renameConfigurationRow(editor, c(), 'R5', 'say "R5" \\ wide'));
+    expect(c().active).toBe('say "R5" \\ wide');
+    ok(addConfigurationRow(editor, c(), '  R6 '));
+    ok(setActiveConfiguration(editor, c(), 'R6'));
+    expect(c()).toMatchObject({ active: 'R6', input: { options: ['say "R5" \\ wide', 'R6'] } });
+    clean(editor);
+  });
+});
+
+describe('removing configurations', () => {
+  it('removes a configuration and its input as one step, the part keeping the values its active row gives', () => {
+    const { editor, part } = setup();
+    ok(addParameter(editor, { part }, 'phoneT', 'length', '11'));
+    ok(addConfiguration(editor, part));
+    ok(addConfigurationRow(editor, configurationsOf(editor.document, part)[0]!, 'L'));
+    const phoneT = parametersOf(editor.document, { part }).find((p) => p.name === 'phoneT') as ParameterView;
+    ok(setConfigurationOverride(editor, part, configurationsOf(editor.document, part)[0]!, 'L', phoneT, '14'));
+    ok(setActiveConfiguration(editor, configurationsOf(editor.document, part)[0]!, 'L'));
+
+    ok(removeConfiguration(editor, part, configurationsOf(editor.document, part)[0]!));
+    expect(editor.store.undoLabel()).toBe('Remove configurations');
+    expect(configurationsOf(editor.document, part)).toEqual([]);
+    expect(parametersOf(editor.document, { part }).map((p) => [p.name, p.text])).toEqual([['phoneT', '14 mm']]);
+    clean(editor);
+
+    editor.undo();
+    expect(configurationsOf(editor.document, part)[0]?.active).toBe('L');
+    expect(parametersOf(editor.document, { part }).find((p) => p.name === 'phoneT')?.text).toBe('11 mm');
   });
 });
 

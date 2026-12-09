@@ -1,15 +1,19 @@
 /**
- * Drive Joint: a value for each degree of freedom of one joint; the preview
- * moves the instances as the solve places them, and OK writes the joint's
- * state and the pose.
+ * Drive Joint: a value for each degree of freedom of one joint; the solve
+ * holds the joint there and moves the rest, a closed loop closing around
+ * it. The preview moves the instances as the solve places them, and OK
+ * writes the joint's state and the pose. A value past a limit, the joint's
+ * own or one a motion link carries over, stops at it, and the panel says
+ * so; one the joints cannot all hold at is refused.
  */
 import { Gauge } from 'lucide-react';
 import type { PanelProps } from '../AppShell';
-import { Actions, ErrorLine, ExprField, PanelCard } from '../modeling/panelKit';
+import { Actions, ErrorLine, ExprField, Note, PanelCard } from '../modeling/panelKit';
 import {
   DOF_LABELS,
   JOINT_KINDS,
   assemblyOf,
+  driveOutcome,
   isTranslation,
   jointLabel,
   jointLocked,
@@ -19,6 +23,7 @@ import {
 import { assemblyDisplay } from './focus';
 import { numberOf } from './joints';
 import { useAssemblyPanel, type AssemblyPanelSpec } from './usePanel';
+import { useSlice } from '../hooks';
 import { T } from '../theme/tokens';
 import { H } from '../theme/hues';
 
@@ -54,10 +59,13 @@ const SPEC: AssemblyPanelSpec<DriveForm> = {
       state[dof] = n;
     }
     const asm = assemblyOf(editor.document, assembly);
+    // Driven from where it stands, so the mechanism stays on its branch.
+    const from = rowsOf(asm, 'joints').find((j) => j.id === form.joint)?.state as Record<string, number> | undefined;
     return {
       ok: true,
       commands: [{ type: 'editAssemblyRow', row: form.joint, set: { state } }],
       label: `Drive ${asm ? jointLabel(asm, form.joint) : 'joint'}`,
+      drive: { assembly, joint: form.joint, ...(from ? { from } : {}) },
     };
   },
 };
@@ -65,8 +73,15 @@ const SPEC: AssemblyPanelSpec<DriveForm> = {
 export function DrivePanel(props: PanelProps) {
   const { services, close } = props;
   const panel = useAssemblyPanel(props, SPEC);
+  const shown = useSlice(services.display, (s) => (s.candidate ? s.display : null));
+  const shownDoc = useSlice(services.display, (s) => (s.candidate ? s.document : null));
   if (!panel) return null;
   const asm = assemblyOf(services.editor.document, panel.assembly);
+  // How the drive previewed: stopped by a limit, or out of reach.
+  const outcome =
+    shown && shownDoc
+      ? driveOutcome(shownDoc, shown, { assembly: panel.assembly, joint: panel.form.joint })
+      : { refusal: null, note: null };
   return (
     <PanelCard
       title={`Drive ${asm ? jointLabel(asm, panel.form.joint) : 'Joint'}`}
@@ -87,7 +102,8 @@ export function DrivePanel(props: PanelProps) {
           onEnter={panel.confirm}
         />
       ))}
-      <ErrorLine message={panel.error} />
+      <Note message={outcome.note} />
+      <ErrorLine message={panel.error ?? outcome.refusal} />
       <Actions onCancel={close} onOk={panel.confirm} />
     </PanelCard>
   );

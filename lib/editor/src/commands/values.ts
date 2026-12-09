@@ -12,7 +12,16 @@ import {
   type Path,
   type RowAt,
 } from '../rows';
-import { insertRow, removeRow, renameUses, requireRow, rowName, usesOf, type Handlers } from './common';
+import {
+  insertRow,
+  removeRow,
+  renameUses,
+  requireRow,
+  rowName,
+  usesOf,
+  type Handlers,
+  type RunContext,
+} from './common';
 import type { Literal } from './types';
 
 function valuePath(doc: Doc, id: string): Path {
@@ -27,6 +36,50 @@ function valueName(doc: Doc, id: string): string {
     return typeof name === 'string' ? name : 'value';
   } catch {
     return 'value';
+  }
+}
+
+/** The paths of every configuration in the document: those of its parts and assemblies. */
+function configurationPaths(doc: Doc): Path[] {
+  return (['parts', 'assemblies'] as const).flatMap((field) =>
+    (Array.isArray(doc[field]) ? (doc[field] as Json[]) : []).flatMap((owner, i) =>
+      (Array.isArray(owner.configurations) ? (owner.configurations as Json[]) : []).map((_, j): Path => [
+        field,
+        i,
+        'configurations',
+        j,
+      ]),
+    ),
+  );
+}
+
+const targetsParameter = (override: unknown, id: string) =>
+  isPlainObject(override) &&
+  isPlainObject(override.value) &&
+  isPlainObject(override.value.target) &&
+  isPlainObject(override.value.target.parameter) &&
+  override.value.target.parameter.id === id;
+
+/**
+ * Removes a parameter's place in configurations: the overrides that set it
+ * go with it (its column of the configuration rows); a parameter that
+ * chooses a configuration's row is refused, the configuration first.
+ */
+function removeFromConfigurations(ctx: RunContext, parameter: Json): void {
+  const id = parameter.id as string;
+  for (const path of configurationPaths(ctx.doc)) {
+    const configuration = objectAt(ctx.doc, path);
+    if (isPlainObject(configuration.input) && configuration.input.id === id)
+      throw new CommandError(
+        'not-allowed',
+        `${String(parameter.name)} chooses the rows of a configuration; remove the configuration first`,
+      );
+    const rows = Array.isArray(configuration.rows) ? (configuration.rows as Json[]) : [];
+    rows.forEach((row, r) => {
+      const overrides = Array.isArray(row.overrides) ? row.overrides : [];
+      if (!overrides.some((o) => targetsParameter(o, id))) return;
+      objectAt(ctx.draft, [...path, 'rows', r]).overrides = overrides.filter((o) => !targetsParameter(o, id));
+    });
   }
 }
 
@@ -158,6 +211,7 @@ export const valueHandlers: Handlers<
       for (const p of (at.row.parameters as Json[] | undefined) ?? []) {
         const uses = usesOf(ctx.doc, { parameter: { id: p.id as string } });
         if (uses.length > 0) throw new CommandError('not-allowed', usedMessage(String(p.name), uses.length));
+        removeFromConfigurations(ctx, p);
       }
       removeRow(ctx, at);
     },
@@ -192,6 +246,7 @@ export const valueHandlers: Handlers<
       const at = parameter(ctx.doc, c.parameter);
       const uses = usesOf(ctx.doc, { parameter: { id: c.parameter } });
       if (uses.length > 0) throw new CommandError('not-allowed', usedMessage(String(at.row.name), uses.length));
+      removeFromConfigurations(ctx, at.row);
       removeRow(ctx, at);
     },
   },
