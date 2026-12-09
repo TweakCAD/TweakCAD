@@ -36,6 +36,7 @@ import { UNTITLED } from '../storage/projectName.ts';
 import { createAppStore, type AppStore } from './appState';
 import { clearConsole } from './console';
 import { createDisplayStore, RebuildScheduler, type DisplayStore, type Evaluator } from './display/scheduler';
+import { watchdogTimer } from './display/watchdog';
 import { inContextPick } from './assembly/contexts';
 import { designParts, shownOf } from './assembly/focus';
 import type { PickClient, PickResult } from './picking';
@@ -205,7 +206,15 @@ export async function bootApp(o: BootAppOptions): Promise<BootedApp> {
   const cloud = o.cloud ?? null;
   const editor = new Editor(boot.doc, { ids });
   const display = createDisplayStore();
-  const scheduler = new RebuildScheduler(o.client, display);
+  // A stop's restart deadline holds in a hidden page too.
+  const scheduler = new RebuildScheduler(
+    o.client,
+    display,
+    undefined,
+    undefined,
+    undefined,
+    typeof Worker === 'undefined' ? undefined : watchdogTimer(),
+  );
   const selection = createSelectionStore();
   const app = createAppStore();
   const cleanups: (() => void)[] = [];

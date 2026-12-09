@@ -3,6 +3,7 @@
  * profile it makes, and back from a profile to the key it shows under.
  */
 import type { Doc, Json } from '@tweakcad/editor';
+import { canonicalize, type JsonValue } from '@tweakcad/format';
 import type { Display, Key, SketchDisplay, SketchRegionDisplay } from '@tweakcad/worker/src/v2/service/types';
 import type { PanelRequest } from '../appState';
 import { partOf } from '../features';
@@ -91,30 +92,51 @@ export function regionKeysAt(
   return keys;
 }
 
-/** The key a region-row profile shows under, or null when the display does not show its row. */
+/**
+ * The key a region-row profile shows under, or null when the display does not
+ * show it. A profile picked since the display was built, whose row only the
+ * next build writes, shows under the region with its boundary, so its
+ * highlight follows the click.
+ */
 export function profileKey(display: Display | null, part: string, profile: ExtrudeProfile): Key | null {
   if ('kept' in profile) return null;
   const sketch = sketchesOf(display, part).find((s) => s.feature === profile.sketch);
-  return sketch?.regions.find((r) => r.row === profile.row)?.key ?? null;
+  const byRow = sketch?.regions.find((r) => r.row === profile.row);
+  if (byRow || !profile.detected) return byRow?.key ?? null;
+  const wanted = canonicalize(profile.detected as unknown as JsonValue);
+  return sketch?.regions.find((r) => canonicalize(r.boundary as unknown as JsonValue) === wanted)?.key ?? null;
 }
 
 /**
- * The profile a region key makes: its region row, or for a detected region
- * no row holds yet, its loops and the id its row will take, all read from the
- * display, so a click never waits for a build. Null when the key is not a
- * region or the display is gone.
+ * The profile a region key makes: the region row the editor's document holds,
+ * or the region's boundary and the id its row will take, all read from the
+ * display, so a click never waits for a build. A row the display shows that
+ * only a preview wrote (a region picked, dropped and picked again while the
+ * preview is shown) is written again from its boundary. Null when the key is
+ * not a region or the display is gone.
  */
 export async function profileOf(services: AppServices, part: string, key: Key): Promise<ExtrudeProfile | null> {
   const found = regionAt(services.display.getState().display, part, key);
   if (!found) return null;
-  if (found.region.row !== null) return { sketch: found.sketch.feature, row: found.region.row };
-  const detected = found.region.detected;
-  if (!detected) return null;
+  const sketch = found.sketch.feature;
+  const { row, boundary } = found.region;
+  if (row !== null && holdsRegionRow(services.editor.document, part, sketch, row)) return { sketch, row };
   return {
-    sketch: found.sketch.feature,
-    row: services.editor.newId('reg'),
-    detected: { loop: detected.loop as never, holes: detected.holes as never },
+    sketch,
+    row: row ?? services.editor.newId('reg'),
+    detected: { loop: boundary.loop as never, holes: boundary.holes as never },
   };
+}
+
+/** Whether `doc`'s sketch `sketch` in `part` has the region row `row`. */
+function holdsRegionRow(doc: Doc, part: string, sketch: string, row: string): boolean {
+  const timeline = (partOf(doc, part)?.timeline as Json[] | undefined) ?? [];
+  const regions = at(
+    timeline.find((f) => f.id === sketch),
+    'inputs',
+    'regions',
+  );
+  return Array.isArray(regions) && regions.some((r) => (r as Json).id === row);
 }
 
 /** The references a set of profiles writes, the names they need, and the region rows to add first. */

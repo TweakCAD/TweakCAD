@@ -22,7 +22,10 @@
  *
  * A resumed evaluation shares the kernel shapes and naming adapter of the
  * evaluation it resumes from, so whoever keeps the evaluations decides when
- * to start afresh and release what the old ones held.
+ * to start afresh and release what the old ones held. It also takes over the
+ * builds of inserted definitions (component variants) that evaluation made:
+ * one inserted with the same document, by hash, and the same effective
+ * overrides, whose asset reads still hold, is not built again.
  */
 import type { GcsWrapper } from '@salusoft89/planegcs';
 import type { OcctKernel } from 'occt-wasm';
@@ -43,7 +46,7 @@ import {
 import { NamingAdapter } from '@tweakcad/kernel/src/namingAdapter.ts';
 import { evaluateDocument, readerPauses, type Evaluation } from '../evaluate';
 import type { Drive, Json, PartResult, Pause, PlacedRecord } from '../context';
-import { prefixed } from '../variants';
+import { prefixed, variantsOf, type Variant } from '../variants';
 import type { Progress } from './types';
 
 /** One call a feature made to the value evaluator, and what came of it. */
@@ -194,7 +197,11 @@ export class RecordingNames extends NameTable {
 
   /** A document's table; malformed or mismatched entries are refused. */
   static load(table: unknown): RecordingNames {
-    const checked = NameTable.fromJson(table);
+    return RecordingNames.from(NameTable.fromJson(table));
+  }
+
+  /** A table already checked (`NameTable.fromJson`), to record on. */
+  static from(checked: NameTable): RecordingNames {
     const names = new RecordingNames();
     for (const name of Object.values(checked.toJson())) NameTable.prototype.intern.call(names, name);
     return names;
@@ -291,11 +298,15 @@ export interface Recorded {
   adapter: NamingAdapter;
   /** Per part of the document, by ordinal. */
   features: Map<string, FeatureRecord[]>;
+  /** The builds of inserted definitions it made in evaluations of their own, by key. */
+  variants: Map<string, Variant>;
   /** The document-wide dependencies, and each part's, by hash. */
   documentKey: string;
   partKeys: Map<string, string>;
   /** How many evaluations in a row have resumed from this one's shapes. */
   carried: number;
+  /** The build gave way at a feature boundary: only the features recorded so far are built. */
+  yielded: boolean;
   /** Features taken over from the evaluation before. */
   resumed: number;
   /** Why a part took over no more than it did, for each part that built any feature. */
@@ -385,6 +396,49 @@ export interface CachedOptions {
   toRollback?: boolean;
   /** Hears of each part of the document as it is built (`EvaluateOptions.built`). */
   built?: (part: string, result: PartResult, ev: Evaluation) => void;
+  /**
+   * Asked at each feature boundary of the document's parts once a feature is
+   * built (`EvaluateOptions.slice`): true leaves the build unfinished
+   * (`Recorded.yielded`), its features recorded for the next evaluation to
+   * take over.
+   */
+  slice?: () => boolean;
+}
+
+/**
+ * What an evaluation reads of a document before it builds anything: the
+ * reader's findings and the features they pause, the document-wide key, the
+ * name table, and the keys of its features as they are taken over. The same
+ * for every evaluation of the same document object (each slice of a build
+ * that gives way, `EvaluateOptions.slice`), so read once per document;
+ * the document must not change afterwards, as `EvaluationService.evaluate`
+ * asks anyway.
+ */
+interface DocumentSetup {
+  diagnostics: ReturnType<typeof readDocument>['diagnostics'];
+  unread: Map<Json, string>;
+  key: string;
+  names: NameTable;
+  featureKeys: Map<Json, string>;
+}
+
+const setups = new WeakMap<Json, DocumentSetup>();
+
+/** `doc`'s setup (`DocumentSetup`), read at its first evaluation. */
+export function documentSetup(doc: Json): DocumentSetup {
+  let setup = setups.get(doc);
+  if (!setup) {
+    const diagnostics = readDocument(doc).diagnostics;
+    setup = {
+      diagnostics,
+      unread: readerPauses(doc, diagnostics),
+      key: documentKey(doc),
+      names: NameTable.fromJson(doc.names),
+      featureKeys: new Map(),
+    };
+    setups.set(doc, setup);
+  }
+  return setup;
 }
 
 /** The ordinal of the feature a part row is rolled back to just before; undefined at the end. */
@@ -408,12 +462,11 @@ export function evaluateCached(
 ): Recorded {
   const { progress } = options;
   const values = new RecordingValues(doc);
-  const names = RecordingNames.load(doc.names);
-  const docNames = NameTable.fromJson(doc.names);
+  const setup = documentSetup(doc);
+  const names = RecordingNames.from(setup.names);
+  const docNames = setup.names;
   const assets = new AssetReads(isPlainObject(doc.assets) ? doc.assets : {});
-  const diagnostics = readDocument(doc).diagnostics;
-  const unread = readerPauses(doc, diagnostics);
-  const key = documentKey(doc);
+  const { diagnostics, unread, key } = setup;
   const from = previous && previous.documentKey === key ? previous : undefined;
   const misses: string[] = [];
   const order: string[] = [];
@@ -424,7 +477,7 @@ export function evaluateCached(
   const sources = from
     ? [from, ...(other && other !== from && other.documentKey === key && other.adapter === adapter ? [other] : [])]
     : [];
-  const keyOf = new Map<Json, string>();
+  const keyOf = setup.featureKeys;
   const featureKeyOf = (feature: Json) => {
     let k = keyOf.get(feature);
     if (k === undefined) keyOf.set(feature, (k = featureKey(values, docNames, feature).key));
@@ -555,6 +608,20 @@ export function evaluateCached(
       marks.push(names.order.length);
     },
     placing: () => progress?.({ phase: 'placing' }),
+    ...(options.slice ? { slice: options.slice } : {}),
+    variants: {
+      earlier: from?.variants ?? new Map(),
+      holds: (record) => record.assets.every(([hash, print]) => assets.print(hash) === print),
+      adopt: (record) => names.adopt(record.names),
+      record: () => {
+        const mark = names.order.length;
+        assets.begin();
+        return () => ({
+          names: names.order.slice(mark).map((h) => [h, names.get(h) as JsonValue]),
+          assets: assets.end(),
+        });
+      },
+    },
     ...(options.built ? { built: options.built } : {}),
     step: (s) => {
       done++;
@@ -583,9 +650,15 @@ export function evaluateCached(
     ev,
     adapter,
     features,
+    variants: new Map(
+      variantsOf(ev)
+        .filter((v) => v.ev !== ev)
+        .map((v) => [v.key, v]),
+    ),
     documentKey: key,
     partKeys,
     carried: from ? from.carried + 1 : 0,
+    yielded: ev.yielded === true,
     resumed,
     misses,
     order,

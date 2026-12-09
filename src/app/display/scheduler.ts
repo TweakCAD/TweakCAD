@@ -71,10 +71,12 @@ import type {
   ListedBody,
   Progress,
 } from '@tweakcad/worker/src/v2/service/types';
+import { BuildStopped } from '@tweakcad/worker/src/v2/service/client';
 import { statusOf, type BuildStatus } from './status';
 import { localBuildTimes, type BuildTimesStore } from './buildTimes';
 import type { EarlyParts } from './earlyDisplay';
 import { displayOnly } from './displayOnly';
+import { pageTimer, type After } from './watchdog';
 
 /** The bodies of a part just before a feature, from the evaluation of the display with `generation`. */
 export interface BeforeListing extends BeforeScope {
@@ -160,9 +162,18 @@ export interface Evaluator {
   onProgress?(listener: (p: Progress) => void): () => void;
   /** Stops whatever the worker is doing and starts a fresh one; calls waiting fail. Absent where the service cannot. */
   restart?(): void;
+  /**
+   * Ends the evaluate running at its next feature boundary, keeping what it
+   * built: it fails with `BuildStopped`. Absent where the service cannot.
+   */
+  stopBuild?(): void;
 }
 
-/** How long a preview build nothing wants any more may run on before the worker is restarted to stop it. */
+/**
+ * How long a build asked to stop (one nothing wants any more, or Stop) may
+ * run on before the worker is restarted: the stop is heard at the next
+ * feature boundary, so only a single long feature runs past this.
+ */
 export const STOP_ABANDONED_AFTER_MS = 1000;
 
 /** The status line changes at most this often. */
@@ -286,8 +297,8 @@ export class RebuildScheduler {
   private current: Request | null = null;
   /** The feature the build in the worker reports it is building, while it builds features. */
   private building: StoppedAt | null = null;
-  /** Restarts the worker once an abandoned preview build has run on for `stopAfter`. */
-  private stopTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Cancels the restart due once a build asked to stop has run on for `stopAfter`. */
+  private stopTimer: (() => void) | null = null;
 
   constructor(
     private readonly evaluator: Evaluator,
@@ -297,6 +308,11 @@ export class RebuildScheduler {
     private readonly times: BuildTimesStore = localBuildTimes,
     /** How long an abandoned preview build may run on before the worker is restarted. */
     private readonly stopAfter = STOP_ABANDONED_AFTER_MS,
+    /**
+     * Keeps that deadline: the app's watchdog (`watchdogTimer`) keeps time
+     * while the page is hidden, when the page's own timers are throttled.
+     */
+    private readonly after: After = pageTimer,
   ) {
     this.offProgress = evaluator.onProgress?.((p) => {
       if (p.phase === 'building') this.building = { part: p.part, feature: p.feature, name: p.name };
@@ -549,6 +565,8 @@ export class RebuildScheduler {
         this.kept = null;
         // Parts shown early belong to the build they came from.
         if (this.store.getState().early) this.store.setState({ early: null });
+        // The badge times the build running now, not those before it that a newer one replaced or a restart ended.
+        this.store.setState({ busySince: Date.now() });
         this.evaluatingNow = true;
         this.current = request;
         this.building = null;
@@ -578,6 +596,8 @@ export class RebuildScheduler {
         this.store.setState(preview ? { ...shown, early: null } : { ...shown, committed: display, early: null });
       } catch (e) {
         if (this.disposed || this.pending) continue;
+        // A build stopped at a feature boundary failed at nothing; what comes next shows.
+        if (e instanceof BuildStopped) continue;
         this.store.setState({ error: e instanceof Error ? e.message : String(e), early: null });
       }
     }
@@ -632,7 +652,7 @@ export class RebuildScheduler {
       if (panelRow >= 0 && panelRow === rowOf(this.base.document, at.part, at.feature).index) {
         const next = this.shown();
         if (next) this.enqueue(next);
-        this.restartWorker();
+        this.halt(running, () => true, true);
         return true;
       }
     }
@@ -646,7 +666,7 @@ export class RebuildScheduler {
       preview: source.preview,
       stopped: at,
     });
-    this.restartWorker();
+    this.halt(running, () => true, true);
     return true;
   }
 
@@ -691,19 +711,36 @@ export class RebuildScheduler {
     return built === undefined || built !== rowIn(wanted);
   }
 
-  /** Restarts the worker if an abandoned preview build is still running `stopAfter` ms from now. */
+  /** Stops an abandoned preview build (`halt`). */
   private stopIfAbandoned(): void {
-    if (this.stopTimer || !this.evaluator.restart || !this.abandoned()) return;
-    const running = this.current;
-    this.stopTimer = setTimeout(() => {
-      this.stopTimer = null;
-      if (this.disposed || this.current !== running || !this.abandoned()) return;
+    if (this.stopTimer || !this.abandoned()) return;
+    this.halt(this.current, () => this.abandoned());
+  }
+
+  /**
+   * Ends the build `running`: the worker stops it at its next feature
+   * boundary and keeps what it built; if it is still running `stopAfter` ms
+   * from now and `still` holds (a single long feature), the worker is
+   * restarted. A worker that cannot stop a build is restarted at once when
+   * `now` (Stop), and after the same wait otherwise, so a preview about to
+   * end is not lost.
+   */
+  private halt(running: Request | null, still: () => boolean, now = false): void {
+    if (!this.evaluator.stopBuild && now) {
       this.restartWorker();
-    }, this.stopAfter);
+      return;
+    }
+    this.evaluator.stopBuild?.();
+    if (!this.evaluator.restart || this.stopTimer) return;
+    this.stopTimer = this.after(this.stopAfter, () => {
+      this.stopTimer = null;
+      if (this.disposed || this.current !== running || !still()) return;
+      this.restartWorker();
+    });
   }
 
   private clearStop(): void {
-    if (this.stopTimer) clearTimeout(this.stopTimer);
+    this.stopTimer?.();
     this.stopTimer = null;
   }
 
