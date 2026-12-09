@@ -257,16 +257,39 @@ function failureAt(
 
 const WALLS_MEET = 'the kernel cannot shell this body where its walls meet, in a part thinner than twice the thickness';
 
+const NO_WALL = 'the kernel cannot shell this body: it left a face with no wall';
+
+/** What a step's walls are checked against: how deep they lie, which way, and the faces that should get one. */
+interface WallCheck {
+  depth: number;
+  inward: boolean;
+  /** The faces offset: all but the ones removed. */
+  faces: readonly ShapeKey[];
+  /** Why the kernel would fail on them (`failureAt`), for a face left with no wall. */
+  failure: () => FeaturePause | undefined;
+}
+
 /**
- * Pauses where a wall offset from a face does not lie `depth` from it and that face bends tighter
- * than the depth on the side the walls move to (`tightFace`): there the kernel turns the wall
- * inside out (a cylinder of radius 10 offset in by 15 comes back as one of radius 5, facing the
- * wrong way) or leaves it hair-thin, and the solid still checks valid. Elsewhere a wall off the
- * depth is the kernel's approximation of the offset surface, a few hundredths of a millimetre on
- * a freeform face, and stands.
+ * Pauses where a face that is offset got no wall, unless the walls beside it take its wall up
+ * whole (`vanishingFaces`), as in a part thinner than twice the depth, which the shell fills: the
+ * kernel can return a valid solid with part of the body left unhollowed, as a threaded neck closed
+ * under its shoulder. The pause is the one `failureAt` finds, otherwise one naming that face.
+ * Pauses too where a wall offset from a face does not lie `depth` from it and that face bends
+ * tighter than the depth on the side the walls move to (`tightFace`): there the kernel turns the
+ * wall inside out (a cylinder of radius 10 offset in by 15 comes back as one of radius 5, facing
+ * the wrong way) or leaves it hair-thin, and the solid still checks valid. Elsewhere a wall off
+ * the depth is the kernel's approximation of the offset surface, a few hundredths of a millimetre
+ * on a freeform face, and stands.
  */
-function checkWalls(ctx: BuildContext, history: OperationHistory, depth: number, inward: boolean): void {
+function checkWalls(ctx: BuildContext, history: OperationHistory, check: WallCheck): void {
   const { kernel: k, adapter } = ctx.ev;
+  const { depth, inward } = check;
+  const bare = check.faces.filter((f) => !(history.facesFromFace.get(f)?.length ?? 0));
+  if (bare.length > 0) {
+    const taken = new Set(vanishingFaces(ctx, check.faces, depth, inward));
+    const [first] = bare.filter((f) => !taken.has(f));
+    if (first !== undefined) throw check.failure() ?? new FeaturePause(NO_WALL, [first]);
+  }
   const tolerance = 2 * TOLERANCE + 1e-6 * depth;
   for (const [face, walls] of history.facesFromFace) {
     const from = adapter.handleOf(face);
@@ -312,7 +335,7 @@ type Continued = { entity: ShapeKey; from: ShapeKey };
 
 /**
  * One kernel step, named; the shell's body stays in the names until a step takes it as its
- * target. A step that offsets faces (`walls`: how deep, and which way) has its walls checked first (`checkWalls`).
+ * target. A step that offsets faces (`walls`) has its walls checked first (`checkWalls`).
  */
 function step(
   ctx: BuildContext,
@@ -321,10 +344,10 @@ function step(
   inputs: OperationHistory['inputs'],
   outputs: (h: OperationHistory) => Output[],
   continued?: (h: OperationHistory) => Continued[],
-  walls?: { depth: number; inward: boolean },
+  walls?: WallCheck,
 ): Live {
   const history = ctx.ev.adapter.history(evolution, inputs);
-  if (walls) checkWalls(ctx, history, walls.depth, walls.inward);
+  if (walls) checkWalls(ctx, history, walls);
   namer.step(history, {
     outputs: outputs(history),
     dividers: [],
@@ -351,6 +374,12 @@ function opened(ctx: BuildContext, namer: FeatureNamer, body: Live, faces: reado
   const shell = (thickness: number) =>
     kernel(call(thickness), () => failureAt(ctx, body, offsetFaces, faces, Math.abs(thickness), thickness > 0));
   const volume = volumeOf(ctx, body.handle);
+  const wallsOf = (depth: number, inward: boolean): WallCheck => ({
+    depth,
+    inward,
+    faces: offsetFaces,
+    failure: () => failureAt(ctx, body, offsetFaces, faces, depth, inward),
+  });
   const rims = new Map<ShapeKey, ShapeKey>();
   let inside: EvolutionData | null = null;
   if (walls.inside > 0) {
@@ -371,7 +400,7 @@ function opened(ctx: BuildContext, namer: FeatureNamer, body: Live, faces: reado
       [{ shape: body.shape, use: 'target' }],
       (h) => [...offsetWalls(h, 'inner'), ...rimsOf(h, faces, rims)],
       undefined,
-      inside ? { depth: walls.inside, inward: true } : { depth: walls.outside, inward: false },
+      inside ? wallsOf(walls.inside, true) : wallsOf(walls.outside, false),
     );
   }
 
@@ -382,7 +411,7 @@ function opened(ctx: BuildContext, namer: FeatureNamer, body: Live, faces: reado
     [{ shape: body.shape, use: 'tool' }],
     (h) => [...offsetWalls(h, 'inner'), ...rimsOf(h, faces, rims)],
     undefined,
-    { depth: walls.inside, inward: true },
+    wallsOf(walls.inside, true),
   );
   // The walls offset out are left unnamed here: once the fuse takes the original faces away, each carries on the one it was offset from.
   const outerWalls: { original: ShapeKey; walls: readonly ShapeKey[] }[] = [];
@@ -400,7 +429,7 @@ function opened(ctx: BuildContext, namer: FeatureNamer, body: Live, faces: reado
       return rimsOf(h, faces, rims);
     },
     undefined,
-    { depth: walls.outside, inward: false },
+    wallsOf(walls.outside, false),
   );
   const fused = kernel(() =>
     k.booleanOp(BooleanOp.Fuse, [a.handle], [b.handle], {
@@ -459,6 +488,13 @@ function closed(ctx: BuildContext, namer: FeatureNamer, body: Live, walls: Walls
       failureAt(ctx, body, adapter.topology(body.shape).faces, [], Math.abs(distance), distance < 0),
     );
   const volume = volumeOf(ctx, body.handle);
+  const all = adapter.topology(body.shape).faces;
+  const wallsOf = (depth: number, inward: boolean): WallCheck => ({
+    depth,
+    inward,
+    faces: all,
+    failure: () => failureAt(ctx, body, all, [], depth, inward),
+  });
   const check = (e: EvolutionData, grows: boolean) => {
     const v = soundVolume(ctx, e.result);
     if (v === null || v <= 0 || (grows ? v <= volume : v >= volume))
@@ -482,7 +518,7 @@ function closed(ctx: BuildContext, namer: FeatureNamer, body: Live, walls: Walls
       [{ shape: body.shape, use: 'tool' }],
       (h) => (walls.inside > 0 ? [] : offsetWalls(h, 'inner')),
       undefined,
-      { depth: walls.outside, inward: false },
+      wallsOf(walls.outside, false),
     );
   }
   // The void: the body itself, or its offset in.
@@ -498,7 +534,7 @@ function closed(ctx: BuildContext, namer: FeatureNamer, body: Live, walls: Walls
       [{ shape: body.shape, use: walls.outside > 0 ? 'target' : 'tool' }],
       (h) => offsetWalls(h, 'inner'),
       undefined,
-      { depth: walls.inside, inward: true },
+      wallsOf(walls.inside, true),
     );
   }
 
