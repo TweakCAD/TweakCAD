@@ -539,9 +539,13 @@ export function driveOutcome(
  * business and are left as they are.
  *
  * A drive marks its joint `driven`, so later solves hold it, and takes the
- * mark off every other joint whose values it changes. Outside a drive, a
- * driven joint keeps its `state`: where the loop could not close around it,
- * the value it was driven to stays the one the next solve holds.
+ * mark off every other joint whose values it changes; a drive made while a
+ * position is active makes the pose the current one again, so the
+ * position does not take the drive back. Outside a
+ * drive, a driven joint keeps its `state`: where the loop could not close
+ * around it, the value it was driven to stays the one the next solve holds;
+ * but a chosen position sets every joint, driven ones too, and they keep
+ * their mark, held at the position's values.
  */
 export function solvedCommands(doc: Doc, display: Display, drive?: Drive): EditorCommand[] {
   const out: EditorCommand[] = [];
@@ -564,6 +568,9 @@ export function solvedCommands(doc: Doc, display: Display, drive?: Drive): Edito
       }
     }
     const driving = drive?.assembly === shown.id;
+    // A chosen position sets every joint, driven ones too; a drive moves the pose off it, back to the current one.
+    const positioned = isPlainObject(row.activePosition) && isPlainObject(row.activePosition.position);
+    if (driving && positioned) out.push({ type: 'setActivePosition', assembly: shown.id });
     for (const joint of rowsOf(row, 'joints')) {
       const id = joint.id as string;
       const values = shown.joints[id];
@@ -579,12 +586,12 @@ export function solvedCommands(doc: Doc, display: Display, drive?: Drive): Edito
           dofs.map((d) => state[d] as number),
           dofs.map((d) => values[d] as number),
         );
-      if (!moved || (marked && !driving)) continue;
+      if (!moved || (marked && !driving && !positioned)) continue;
       out.push({
         type: 'editAssemblyRow',
         row: id,
         set: { state: Object.fromEntries(dofs.map((d) => [d, (values[d] as number) + 0])) },
-        ...(marked && drive?.joint !== id ? { unset: ['driven'] } : {}),
+        ...(marked && driving && drive?.joint !== id ? { unset: ['driven'] } : {}),
       });
     }
   }
