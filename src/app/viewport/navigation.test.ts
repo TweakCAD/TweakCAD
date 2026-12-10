@@ -72,9 +72,20 @@ describe('zoom', () => {
   });
 
   it('zooms in rolling the wheel forward, out when inverted', () => {
-    expect(wheelZoom(-100, false)).toBeLessThan(1);
-    expect(wheelZoom(100, false)).toBeGreaterThan(1);
-    expect(wheelZoom(-100, true)).toBeGreaterThan(1);
+    expect(wheelZoom(-100, 0, false)).toBeLessThan(1);
+    expect(wheelZoom(100, 0, false)).toBeGreaterThan(1);
+    expect(wheelZoom(-100, 0, true)).toBeGreaterThan(1);
+  });
+
+  it('zooms by how far the wheel turned: a notch is 15 %, several notches at once that many, a touchpad nudge a little', () => {
+    // One notch: 100 pixels, or 3 lines in a browser that counts lines.
+    expect(wheelZoom(-100, 0, false)).toBeCloseTo(0.85, 6);
+    expect(wheelZoom(-3, 1, false)).toBeCloseTo(0.85, 2);
+    expect(wheelZoom(100, 0, false)).toBeCloseTo(1 / 0.85, 6);
+    // Five notches in one event, as a fast spin sends: five steps, not one.
+    expect(wheelZoom(-500, 0, false)).toBeCloseTo(0.85 ** 5, 6);
+    // A touchpad's few pixels move it a little, not a whole step.
+    expect(wheelZoom(-4, 0, false)).toBeGreaterThan(0.99);
   });
 
   it('zooms in dragging up, out dragging down, the other way inverted', () => {

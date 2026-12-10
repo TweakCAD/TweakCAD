@@ -54,9 +54,21 @@ export const MOUSE_PRESETS: readonly { id: MousePreset; label: string; orbit: st
   { id: 'onshape', label: 'Onshape', orbit: 'Right drag', pan: 'Middle drag, or Ctrl + right drag', zoom: 'Wheel' },
 ];
 
-/** The factor one wheel step scales the camera's distance by: below 1 zooms in. */
-export function wheelZoom(deltaY: number, invert: boolean): number {
-  return deltaY < 0 !== invert ? 0.9 : 1.1;
+/** What one wheel notch (100 pixels of `deltaY`) scales the camera's distance by, zooming in: 15 % nearer. */
+const NOTCH = 0.85;
+/** Pixels of `deltaY` in a line (`deltaMode` 1) and a page (2), as browsers scroll text. */
+const LINE_PIXELS = 100 / 3;
+const PAGE_PIXELS = 800;
+
+/**
+ * The factor a wheel event scales the camera's distance by, below 1 zooming
+ * in: a notch's 100 pixels is one step, so a spin that sends several notches
+ * in one event takes that many steps and a touchpad's few pixels a fraction
+ * of one. `deltaMode` is the event's unit (0 pixels, 1 lines, 2 pages).
+ */
+export function wheelZoom(deltaY: number, deltaMode: number, invert: boolean): number {
+  const pixels = deltaY * (deltaMode === 1 ? LINE_PIXELS : deltaMode === 2 ? PAGE_PIXELS : 1);
+  return NOTCH ** ((invert ? pixels : -pixels) / 100);
 }
 
 /** The factor a zoom drag `dy` pixels down scales the camera's distance by: dragging up zooms in. */
