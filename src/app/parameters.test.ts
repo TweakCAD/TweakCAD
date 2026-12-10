@@ -159,6 +159,16 @@ describe('editing a parameter after it is made', () => {
     expect(previewText(editor.document, { part }, 'length', [], 'width +')).toMatchObject({ ok: false });
     expect(previewText(editor.document, { part }, 'choice', ['a', 'b'], 'b')).toEqual({ ok: true, text: 'b' });
   });
+
+  it('takes a parameter that is the square root of an area as a length, and refuses the root of a length', () => {
+    const { editor, part } = setup();
+    ok(addParameter(editor, { part }, 'width', 'length', '40'));
+    ok(addParameter(editor, { part }, 'half', 'length', '-sqrt(width^2 + (30 mm)^2) / 2'));
+    expect(previewText(editor.document, { part }, 'length', [], 'half')).toEqual({ ok: true, text: '-25 mm' });
+    const refused = previewText(editor.document, { part }, 'length', [], 'sqrt(width)');
+    expect(refused).toMatchObject({ ok: false });
+    expect(JSON.stringify(refused)).toContain('even power');
+  });
 });
 
 describe('configurations', () => {

@@ -510,6 +510,19 @@ describe('parameters changing', () => {
     ).toBe(true);
   }
 
+  it('takes a dimension whose expression takes the square root of an area', () => {
+    const t = openTestSession(gcs);
+    const circle = circleSizedBy(t);
+    const dim = rowsOf(t.inputs(), 'constraints').at(-1) as Json;
+    // width is 40 mm: the root of 40^2 + 30^2 mm^2 is 50 mm.
+    expect(t.session.setDimension(dim.id as string, 'sqrt(width^2 + (30 mm)^2)').ok).toBe(true);
+    expect(t.session.shown.radius(circle.id as string)).toBeCloseTo(25, 6);
+    // The root of a length has no unit: refused, saying so.
+    const refused = t.session.setDimension(dim.id as string, 'sqrt(width)');
+    expect(refused.ok).toBe(false);
+    expect(JSON.stringify(refused)).toContain('even power');
+  });
+
   it('shows the sketch as the new values solve it, and writes that with the next edit', () => {
     const t = openTestSession(gcs);
     const circle = circleSizedBy(t);

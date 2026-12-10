@@ -11,7 +11,7 @@ import {
   sqrt,
   tanDegrees,
 } from './rounded-math';
-import { ANGLE, LENGTH, RATIO, sameDimension, type Dimension } from './units';
+import { ANGLE, describeDimension, LENGTH, RATIO, sameDimension, scaleDimension, type Dimension } from './units';
 import { describeType, dimensionOf, sameType, UNKNOWN, type ExprType, type ExprValue, type Vector3 } from './values';
 
 export interface FunctionDefinition {
@@ -50,6 +50,20 @@ function mapping(
     },
     run: (args, at) => ({ kind: 'scalar', dim: to, value: finite(compute(scalarOf(args[0]), at), name, at) }),
   };
+}
+
+/**
+ * The dimension of a square root: every exponent halved, as mm^2 gives mm
+ * and mm^4 gives mm^2. An odd exponent has no root in units.
+ */
+function rootDimension(dim: Dimension, at: number): Dimension {
+  if (dim.some((exponent) => exponent % 2 !== 0))
+    throw new ExprError(
+      'type',
+      `sqrt cannot take a scalar of ${describeDimension(dim)}: only an even power of a unit (mm^2, mm^4) has a square root`,
+      at,
+    );
+  return scaleDimension(dim, 1 / 2);
 }
 
 function bounded(x: number, at: number): number {
@@ -116,10 +130,23 @@ export const FUNCTIONS: ReadonlyMap<string, FunctionDefinition> = new Map<string
   ['ceil', mapping('ceil', RATIO, RATIO, Math.ceil)],
   [
     'sqrt',
-    mapping('sqrt', RATIO, RATIO, (x, at) => {
-      if (x < 0) throw new ExprError('domain', `${x} has no square root`, at);
-      return sqrt(x);
-    }),
+    {
+      min: 1,
+      max: 1,
+      type(args, at) {
+        const [a] = args as [ExprType];
+        if (a.kind === 'unknown') return UNKNOWN;
+        if (a.kind !== 'scalar') argumentError('sqrt', args, at);
+        return { kind: 'scalar', dim: rootDimension(a.dim, at) };
+      },
+      run(args, at) {
+        const dim = rootDimension(dimensionOf(args[0] as ExprValue), at);
+        const x = scalarOf(args[0]);
+        if (x < 0) throw new ExprError('domain', `${x} has no square root`, at);
+        // Base units are coherent, so the root of a value in mm^2 is the value in mm.
+        return { kind: 'scalar', dim, value: finite(sqrt(x), 'sqrt', at) };
+      },
+    },
   ],
   ['sin', mapping('sin', ANGLE, RATIO, sinDegrees)],
   ['cos', mapping('cos', ANGLE, RATIO, cosDegrees)],

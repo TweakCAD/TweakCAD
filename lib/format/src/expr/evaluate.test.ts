@@ -399,12 +399,30 @@ describe('functions', () => {
     expect(number('ceil(1.5)')).toBe(2);
   });
 
-  it('round, floor, ceil and sqrt take ratios only', () => {
+  it('round, floor and ceil take ratios only', () => {
     expectError('type', 'round(1 mm)');
     expectError('type', 'floor(1 mm)');
     expectError('type', 'ceil(1 mm)');
-    expectError('type', 'sqrt(4 [mm^2])');
+  });
+
+  it('sqrt halves even powers of a unit, in base units, and refuses an odd power in words', () => {
+    expect(number('sqrt(4 [mm^2])')).toBe(2);
+    expect(dimension('sqrt(4 [mm^2])')).toEqual([1, 0, 0, 0]);
+    // In base units: 1 cm^2 is 100 mm^2, whose root is 10 mm.
+    expect(number('sqrt(1 [cm^2])')).toBe(10);
+    expect(number('sqrt((3 mm)^2 + (4 mm)^2)')).toBe(5);
+    expect(dimension('sqrt(16 [mm^4])')).toEqual([2, 0, 0, 0]);
+    expect(number('sqrt(16 [mm^4])')).toBe(4);
+    expect(dimension('sqrt(4)')).toEqual([0, 0, 0, 0]);
     expect(number('sqrt(4 [mm^2] / 1 [mm^2]) * 1 mm')).toBe(2);
+    expectError('type', 'sqrt(4 mm)');
+    expectError('type', 'sqrt(8 [mm^3])');
+    try {
+      run('sqrt(4 mm)');
+    } catch (e) {
+      expect((e as Error).message).toContain('length');
+      expect((e as Error).message).toContain('even power');
+    }
   });
 
   it('sqrt', () => {
