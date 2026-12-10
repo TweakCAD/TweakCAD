@@ -5,6 +5,7 @@ import { newDocument } from './document';
 import { findFeature } from './features';
 import { buildConstruction, newConstructionForm, readConstruction } from './modeling/construction';
 import { ValueSlots, writeFeature } from './modeling/feature';
+import { buildHole, newHoleForm } from './modeling/hole';
 import { modelParametersOf, setModelParameter, valueLabel, type ModelParameter } from './modelParameters';
 import { addParameter } from './parameters';
 import { initialParametersTab } from './ParametersDialog';
@@ -100,6 +101,31 @@ describe('model parameters', () => {
     editor.undo();
     editor.undo();
     expect(plane()?.parameters.map((p) => p.text)).toEqual(['-36 mm', '5 mm']);
+  });
+
+  it("lists a hole's diameter only when the hole uses it: a tapped hole takes its size from its thread", () => {
+    const { doc, part } = plate();
+    const editor = new Editor(doc, { ids: seededIds(23) });
+    const face = { reference: { standard: { name: 'xy' } }, names: {}, label: 'Face' };
+    const add = (threaded: boolean) => {
+      const feature = editor.newId('feat');
+      const target = { part, feature, name: 'Hole' };
+      const form = { ...newHoleForm(), face, positions: [{ id: editor.newId('hp'), x: '10', y: '10' }], threaded };
+      const built = buildHole(editor.document, target, form, new ValueSlots(() => editor.newId('val')));
+      if (!built.ok) throw new Error(built.message);
+      const r = writeFeature(editor, target, 'core.hole', built, 'Hole');
+      if (!r.ok) throw new Error(r.error.message);
+      return feature;
+    };
+    const plain = add(false);
+    const tapped = add(true);
+    const labels = (feature: string) =>
+      modelParametersOf(editor.document, part)
+        .find((g) => g.feature === feature)
+        ?.parameters.map((p) => p.label) ?? [];
+    expect(labels(plain)).toContain('Diameter');
+    expect(labels(tapped)).not.toContain('Diameter');
+    expect(labels(tapped)).toContain('Distance');
   });
 
   it('labels a value by its innermost telling key', () => {

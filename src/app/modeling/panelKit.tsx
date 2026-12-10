@@ -11,6 +11,7 @@
 import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { PanelHeader } from '../../components/PanelHeader.tsx';
+import { VIEW_CONTROLS_SPACE } from '../../components/ViewportToolbar.tsx';
 import { distinctLabels } from './pickLabels';
 import { T } from '../theme/tokens';
 
@@ -487,7 +488,8 @@ export const styles: Record<string, React.CSSProperties> = {
     right: 12,
     zIndex: 50,
     pointerEvents: 'auto',
-    maxHeight: 'calc(100% - 24px)',
+    // A tall panel scrolls above the view controls, never over them: a click meant for Home lands on Home.
+    maxHeight: `calc(100% - ${12 + VIEW_CONTROLS_SPACE}px)`,
     display: 'flex',
   },
   panel: {

@@ -128,6 +128,18 @@ function placementFields(doc: Doc, part: string, feature: string, value: Json, p
   return out;
 }
 
+/**
+ * Whether a feature's value at `path` is one its inputs as written do not
+ * use, so it is not listed: a tapped hole's `diameter`, kept for when the
+ * thread is taken off but not built from (its size comes from the thread).
+ */
+function unused(feature: Json, path: readonly string[]): boolean {
+  const inputs = feature.inputs as Json | undefined;
+  return (
+    feature.type === 'core.hole' && path[0] === 'diameter' && isPlainObject(inputs?.thread) && 'thread' in inputs.thread
+  );
+}
+
 /** The model parameters of `part`, by feature in timeline order; features with none are left out. */
 export function modelParametersOf(doc: Doc, part: string): ModelParameterGroup[] {
   let evaluator: ValueEvaluator | null;
@@ -144,7 +156,7 @@ export function modelParametersOf(doc: Doc, part: string): ModelParameterGroup[]
       if (f.type === 'core.sketch') valuesIn((f.inputs as Json | undefined)?.constraints, ['constraints'], found);
       else valuesIn(f.inputs, [], found);
       const parameters: ModelParameter[] = [];
-      for (const { value, path } of found) {
+      for (const { value, path } of found.filter((v) => !unused(f, v.path))) {
         const def = value.def as Json;
         if (!isPlainObject(def.expr)) continue;
         if (/^\s*placement\(/.test(String(def.expr.text))) {

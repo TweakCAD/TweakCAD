@@ -12,7 +12,7 @@
  * beneath them.
  */
 
-import { Children, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Children, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SaasState } from '../storage/saasState.ts';
 import { useBridgeStatus } from '../hooks/useBridgeStatus.ts';
 import {
@@ -42,6 +42,7 @@ import { closeOnEscape } from './escape';
 import logoUrl from '../assets/logo.png';
 import { T, tint } from '../app/theme/tokens';
 import { H } from '../app/theme/hues';
+import { useKeptInWindow } from '../app/menuPlacement';
 
 // ---- Types ----
 
@@ -1187,6 +1188,9 @@ function RibbonGroupView({
   onClose: () => void;
 }) {
   const items = Children.toArray(children);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const at = useMemo(() => (anchor ? { x: anchor.left, y: anchor.top + 2 } : null), [anchor]);
+  useKeptInWindow(menuRef, at);
   const collapsedCount = Math.max(0, items.length - visible);
   // A group with buttons moved out of the row always has a menu, even when
   // no explicit one was passed in.
@@ -1228,8 +1232,10 @@ function RibbonGroupView({
 
       {anchor && (
         // Dropdown rendered in fixed coords so the ribbon's overflow does NOT
-        // clip it. Anchored just under the group label, above the backdrop.
+        // clip it. Anchored just under the group label, above the backdrop,
+        // and moved left or up as far as it needs to stay inside the window.
         <div
+          ref={menuRef}
           style={{
             ...styles.dropdown,
             position: 'fixed',

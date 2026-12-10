@@ -17,3 +17,10 @@ describe('a menu opened at the pointer', () => {
     expect(keptInWindow(100, 500, 160, 900, 1200, 800).y).toBe(MENU_MARGIN);
   });
 });
+
+describe('a ribbon group menu at a narrow window', () => {
+  it('moves left to show every entry, as INSPECT does at 787 px', () => {
+    // The menu opens under its label at x 723, 178 wide.
+    expect(keptInWindow(723, 120, 178, 90, 787, 781).x).toBe(787 - 178 - MENU_MARGIN);
+  });
+});
