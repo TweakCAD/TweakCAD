@@ -646,18 +646,22 @@ export class EvaluationService {
       }
     }
     const previous = this.recorded;
+    // A slice that goes on with the build the slice before left unfinished takes over all it built.
+    const goesOn = continued && previous?.yielded === true;
     const sameDocument = previous !== undefined && previous.documentKey === documentSetup(doc).key;
     // Every few evaluations that resume from the same shapes, what superseded ones registered is let go.
     if (this.cache && previous && sameDocument && previous.carried >= MAX_CARRIED) this.sweep(previous);
-    const afresh = !this.cache
-      ? 'the cache is off'
-      : !previous
-        ? 'nothing was evaluated before'
-        : !sameDocument
-          ? 'the library, settings or naming rules changed'
-          : k.shapeCount > Math.max(4 * this.baseline, this.baseline + 200_000)
-            ? 'the kernel holds too many shapes'
-            : undefined;
+    const afresh = goesOn
+      ? undefined
+      : !this.cache
+        ? 'the cache is off'
+        : !previous
+          ? 'nothing was evaluated before'
+          : !sameDocument
+            ? 'the library, settings or naming rules changed'
+            : k.shapeCount > Math.max(4 * this.baseline, this.baseline + 200_000)
+              ? 'the kernel holds too many shapes'
+              : undefined;
     // A document just opened shows each part as soon as it is built, while the rest build, even when
     // it resumes from the document open before it; a part taken over is reported as it is taken over.
     const opened = continued
@@ -684,6 +688,8 @@ export class EvaluationService {
       // A preview's evaluation is kept beside the committed one, which a later evaluation may resume from instead.
       const committed = !afresh && this.partial ? this.committed : undefined;
       const preview = options.preview === true;
+      // The slice before chose between them already; the build it left goes on alone.
+      const alternative = goesOn ? undefined : committed;
       this.recorded = evaluateCached(doc, k, this.solver, afresh ? undefined : previous, {
         progress: report,
         ...(opened
@@ -696,7 +702,8 @@ export class EvaluationService {
               },
             }
           : {}),
-        ...(committed ? { alternative: committed } : {}),
+        ...(alternative ? { alternative } : {}),
+        ...(goesOn ? { goesOn } : {}),
         ...(options.drive ? { drive: options.drive } : {}),
         ...(slice ? { slice: slice.ask } : {}),
         toRollback: preview,

@@ -144,6 +144,30 @@ describe('fillet', () => {
     expect(t.session.labels().map((l) => l.text)).toContain('R 4 mm');
   });
 
+  it('takes its radius as an expression over a parameter, linked, and refuses a radius that does not bind', () => {
+    const t = openTestSession(gcs);
+    rectangle(t, [10, 10], [40, 30]);
+    t.session.setTool('fillet');
+    // `width` is the part's parameter, 40 mm.
+    expect(t.session.setLength('fillet', 'width * 0.1').ok).toBe(true);
+    t.click(40, 10);
+    const radius = rowsOf(t.inputs(), 'constraints').find((c) => c.kind === 'radius') as Json;
+    expect((radius.value as Json).def).toMatchObject({
+      expr: { text: 'width * 0.1', refs: { width: expect.any(Object) } },
+    });
+    expect(radius.solved).toBeCloseTo(4, 9);
+    // What does not bind is refused in words, at the field and at the click; no fillet at an earlier radius.
+    const typo = t.session.setLength('fillet', 'widht * 0.1');
+    expect(typo.ok).toBe(false);
+    expect(t.session.getState().lengths.fillet).toEqual({ error: 'widht is not a parameter or named value here' });
+    const before = t.editor.save();
+    t.click(10, 30);
+    expect(t.session.getState().message).toBe('Radius: widht is not a parameter or named value here');
+    expect(t.editor.save()).toBe(before);
+    expect(t.session.setLength('fillet', '0').ok).toBe(false);
+    expect(readsClean(t.editor)).toBe(true);
+  });
+
   it('rounds a centre rectangle corner its construction diagonal also ends at, keeping the diagonal at the sharp corner', () => {
     const t = openTestSession(gcs);
     t.session.setTool('centerRectangle');
@@ -412,6 +436,24 @@ describe('offset', () => {
     t.click(25, 9.6);
     t.session.setTool('select');
     expect(t.editor.save()).toBe(before);
+  });
+
+  it('takes its distance as an expression over a parameter, and refuses OK on one that does not bind', () => {
+    const t = openTestSession(gcs);
+    rectangle(t, [10, 10], [40, 30]);
+    t.session.setTool('offset');
+    t.click(25, 9.6);
+    expect(t.session.setLength('offset', 'widht / 8').ok).toBe(false);
+    const before = t.editor.save();
+    expect(t.session.confirmOffset()).toMatchObject({ ok: false });
+    expect(t.session.getState().message).toBe('Distance: widht is not a parameter or named value here');
+    expect(t.editor.save()).toBe(before);
+    expect(t.session.setLength('offset', 'width / 8').ok).toBe(true);
+    expect(t.session.confirmOffset().ok).toBe(true);
+    const offset = rowsOf(t.inputs(), 'constraints').find((c) => c.kind === 'offset') as Json;
+    expect((offset.distance as Json).def).toMatchObject({
+      expr: { text: 'width / 8', refs: { width: expect.any(Object) } },
+    });
   });
 
   it('flips to the other side, and offsets both sides with Two sides and Symmetric', () => {

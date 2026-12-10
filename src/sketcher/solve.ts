@@ -14,7 +14,7 @@ import {
 } from '@tweakcad/format';
 import { FeaturePause } from '@tweakcad/worker/src/v2/context';
 import { curveGeometry, curveReader } from '@tweakcad/worker/src/v2/sketchCurves';
-import { SketchSolvePause, solveSketchPositions } from '@tweakcad/worker/src/v2/sketchSolve';
+import { SketchSolvePause, solveSketchPositions, type SolveOptions } from '@tweakcad/worker/src/v2/sketchSolve';
 import { SketchGeometry, flagOn } from './geometry';
 import { DIMENSION_KINDS, table, type Json, type P2 } from './rows';
 
@@ -59,10 +59,11 @@ export function solveInputs(
   values: ValueEvaluator,
   inputs: Json,
   externals: readonly ExternalShape[] = [],
+  options: SolveOptions = {},
 ): Solved {
   let positions;
   try {
-    positions = solveSketchPositions(inputs, values, gcs, externals);
+    positions = solveSketchPositions(inputs, values, gcs, externals, options);
   } catch (e) {
     if (solverFailure(e)) return { ok: false, message: plainMessage(e) };
     throw e;

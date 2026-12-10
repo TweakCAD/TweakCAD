@@ -114,17 +114,25 @@ const EDITS: [string, Partial<Params>][] = [
 ];
 
 describe('a build that gives way at feature boundaries', { timeout: 300_000 }, () => {
-  /** Runs `evaluateSliced` giving way after every feature; `stopAfter` slices on, it hears a stop. */
+  /**
+   * Runs `evaluateSliced` giving way after every feature; `stopAfter` slices on, it hears a stop.
+   * Also counts the features it starts, and refuses to go on past 200 slices.
+   */
   const sliced = (service: EvaluationService, doc: Json, o: { stopAfter?: number; preview?: boolean } = {}) => {
     let slices = 0;
-    return evaluateSliced(service, doc, o.preview ? { preview: true } : {}, undefined, {
+    let started = 0;
+    const progress = (p: { phase: string }) => {
+      if (p.phase === 'building') started++;
+    };
+    return evaluateSliced(service, doc, o.preview ? { preview: true } : {}, progress, {
       sliceMs: 0,
       between: async () => {
-        slices++;
+        if (++slices > 200) throw new Error('the build never ends');
       },
       stopped: () => o.stopAfter !== undefined && slices >= o.stopAfter,
-    }).then((display) => ({ display, slices }));
+    }).then((display) => ({ display, slices, started }));
   };
+  const featureCount = (doc: Json) => (doc.parts as Json[]).reduce((n, p) => n + (p.timeline as Json[]).length, 0);
 
   it('builds what a build in one go builds, a feature a slice', async () => {
     const service = new EvaluationService(k, gcs);
@@ -150,6 +158,65 @@ describe('a build that gives way at feature boundaries', { timeout: 300_000 }, (
       const { slices } = await sliced(service, doc);
       expect(slices).toBeGreaterThan(20);
       expect(reads.count).toBe(1);
+    } finally {
+      service.release();
+    }
+  });
+
+  it('goes on where each slice stopped after an edit of a value the last build read, each feature built once', async () => {
+    const service = new EvaluationService(k, gcs);
+    try {
+      const base = models.model(BASE);
+      service.evaluate(models.documentOf(base));
+      // The configuration changes values the features read, not the features: the last build
+      // matches the edit feature by feature, but is taken over only up to the first that reads them.
+      const edited = models.documentOf(models.model({ ...BASE, size: 'large' }));
+      const { display, started } = await sliced(service, structuredClone(edited));
+      expect(started).toBe(featureCount(edited) - (display.timing.resumed ?? 0));
+      expect(fingerprint(service.evaluation as Evaluation, base.d.partId)).toEqual(
+        fingerprint(fresh(structuredClone(edited)), base.d.partId),
+      );
+    } finally {
+      service.release();
+    }
+  });
+
+  it('builds the whole model after a stopped preview of an edit, each feature at most once', async () => {
+    const service = new EvaluationService(k, gcs);
+    try {
+      const base = models.model(BASE);
+      service.evaluate(models.documentOf(base));
+      const edited = models.documentOf(models.model({ ...BASE, size: 'large' }));
+      await expect(sliced(service, structuredClone(edited), { stopAfter: 3, preview: true })).rejects.toThrow(
+        BUILD_STOPPED,
+      );
+      const { started } = await sliced(service, structuredClone(edited));
+      expect(started).toBeLessThanOrEqual(featureCount(edited));
+      expect(fingerprint(service.evaluation as Evaluation, base.d.partId)).toEqual(
+        fingerprint(fresh(structuredClone(edited)), base.d.partId),
+      );
+    } finally {
+      service.release();
+    }
+  });
+
+  it('goes on past a feature built every time, a derive, instead of starting its part again', async () => {
+    const d = new Docs();
+    const source = d.part('Source');
+    source.box('10 mm', '10 mm', '10 mm');
+    const host = d.part('Host');
+    host.derive({ part: { id: source.id } });
+    for (let i = 1; i <= 4; i++) host.box('4 mm', '4 mm', `${10 + 4 * i} mm`, [0, 0, 0], 'join');
+    const doc = d.document({ part: { id: host.id } });
+    const service = new EvaluationService(k, gcs);
+    try {
+      const { display, slices, started } = await sliced(service, structuredClone(doc));
+      expect(display.pauses).toEqual([]);
+      expect(slices).toBeGreaterThan(3);
+      expect(started).toBe(featureCount(doc));
+      expect(fingerprint(service.evaluation as Evaluation, host.id)).toEqual(
+        fingerprint(fresh(structuredClone(doc)), host.id),
+      );
     } finally {
       service.release();
     }

@@ -403,6 +403,14 @@ export interface CachedOptions {
    * take over.
    */
   slice?: () => boolean;
+  /**
+   * `previous` is a build of this same document that gave way
+   * (`Recorded.yielded`), and this evaluation goes on with it: it resumes
+   * from that build alone and takes over every feature it built, a feature
+   * built every time (`reusable`) or paused unread included, so each slice
+   * starts where the one before stopped.
+   */
+  goesOn?: boolean;
 }
 
 /**
@@ -474,8 +482,14 @@ export function evaluateCached(
   const adapter = from ? from.adapter : new NamingAdapter(kernel);
   const other = options.alternative;
   // Evaluations a part may resume from: the one before and, on the same shapes, the alternative.
+  const goesOn = options.goesOn === true && from !== undefined;
   const sources = from
-    ? [from, ...(other && other !== from && other.documentKey === key && other.adapter === adapter ? [other] : [])]
+    ? [
+        from,
+        ...(!goesOn && other && other !== from && other.documentKey === key && other.adapter === adapter
+          ? [other]
+          : []),
+      ]
     : [];
   const keyOf = setup.featureKeys;
   const featureKeyOf = (feature: Json) => {
@@ -541,7 +555,7 @@ export function evaluateCached(
         const list = s.features.get(part);
         if (!list || s.partKeys.get(part) !== partKeys.get(part)) continue;
         let n = 0;
-        while (n < end && list[n]?.reusable && list[n]?.key === featureKeyOf(timeline[n] as Json)) n++;
+        while (n < end && (goesOn || list[n]?.reusable) && list[n]?.key === featureKeyOf(timeline[n] as Json)) n++;
         if (n > longest) [source, longest] = [s, n];
       }
       const old = source?.features.get(part);
@@ -558,9 +572,9 @@ export function evaluateCached(
         const feature = timeline[i] as Json;
         const miss = !record
           ? 'is new'
-          : !record.reusable
+          : !record.reusable && !goesOn
             ? 'reads another part, or holds content not understood'
-            : unread.has(feature)
+            : unread.has(feature) && !goesOn
               ? 'holds content not understood'
               : record.key !== featureKeyOf(feature)
                 ? 'changed'
