@@ -17,7 +17,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties }
 import { ArrowLeftRight, FlipHorizontal2, Type } from 'lucide-react';
 import { PanelHeader } from '../components/PanelHeader.tsx';
 import { enqueueToast } from '../components/toastStore.ts';
-import type { SketchSession, SketchSessionState, ToolSettings } from './session';
+import type { LengthSetting, SketchSession, SketchSessionState, ToolSettings } from './session';
 import { SKETCH_FONTS, loadSketchFont, type SketchFontId } from './text';
 import { T } from '../app/theme/tokens';
 
@@ -255,7 +255,55 @@ function MirrorPanel({
   );
 }
 
+/** A length field's text as shown: a plain length without its unit, the field showing that. */
+function shownLength(text: string): string {
+  return /^[\d.]+ mm$/.test(text) ? text.slice(0, -3) : text;
+}
+
 function NumberField({ session, state, field }: { session: SketchSession; state: SketchSessionState; field: Field }) {
+  if (field.key !== 'sides') return <LengthInput session={session} state={state} field={field} length={field.key} />;
+  return <SidesField session={session} state={state} field={field} />;
+}
+
+/**
+ * A length the tool takes: a number, or an expression over the parameters
+ * and named values as a dimension's field takes. What does not bind shows red
+ * with the reason, and the tool refuses its clicks until the field is fixed.
+ */
+function LengthInput({
+  session,
+  state,
+  field,
+  length,
+}: {
+  session: SketchSession;
+  state: SketchSessionState;
+  field: Field;
+  length: LengthSetting;
+}) {
+  const now = state.lengths[length];
+  const [value, setValue] = useState('error' in now ? '' : shownLength(now.text));
+  const error = 'error' in now ? now.error : null;
+  return (
+    <label style={{ ...styles.row, pointerEvents: 'auto' }}>
+      <span style={styles.label}>{field.label}</span>
+      <input
+        aria-label={field.label}
+        aria-invalid={error !== null}
+        title={error ?? undefined}
+        style={{ ...styles.input, borderColor: error === null ? T.accentBright : T.danger }}
+        value={value}
+        onChange={(e) => {
+          setValue(e.target.value);
+          session.setLength(length, e.target.value);
+        }}
+      />
+      {field.unit && <span style={styles.unit}>{field.unit}</span>}
+    </label>
+  );
+}
+
+function SidesField({ session, state, field }: { session: SketchSession; state: SketchSessionState; field: Field }) {
   const [value, setValue] = useState(String(state.settings[field.key]));
   const parsed = positiveNumber(value);
   const valid = parsed !== null && (!field.integer || (Number.isInteger(parsed) && parsed >= 3));
