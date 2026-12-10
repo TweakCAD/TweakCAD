@@ -3,8 +3,11 @@
  * - nothing: it goes at once, one undo step;
  * - instances in assemblies: they go with it (with their joints, groups
  *   and exploded steps), once the user agrees, one undo step;
- * - anything else (the document's root, a derive in another part, an
- *   assembly feature): nothing goes, and the user is told what uses it.
+ * - anything else (a derive in another part, an assembly feature): nothing
+ *   goes, and the user is told what uses it.
+ * The document's root never blocks a delete (Fusion lets any component but
+ * the design itself go): the root becomes the first assembly left, else the
+ * first part, else the document holds its parameters only.
  */
 import { isPlainObject } from '@tweakcad/format';
 import { Editor, type Doc, type EditorCommand, type Json } from '@tweakcad/editor';
@@ -105,13 +108,11 @@ export type DeletePlan =
 /** The sentence that says why `name` cannot be deleted. */
 function blockedMessage(name: string, uses: Use[]): string {
   const why = uses.flatMap((u) =>
-    u.kind === 'root'
-      ? [`it is the document's root; make another part or assembly the root first`]
-      : u.kind === 'feature'
-        ? [`${u.featureName} in ${u.ownerName} uses it; remove or change that first`]
-        : u.kind === 'other'
-          ? [`it is used at ${u.path}`]
-          : [],
+    u.kind === 'feature'
+      ? [`${u.featureName} in ${u.ownerName} uses it; remove or change that first`]
+      : u.kind === 'other'
+        ? [`it is used at ${u.path}`]
+        : [],
   );
   return `${name} cannot be deleted: ${why.join('; ')}.`;
 }
@@ -124,7 +125,7 @@ export function deletePlan(doc: Doc, id: string): DeletePlan {
   if (!row) return { kind: 'blocked', message: `There is no ${isPart ? 'part' : 'assembly'} ${id}.` };
   const name = nameOf(row, isPart ? 'Part' : 'Assembly');
   const uses = usesOf(doc, id);
-  const blocking = uses.filter((u) => u.kind !== 'instance');
+  const blocking = uses.filter((u) => u.kind !== 'instance' && u.kind !== 'root');
   if (blocking.length > 0) return { kind: 'blocked', message: blockedMessage(name, blocking) };
   const instances = uses.filter((u): u is Extract<Use, { kind: 'instance' }> => u.kind === 'instance');
   // Each instance's removal is worked out on the document the removals before it leave, so shared joints go once.
@@ -144,8 +145,20 @@ export function deletePlan(doc: Doc, id: string): DeletePlan {
     return { kind: 'blocked', message: `${name} cannot be deleted: ${e instanceof Error ? e.message : String(e)}` };
   }
   commands.push(isPart ? { type: 'removePart', part: id } : { type: 'removeAssembly', assembly: id });
+  // The root moves on first: the document never names a root that is gone.
+  if (uses.some((u) => u.kind === 'root')) commands.unshift({ type: 'setRoot', root: nextRoot(doc, id) });
   const label = `Delete ${name}`;
   return instances.length === 0 ? { kind: 'now', label, commands } : { kind: 'confirm', label, commands, instances };
+}
+
+/** The root a document takes when its root `id` goes: the first assembly left, else the first part, else its parameters. */
+function nextRoot(doc: Doc, id: string): Json {
+  const left = (table: string) => ((doc[table] as Json[] | undefined) ?? []).find((r) => r.id !== id);
+  const assembly = left('assemblies');
+  if (assembly) return { assembly: { id: assembly.id } };
+  const part = left('parts');
+  if (part) return { part: { id: part.id } };
+  return { parameters: {} };
 }
 
 /** The question asked before deleting an item its instances place. */
