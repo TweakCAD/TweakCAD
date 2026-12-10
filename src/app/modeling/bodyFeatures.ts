@@ -7,11 +7,15 @@
  * one of the part's axes or a picked edge, sketch line or construction axis.
  */
 import { isPlainObject, makeSet } from '@tweakcad/format';
-import { withDefaultUnit, type Doc, type Json } from '@tweakcad/editor';
+import { bindExpression, withDefaultUnit, type Doc, type Json } from '@tweakcad/editor';
+import type { ValueTarget } from '@tweakcad/format';
 import {
+  ANGLE,
   at,
+  LENGTH,
   measured,
   bindValue,
+  scopeOf,
   boundAngle,
   boundCount,
   boundLength,
@@ -677,6 +681,36 @@ export function placementText(form: Pick<MoveForm, 'x' | 'y' | 'z' | 'axis' | 'a
   return `placement(vector(${mm(form.x)}, ${mm(form.y)}, ${mm(form.z)}), rotate(vector(${form.axis.map(plain).join(', ')}), ${withDefaultUnit(form.angle.trim() === '' ? '0' : form.angle, 'deg')}))`;
 }
 
+/**
+ * Why a placement's fields do not evaluate, named by the user's own field
+ * (`Y: sqrt cannot take scalar of area`), or null when each does: the
+ * placement text they are written into would only report its own wrapper.
+ * `labels` names the position's three fields; the turn's are Axis and Angle.
+ */
+export function placementProblem(
+  doc: Doc,
+  target: FeatureTarget,
+  form: Pick<MoveForm, 'x' | 'y' | 'z' | 'axis' | 'angle'>,
+  labels: readonly [string, string, string] = ['X', 'Y', 'Z'],
+): string | null {
+  const scope = scopeOf(doc, target);
+  const fields: [string, string, ValueTarget][] = [
+    [labels[0], withDefaultUnit(form.x.trim() === '' ? '0' : form.x, 'mm'), LENGTH],
+    [labels[1], withDefaultUnit(form.y.trim() === '' ? '0' : form.y, 'mm'), LENGTH],
+    [labels[2], withDefaultUnit(form.z.trim() === '' ? '0' : form.z, 'mm'), LENGTH],
+    ...form.axis.map((t): [string, string, ValueTarget] => ['Axis', t.trim() === '' ? '0' : t, RATIO]),
+    ['Angle', withDefaultUnit(form.angle.trim() === '' ? '0' : form.angle, 'deg'), ANGLE],
+  ];
+  for (const [label, text, valueTarget] of fields) {
+    const bound = bindExpression(doc, scope, text, valueTarget);
+    if (!bound.ok) return `${label}: ${bound.message.replace(/ at offset \d+$/, '')}`;
+  }
+  return null;
+}
+
+/** A plain number, as a turn's axis components are. */
+const RATIO: ValueTarget = { type: 'number', quantity: 'ratio' };
+
 /** The arguments of a call `name(…)`, split at its top-level commas; null for other text. */
 function callArgs(text: string, name: string): string[] | null {
   const m = new RegExp(`^\\s*${name}\\((.*)\\)\\s*$`, 's').exec(text);
@@ -714,6 +748,8 @@ export function buildMove(doc: Doc, target: FeatureTarget, form: MoveForm, value
   let transform: Json;
   if (form.kept) transform = form.kept;
   else {
+    const problem = placementProblem(doc, target, form);
+    if (problem) return { ok: false, message: problem, field: 'transform' };
     const t = bindValue(doc, target, values, ['transform'], placementText(form), PLACEMENT, 'transform');
     if (!t.ok) return t;
     transform = t.value;

@@ -184,3 +184,17 @@ export function withRange<I extends object>(items: readonly I[], keys: readonly 
   const has = (k: number) => items.some((i) => 'key' in i && (i as { key: unknown }).key === k && !('instance' in i));
   return [...items, ...keys.filter((k) => !has(k)).map((key) => ({ key }))];
 }
+
+/**
+ * The bodies a body row's context menu acts on: every selected body of the
+ * part (`partKeys`, in browser order) when the row clicked is selected, the
+ * selection kept; otherwise the clicked body alone, which becomes the selection.
+ */
+export function contextBodies(
+  selected: ReadonlySet<number>,
+  partKeys: readonly number[],
+  clicked: number,
+): { keys: number[]; keep: boolean } {
+  if (!selected.has(clicked)) return { keys: [clicked], keep: false };
+  return { keys: partKeys.filter((k) => selected.has(k)), keep: true };
+}

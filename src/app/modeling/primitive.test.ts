@@ -196,3 +196,35 @@ describe('a primitive is named after its shape', () => {
     expect(name(plain)).toBe('Cone 1');
   });
 });
+
+describe('a position field with a square root', () => {
+  const setup = () => {
+    const { doc, ids } = standardDocument();
+    const editor = new Editor(doc, { ids: seededIds(5) });
+    const target = { part: ids.part, feature: editor.newId('feat'), name: 'Cylinder 1' };
+    const build = (y: string) =>
+      buildPrimitive(
+        editor.document,
+        target,
+        { ...newPrimitiveForm('cylinder'), x: 'width / 4', y },
+        new ValueSlots(() => editor.newId('val')),
+      );
+    return { build };
+  };
+
+  it('takes the root of an area as a length', () => {
+    // width is 40 mm and height 20 mm: the root of 40^2 + 10^2 mm^2.
+    const built = setup().build('-sqrt(width^2 + (height - 10 mm)^2) / 2');
+    if (!built.ok) throw new Error(built.message);
+  });
+
+  it("names the user's own field and the real cause when it does not evaluate, not the placement it is written into", () => {
+    const built = setup().build('sqrt(width)');
+    expect(built.ok).toBe(false);
+    if (built.ok) return;
+    expect(built.message).toMatch(/^Y: sqrt cannot take a scalar of length: only an even power/);
+    expect(built.message).not.toContain('vector');
+    expect(built.message).not.toContain('offset');
+    expect(built.field).toBe('position');
+  });
+});

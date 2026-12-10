@@ -29,7 +29,7 @@ import {
   type PickedRef,
   type ValueSlots,
 } from './feature';
-import { readPlacement, placementText } from './bodyFeatures';
+import { placementProblem, readPlacement, placementText } from './bodyFeatures';
 import { nextFeatureName } from './common';
 import { findFeature } from '../features';
 
@@ -172,7 +172,10 @@ export function buildPrimitive(doc: Doc, target: FeatureTarget, form: PrimitiveF
     return { ok: false, message: 'Tube radius must be smaller than ring radius', field: 'minorRadius' };
   }
   let frame: Json;
-  const placement = placementText({ x: form.x, y: form.y, z: form.z, axis: ['0', '0', '1'], angle: '0' });
+  const position = { x: form.x, y: form.y, z: form.z, axis: ['0', '0', '1'] as [string, string, string], angle: '0' };
+  const problem = form.keptFrame ? null : placementProblem(doc, target, position, ['X', 'Y', 'Offset']);
+  if (problem) return { ok: false, message: problem, field: 'position' };
+  const placement = placementText(position);
   if (form.keptFrame) frame = form.keptFrame;
   else if (isFixedXY(form.plane)) {
     // On the XY plane the frame is the part's own, written as a fixed placement.

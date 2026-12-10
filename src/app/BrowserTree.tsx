@@ -61,7 +61,7 @@ import {
   featureTypeColors,
   getFeatureIcon,
 } from '../icons/cadIcons.tsx';
-import { bodyGroups, bodyRowsClick, componentsOf, rowOf } from './browserActions';
+import { bodyGroups, bodyRowsClick, componentsOf, contextBodies, rowOf } from './browserActions';
 import {
   dropCommand,
   folderTree,
@@ -353,6 +353,8 @@ interface BodyMenu {
   /** The part the body is listed under. */
   part: string;
   body: BrowserBody;
+  /** The bodies the menu acts on: every selected body of the part when the clicked one is selected, else it alone. */
+  keys: number[];
   source: FeatureRow | undefined;
   x: number;
   y: number;
@@ -418,7 +420,9 @@ export function BrowserTree(props: BrowserTreeProps) {
   const constructionOf = (rows: FeatureRow[]): FeatureRow[] =>
     rows.flatMap((r) => [...(CONSTRUCTION_TYPES.has(r.type) ? [r] : []), ...constructionOf(r.children)]);
   // The entries a body's menu has for the feature that made it.
-  const sourceMenu = bodyMenu?.source ? bodyFeatureMenu(bodyMenu.source) : null;
+  // A menu on several bodies acts on them all; what is one body's own (its name, its feature) is left out.
+  const single = (bodyMenu?.keys.length ?? 0) <= 1;
+  const sourceMenu = bodyMenu?.source && single ? bodyFeatureMenu(bodyMenu.source) : null;
   const readOnly = props.readOnly === true;
   /** A feature row's menu, as far as the document allows; none when it would be empty. */
   const openMenu = (feature: string, entries: MenuEntry[], e: React.MouseEvent) => {
@@ -1045,12 +1049,16 @@ export function BrowserTree(props: BrowserTreeProps) {
                 onContextMenu={(e) => {
                   e.preventDefault();
                   if (b.key < 0) return;
-                  props.onSelectBody(b.key, false);
+                  // A row in the selection keeps it, and the menu acts on all of it; another row becomes the selection.
+                  const partKeys = part.bodies.flatMap(keysOf);
+                  const on = contextBodies(props.selectedKeys, partKeys, b.key);
+                  if (!on.keep) props.onSelectBody(b.key, false);
                   // Everything a body's menu offers writes to the document.
                   if (!readOnly)
                     setBodyMenu({
                       part: part.id,
                       body: b,
+                      keys: on.keys,
                       source: rowOf(part.features, b.feature),
                       x: e.clientX,
                       y: e.clientY,
@@ -1260,20 +1268,22 @@ export function BrowserTree(props: BrowserTreeProps) {
       )}
       {bodyMenu && (
         <div ref={menuRef} style={{ ...styles.contextMenu, left: bodyMenu.x, top: bodyMenu.y }}>
-          <MenuButton
-            icon={<Type size={14} />}
-            label="Rename"
-            onClick={() => {
-              setBodyMenu(null);
-              setRenamingBody(bodyMenu.body.id);
-            }}
-          />
+          {single && (
+            <MenuButton
+              icon={<Type size={14} />}
+              label="Rename"
+              onClick={() => {
+                setBodyMenu(null);
+                setRenamingBody(bodyMenu.body.id);
+              }}
+            />
+          )}
           <MenuButton
             icon={bodyMenu.body.visible ? <EyeOff size={14} /> : <Eye size={14} />}
             label={bodyMenu.body.visible ? 'Hide' : 'Show'}
             onClick={() => {
               setBodyMenu(null);
-              props.onBodyAction(bodyMenu.part, keysOf(bodyMenu.body), {
+              props.onBodyAction(bodyMenu.part, bodyMenu.keys, {
                 kind: 'visible',
                 visible: !bodyMenu.body.visible,
               });
@@ -1294,7 +1304,7 @@ export function BrowserTree(props: BrowserTreeProps) {
                 }}
                 onClick={() => {
                   setBodyMenu(null);
-                  props.onBodyAction(bodyMenu.part, keysOf(bodyMenu.body), { kind: 'color', color: c.color });
+                  props.onBodyAction(bodyMenu.part, bodyMenu.keys, { kind: 'color', color: c.color });
                 }}
               />
             ))}
@@ -1305,7 +1315,7 @@ export function BrowserTree(props: BrowserTreeProps) {
               style={styles.colorTextBtn}
               onClick={() => {
                 setBodyMenu(null);
-                props.onBodyAction(bodyMenu.part, keysOf(bodyMenu.body), { kind: 'color', color: null });
+                props.onBodyAction(bodyMenu.part, bodyMenu.keys, { kind: 'color', color: null });
               }}
             >
               Default
@@ -1316,7 +1326,7 @@ export function BrowserTree(props: BrowserTreeProps) {
                 initial={bodyMenu.body.color ?? `#${defaultColor.scene.toString(16).padStart(6, '0')}`}
                 onPick={(color) => {
                   setBodyMenu(null);
-                  props.onBodyAction(bodyMenu.part, keysOf(bodyMenu.body), { kind: 'color', color });
+                  props.onBodyAction(bodyMenu.part, bodyMenu.keys, { kind: 'color', color });
                 }}
               />
             </label>
@@ -1335,7 +1345,7 @@ export function BrowserTree(props: BrowserTreeProps) {
             label="Move"
             onClick={() => {
               setBodyMenu(null);
-              props.onBodyAction(bodyMenu.part, keysOf(bodyMenu.body), { kind: 'move' });
+              props.onBodyAction(bodyMenu.part, bodyMenu.keys, { kind: 'move' });
             }}
           />
           <MenuButton
@@ -1343,17 +1353,17 @@ export function BrowserTree(props: BrowserTreeProps) {
             label="Duplicate"
             onClick={() => {
               setBodyMenu(null);
-              props.onBodyAction(bodyMenu.part, keysOf(bodyMenu.body), { kind: 'duplicate' });
+              props.onBodyAction(bodyMenu.part, bodyMenu.keys, { kind: 'duplicate' });
             }}
           />
-          {bodyMenu.source?.type === 'core.import' && (
+          {single && bodyMenu.source?.type === 'core.import' && (
             <>
               <MenuButton
                 icon={<Crosshair size={14} />}
                 label="Move to origin"
                 onClick={() => {
                   setBodyMenu(null);
-                  props.onBodyAction(bodyMenu.part, keysOf(bodyMenu.body), { kind: 'place', to: 'origin' });
+                  props.onBodyAction(bodyMenu.part, bodyMenu.keys, { kind: 'place', to: 'origin' });
                 }}
               />
               <MenuButton
@@ -1361,7 +1371,7 @@ export function BrowserTree(props: BrowserTreeProps) {
                 label="Drop on XY plane"
                 onClick={() => {
                   setBodyMenu(null);
-                  props.onBodyAction(bodyMenu.part, keysOf(bodyMenu.body), { kind: 'place', to: 'xy' });
+                  props.onBodyAction(bodyMenu.part, bodyMenu.keys, { kind: 'place', to: 'xy' });
                 }}
               />
             </>
@@ -1383,7 +1393,7 @@ export function BrowserTree(props: BrowserTreeProps) {
             danger
             onClick={() => {
               setBodyMenu(null);
-              props.onBodyAction(bodyMenu.part, keysOf(bodyMenu.body), { kind: 'remove' });
+              props.onBodyAction(bodyMenu.part, bodyMenu.keys, { kind: 'remove' });
             }}
           />
           {sourceMenu?.state
