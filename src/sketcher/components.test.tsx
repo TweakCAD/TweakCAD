@@ -134,6 +134,15 @@ describe('what takes a click over the view', () => {
     expect(renderToStaticMarkup(<ToolOptions session={t.session} />)).toMatch(
       /<label style="[^"]*pointer-events:auto[^"]*"><span[^>]*>Radius/,
     );
+    // The Radius field shows an expression as typed, and one that does not bind red with the reason.
+    t.session.setLength('fillet', 'width * 0.1');
+    expect(renderToStaticMarkup(<ToolOptions session={t.session} />)).toMatch(
+      /aria-label="Radius" aria-invalid="false"[^>]*value="width \* 0\.1"/,
+    );
+    t.session.setLength('fillet', 'widht * 0.1');
+    expect(renderToStaticMarkup(<ToolOptions session={t.session} />)).toMatch(
+      /aria-label="Radius" aria-invalid="true" title="widht is not a parameter or named value here"/,
+    );
     t.session.setTool('select');
     expect(pointerEvents(glyphs(), badge)).toEqual(['auto', 'auto', 'auto', 'auto']);
     expect(pointerEvents(labels(), label)).toEqual(['auto']);

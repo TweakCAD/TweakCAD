@@ -464,14 +464,24 @@ function placed(inputs: Json, at: SolvedPositions): Json {
   return { ...inputs, points, curves };
 }
 
+/** How a solve may start. */
+export interface SolveOptions {
+  /**
+   * Curves whose sizes a first solve tries to keep (`solveAt`): an editor
+   * adding constraints asks for the curves it had before the edit.
+   */
+  keepSizes?: ReadonlySet<string>;
+}
+
 export function solveSketchPositions(
   inputs: Json,
   values: ValueEvaluator,
   gcs: GcsWrapper,
   externals: readonly ExternalCurve[] = [],
+  options: SolveOptions = {},
 ): SolvedPositions {
   const moved = solverSystemSize(inputs) > MAX_SOLVER_SYSTEM_SIZE ? [] : movedDimensions(inputs, values);
-  if (!moved || moved.length === 0) return solveAt(inputs, values, gcs, externals);
+  if (!moved || moved.length === 0) return solveAt(inputs, values, gcs, externals, new Map(), options.keepSizes);
   // A signed dimension passing through zero turns what it measures round on purpose.
   if (moved.some((m) => SIGNED.has(kindOf(inputs, m.id)) && m.from * m.to < 0))
     return solveAt(inputs, values, gcs, externals);
@@ -508,11 +518,16 @@ function kindOf(inputs: Json, id: string): string {
 }
 
 /**
- * Solves the sketch at its stored positions. With an ellipse or elliptical
- * arc in it, a first solve holds each one's turn and minor radius as the
- * solver's lower-priority wishes, so a constraint that moves its centre
- * carries it along unturned rather than turning it about its major end; the
- * solve proper then starts from there.
+ * Solves the sketch at its stored positions. With `keepSizes`, a first solve
+ * holds those curves' sizes (a line's length, a circle's or arc's radius), so new
+ * constraints are met by turning and moving the curves as drawn rather than
+ * by shrinking one to a point, where a mirror line, or a line points are
+ * held on, meets its constraints trivially; it is the start only when it
+ * meets every constraint (an edit that sizes a curve does not let it). With
+ * an ellipse or elliptical arc in it, a first solve holds each one's turn and
+ * minor radius as the solver's lower-priority wishes, so a constraint that
+ * moves its centre carries it along unturned rather than turning it about its
+ * major end. The solve proper starts from there.
  */
 function solveAt(
   inputs: Json,
@@ -520,23 +535,28 @@ function solveAt(
   gcs: GcsWrapper,
   externals: readonly ExternalCurve[] = [],
   overrides: ReadonlyMap<string, number> = new Map(),
+  keepSizes: ReadonlySet<string> = new Set(),
 ): SolvedPositions {
   let start = inputs;
-  if ((inputs.curves as Json[]).some((c) => ELLIPTIC.includes(c.kind as string))) {
+  const firstSolve = (pass: 'sizes' | 'ellipses') => {
     try {
-      start = placed(inputs, solveOnce(inputs, values, gcs, externals, overrides, true));
+      start = placed(start, solveOnce(start, values, gcs, externals, overrides, pass, keepSizes));
     } catch (e) {
       if (!(e instanceof SketchSolvePause)) throw e;
     }
-  }
-  return solveOnce(start, values, gcs, externals, overrides, false);
+  };
+  if (keepSizes.size > 0) firstSolve('sizes');
+  if ((inputs.curves as Json[]).some((c) => ELLIPTIC.includes(c.kind as string))) firstSolve('ellipses');
+  return solveOnce(start, values, gcs, externals, overrides, 'plain');
 }
 
 /**
- * One planegcs solve. `holding` adds each ellipse's turn and minor radius at
- * their stored values as temporary constraints, which the solver meets only as
- * far as the others let it; such a solve is a starting point, not a result,
- * and is refused unless it meets every constraint.
+ * One planegcs solve. A first solve (`pass` other than `plain`) is a starting
+ * point, not a result, and is refused unless it meets every constraint:
+ * `ellipses` adds each ellipse's turn and minor radius at their stored values
+ * as temporary constraints, which the solver meets only as far as the others
+ * let it; `sizes` holds the length of each line and the radius of each circle
+ * and arc in `keepSizes` at their stored values.
  */
 function solveOnce(
   inputs: Json,
@@ -544,7 +564,8 @@ function solveOnce(
   gcs: GcsWrapper,
   externals: readonly ExternalCurve[],
   overrides: ReadonlyMap<string, number>,
-  holding: boolean,
+  pass: 'plain' | 'ellipses' | 'sizes',
+  keepSizes: ReadonlySet<string> = new Set(),
 ): SolvedPositions {
   gcs.clear_data();
   // Too big to solve: it stays as stored, rather than the solver being lost.
@@ -706,11 +727,24 @@ function solveOnce(
   for (const c of curves.values()) {
     const { id, row } = c;
     switch (c.kind) {
-      case 'line':
+      case 'line': {
         push({ type: 'line', id, p1_id: row.start as string, p2_id: row.end as string });
+        const [s, e] = [at(row.start as string), at(row.end as string)];
+        const length = Math.hypot(e[0] - s[0], e[1] - s[1]);
+        if (pass === 'sizes' && keepSizes.has(id) && length > 0)
+          push({
+            type: 'p2p_distance',
+            id: `${id}:size`,
+            p1_id: row.start as string,
+            p2_id: row.end as string,
+            distance: length,
+          });
         break;
+      }
       case 'circle':
         push({ type: 'circle', id, c_id: row.center as string, radius: row.radius as number });
+        if (pass === 'sizes' && keepSizes.has(id))
+          push({ type: 'circle_radius', id: `${id}:size`, c_id: id, radius: row.radius as number });
         break;
       case 'arc': {
         const [o, s, e] = [at(row.center as string), at(row.start as string), at(row.end as string)];
@@ -726,6 +760,7 @@ function solveOnce(
         });
         // |center − start| = |center − end| is intrinsic to an arc (8.1).
         const radius = Math.hypot(s[0] - o[0], s[1] - o[1]);
+        if (pass === 'sizes' && keepSizes.has(id)) push({ type: 'arc_radius', id: `${id}:size`, a_id: id, radius });
         const angles = {
           start_angle: Math.atan2(s[1] - o[1], s[0] - o[0]),
           end_angle: Math.atan2(e[1] - o[1], e[0] - o[0]),
@@ -797,7 +832,7 @@ function solveOnce(
             push({ type: 'arc_of_ellipse_rules', id: `${id}:rules`, a_id: id });
           }
         }
-        if (holding) {
+        if (pass === 'ellipses') {
           const turn = Math.atan2(u[1], u[0]);
           push({
             type: 'p2p_angle',
@@ -1296,7 +1331,7 @@ function solveOnce(
     const minor = minorDims.get(ellipse) ?? (curves.get(ellipse)?.row.minorRadius as number);
     if (major < minor - 1e-9 * Math.max(1, minor)) throw new SketchSolvePause(MAJOR_SHORTER);
   }
-  if (holding) {
+  if (pass !== 'plain') {
     // Only a start that meets every constraint is taken: one held wishes left unmet (the solve merely converged)
     // would carry its unmet values into the solve proper, a blocked curve's among them.
     if (gcs.solve(Algorithm.DogLeg) !== SolveStatus.Success) throw new SketchSolvePause('no held start');

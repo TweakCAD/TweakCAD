@@ -466,3 +466,37 @@ describe('constraints chosen before the geometry', () => {
     expect(Math.abs(direction(inputs, c)[0])).toBeCloseTo(0, 9);
   });
 });
+
+describe('constraints on lines already constrained', () => {
+  /** Two slanted lines, `l3` held square to a third: the mirror line and target of the steps below. */
+  function network(t: TestSession) {
+    const l1 = line(t, [-64, 35], [-37, 42]);
+    const l3 = line(t, [-28.8, 32.7], [-12.8, 18.6]);
+    const l4 = line(t, [16.3, 17.6], [27.9, 30.7]);
+    constrain(t, 'perpendicular', [l3.id as string, l4.id as string]);
+    return { l1, l3, l4 };
+  }
+
+  it("Symmetric of a line's ends about a line held square to another turns the curves, keeping their lengths", () => {
+    const t = openTestSession(gcs);
+    const { l1, l3, l4 } = network(t);
+    const before = t.inputs();
+    const inputs = constrain(t, 'symmetric', [l1.start as string, l1.end as string, l3.id as string]);
+    for (const l of [l1, l3, l4]) expect(length(inputs, l)).toBeCloseTo(length(before, l), 6);
+    const [d1, d3] = [direction(inputs, l1), direction(inputs, l3)];
+    expect(d1[0] * d3[0] + d1[1] * d3[1]).toBeCloseTo(0, 9);
+  });
+
+  it('Collinear of a line with one held square to another slides it onto that line, shrinking none', () => {
+    const t = openTestSession(gcs);
+    const { l3, l4 } = network(t);
+    const l7 = line(t, [-50, -37], [-37.5, -31.5]);
+    const l8 = line(t, [-43, -35.5], [-40.5, -42]);
+    constrain(t, 'symmetric', [l7.start as string, l7.end as string, l8.id as string]);
+    const before = t.inputs();
+    const inputs = constrain(t, 'collinear', [l7.id as string, l3.id as string]);
+    for (const l of [l3, l4, l7, l8]) expect(length(inputs, l)).toBeCloseTo(length(before, l), 6);
+    const [d7, d3] = [direction(inputs, l7), direction(inputs, l3)];
+    expect(Math.abs(d7[0] * d3[1] - d7[1] * d3[0])).toBeCloseTo(0, 9);
+  });
+});

@@ -163,8 +163,9 @@ export class RowMaker {
   }
 
   /** A value object holding an expression with no names. */
-  value(text: string, name?: string): Json {
-    return { id: this.newId('val'), ...(name ? { name } : {}), def: { expr: { text, grammar: 1, refs: {} } } };
+  /** A value object over `text`, its names bound by `refs` (an expression's parameters and named values). */
+  value(text: string, name?: string, refs: Json = {}): Json {
+    return { id: this.newId('val'), ...(name ? { name } : {}), def: { expr: { text, grammar: 1, refs } } };
   }
 
   flag(on: boolean): Json {
