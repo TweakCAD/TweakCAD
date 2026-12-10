@@ -87,13 +87,26 @@ export function liveBodies(
   return [...out.values()];
 }
 
-/** The target bodies of an operation, as live shapes, one body each. */
+/**
+ * The target bodies of an operation, as live shapes, one body each: the
+ * bodies picked, or every live body but those `all.except` names. A body
+ * left out that is gone or ambiguous pauses, as a picked one does.
+ */
 export function targetsOf(ctx: BuildContext, namer: FeatureNamer, targets: Json): Live[] {
   const { part, ev } = ctx;
   if ('bodies' in targets) return liveBodies(ctx, namer, (targets.bodies as Json).set as Json[]);
-  return [...part.shapes].flatMap(([shape, handle]) =>
-    ev.adapter.topology(shape).solids.length > 1 ? [...divide(ctx, namer, shape).values()] : [{ shape, handle }],
-  );
+  const except = ((targets.all as Json | undefined)?.except as Json | undefined)?.set as Json[] | undefined;
+  const left = new Set<ShapeKey>();
+  for (const ref of (except ?? []).flatMap((r) => membersOrSelf(ctx, r))) {
+    if ('inContext' in ref) throw new FeaturePause('a body left out lies in another part');
+    for (const e of entitiesOf(ctx, ref, 'a body left out')) left.add(e.key);
+  }
+  return [...part.shapes].flatMap(([shape, handle]) => {
+    const solids = ev.adapter.topology(shape).solids;
+    if (solids.length > 1)
+      return [...divide(ctx, namer, shape)].filter(([solid]) => !left.has(solid)).map(([, live]) => live);
+    return solids.some((s) => left.has(s.solid)) ? [] : [{ shape, handle }];
+  });
 }
 
 /** A new shape's history: every face and edge is added. */

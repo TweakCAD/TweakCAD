@@ -67,6 +67,7 @@ import { endFrame } from '../app/assembly/joints';
 import type { AxisChoice } from '../app/modeling/revolve';
 import { literal } from '../app/modeling/common';
 import { writeFeature } from '../app/modeling/feature';
+import { hiddenBodiesBefore, leaveHiddenOut } from '../app/modeling/hiddenBodies';
 import {
   added,
   check,
@@ -571,7 +572,8 @@ export async function featureDerive(ctx: AiContext, args: Args): Promise<Json> {
   const target = newTarget(editor, part, 'Derive');
   const built = buildDerive(editor.document, target, form, new ValueSlots(() => editor.newId('val')));
   if (!built.ok) throw invalid(built.message);
-  check(writeFeature(editor, target, 'core.derive', built, 'Derive'));
+  const written = leaveHiddenOut(editor.document, built, await hiddenBodiesBefore(ctx.services, target));
+  check(writeFeature(editor, target, 'core.derive', written, 'Derive'));
   return added(ctx, target.feature, { name: target.name });
 }
 

@@ -35,6 +35,7 @@ import {
   type InsertForm,
 } from './library';
 import { T } from '../theme/tokens';
+import { hiddenBodiesBefore } from '../modeling/hiddenBodies';
 
 /** What the configure view shows of a component, from the bundle or the site. */
 export interface ComponentAbout {
@@ -180,7 +181,18 @@ export function ComponentsPanel({ services, onClose }: { services: AppServices; 
     const embedded = embedDocument(view.source, view.about.name, editor.newId('lib'), {
       catalogue: { ...view.catalogue, policy: 'pinned' },
     });
-    const commands = insertComponentCommands(editor, embedded, target, insertOverrides(view.form), view.form.operation);
+    const leftOut =
+      'part' in target && view.form.operation !== 'new'
+        ? await hiddenBodiesBefore(services, { part: target.part, feature: '' })
+        : [];
+    const commands = insertComponentCommands(
+      editor,
+      embedded,
+      target,
+      insertOverrides(view.form),
+      view.form.operation,
+      leftOut,
+    );
     const checked = candidateOf(editor.document, commands);
     if (!checked.ok) return setError(checked.message);
     const label = `Insert ${view.about.name}`;

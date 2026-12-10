@@ -161,4 +161,27 @@ describe('the Components panel', () => {
       text: '"cut"',
     });
   });
+
+  it('derives a component that joins, cuts or intersects every body but the hidden ones', () => {
+    const { doc } = component();
+    const ids = seededIds(44);
+    const host = new Editor(newDocument({ ids, name: 'Host' }), { ids });
+    const part = ((host.document.parts as Json[])[0] as Json).id as string;
+    const embedded = embedDocument(doc, 'Bolt', host.newId('lib'), { local: {} });
+    const hidden = { reference: { entity: { id: ['n1'] } }, names: { n1: { kind: 'body' } } } as never;
+    const inserted = (operation: 'new' | 'join' | 'cut' | 'intersect') => {
+      const commands = insertComponentCommands(host, embedded, { part }, [], operation, [hidden]);
+      return commands.find((c) => c.type === 'addFeature') as { feature: Json; names?: Json };
+    };
+    for (const operation of ['join', 'cut', 'intersect'] as const) {
+      const acting = inserted(operation);
+      expect(((acting.feature.inputs as Json).operation as Json).targets).toEqual({
+        all: { except: { set: [{ entity: { id: ['n1'] } }] } },
+      });
+      expect(acting.names).toEqual({ n1: { kind: 'body' } });
+    }
+    const created = inserted('new');
+    expect(((created.feature.inputs as Json).operation as Json).targets).toEqual({ all: {} });
+    expect(created.names).toBeUndefined();
+  });
 });

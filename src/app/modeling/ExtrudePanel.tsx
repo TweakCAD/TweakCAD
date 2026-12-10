@@ -28,12 +28,13 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import type { Display } from '@tweakcad/worker/src/v2/service/types';
+import type { Display, PickedEntity } from '@tweakcad/worker/src/v2/service/types';
 import { ExtrudeIcon } from '../../icons/cadIcons.tsx';
 import type { PanelProps } from '../AppShell';
 import { bodiesOf, findFeature, partOf, partOfFeature } from '../features';
 import { useDocument, useSlice } from '../hooks';
 import { standsBefore } from './BodyPanels';
+import { leaveHiddenOut, useHiddenBodies } from './hiddenBodies';
 import { keysOf, pausedLine, useBeforeState, warningLine } from './usePanel';
 import { isPickedRegion } from '../picking';
 import type { SelectionItem } from '../selection';
@@ -254,6 +255,7 @@ export function ExtrudePanel({ services, request, viewport, close }: PanelProps)
     latest.current = { form, profiles, armed };
   });
   useBeforeState(services, setup?.target ?? null, setup?.form ?? null, setForm);
+  const { hidden, settled } = useHiddenBodies(services, setup?.target ?? null);
   const part = setup?.target.part ?? null;
   // The sketch a new extrude starts from: the one it was started on, or the one guessed once the model is shown.
   const [from, setFrom] = useState(request.from);
@@ -411,7 +413,11 @@ export function ExtrudePanel({ services, request, viewport, close }: PanelProps)
   // A form that cannot build shows the state before the extrude at once.
   useEffect(() => {
     if (!setup) return;
-    const built = buildExtrude(editor.document, setup.target, form, profiles, values);
+    const built = leaveHiddenOut(
+      editor.document,
+      buildExtrude(editor.document, setup.target, form, profiles, values),
+      hidden,
+    );
     if (!built.ok) scheduler.setPreview(null);
     const timer = setTimeout(() => {
       if (!built.ok) {
@@ -429,7 +435,7 @@ export function ExtrudePanel({ services, request, viewport, close }: PanelProps)
       scheduler.setPreview(candidate.ok ? candidate.doc : null);
     }, PREVIEW_DELAY);
     return () => clearTimeout(timer);
-  }, [setup, form, profiles, values, editor, scheduler, doc]);
+  }, [setup, form, profiles, values, editor, scheduler, doc, hidden]);
   useEffect(() => () => scheduler.setPreview(null), [scheduler]);
 
   // Why OK cannot write the form yet, by the check the preview and OK make; OK's tooltip.
@@ -439,21 +445,39 @@ export function ExtrudePanel({ services, request, viewport, close }: PanelProps)
     return built.ok ? null : built.message;
   }, [setup, form, profiles, values, editor]);
 
+  // Whether the panel is still open when a reading OK waits for comes in.
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
   const confirm = useCallback(() => {
     if (!setup) return;
-    const built = buildExtrude(editor.document, setup.target, form, profiles, values);
-    if (!built.ok) {
-      setError({ message: built.message, field: built.field ?? null });
-      if (built.field === 'face' || built.field === 'face2' || built.field === 'startFace') setArmed(built.field);
-      return;
-    }
-    const result = writeExtrude(editor, setup.target, built, profiles);
-    if (!result.ok) {
-      setError({ message: result.error.message, field: null });
-      return;
-    }
-    close();
-  }, [setup, editor, form, profiles, values, close]);
+    const write = (hidden: readonly PickedEntity[]) => {
+      if (!open.current) return;
+      const built = leaveHiddenOut(
+        editor.document,
+        buildExtrude(editor.document, setup.target, form, profiles, values),
+        hidden,
+      );
+      if (!built.ok) {
+        setError({ message: built.message, field: built.field ?? null });
+        if (built.field === 'face' || built.field === 'face2' || built.field === 'startFace') setArmed(built.field);
+        return;
+      }
+      const result = writeExtrude(editor, setup.target, built, profiles);
+      if (!result.ok) {
+        setError({ message: result.error.message, field: null });
+        return;
+      }
+      close();
+    };
+    const now = settled();
+    if (now instanceof Promise) void now.then(write);
+    else write(now);
+  }, [setup, editor, form, profiles, values, close, settled]);
 
   if (!setup) return null;
 

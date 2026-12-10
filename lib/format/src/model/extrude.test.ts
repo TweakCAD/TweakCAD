@@ -126,6 +126,16 @@ describe('operation targets', () => {
     expect(read(withTargets({ bodies: { set: [body] } })).diagnostics).toEqual([]);
   });
 
+  it('reads all bodies but some left out', () => {
+    expect(read(withTargets({ all: { except: { set: [body] } } })).diagnostics).toEqual([]);
+  });
+
+  it('refuses an empty set of bodies left out', () => {
+    expect(found(read(withTargets({ all: { except: { set: [] } } })), 'refuse')).toEqual([
+      'bad-value /operation/targets/all/except',
+    ]);
+  });
+
   it('refuses a body set wrapped in a second bodies object', () => {
     expect(found(read(withTargets({ bodies: { bodies: { set: [body] } } })), 'refuse')).toEqual([
       'bad-set /operation/targets/bodies',

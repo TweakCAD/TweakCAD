@@ -54,6 +54,7 @@ import {
   type PickedRef,
 } from '../app/modeling/feature';
 import { buildHole, MAX_EDGES, newHoleForm, tapDrill, type HoleKind } from '../app/modeling/hole';
+import { hiddenBodiesBefore, leaveHiddenOut } from '../app/modeling/hiddenBodies';
 import { buildLoft, newLoftForm } from '../app/modeling/loft';
 import { planarFrame } from '../app/modeling/picks';
 import {
@@ -143,7 +144,8 @@ async function write(
   extra: Json = {},
 ): Promise<Json> {
   if (!built.ok) refused(built);
-  check(writeFeature(ctx.services.editor, target, type, built, baseName));
+  const written = leaveHiddenOut(ctx.services.editor.document, built, await hiddenBodiesBefore(ctx.services, target));
+  check(writeFeature(ctx.services.editor, target, type, written, baseName));
   return added(ctx, target.feature, { name: target.name, ...extra });
 }
 
@@ -262,7 +264,8 @@ export async function featureExtrude(ctx: AiContext, args: Args): Promise<Json> 
   const built = buildExtrude(doc, target, form, profiles, values);
   if (!built.ok) throw invalid(`${built.message}${built.field ? ` (${built.field})` : ''}`);
   withTargets(ctx, args, built);
-  check(writeExtrude(editor, target, built, profiles));
+  const written = leaveHiddenOut(editor.document, built, await hiddenBodiesBefore(ctx.services, target));
+  check(writeExtrude(editor, target, written, profiles));
   return added(ctx, target.feature, { name: target.name });
 }
 

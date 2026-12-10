@@ -5,7 +5,8 @@
  * values its public parameters take (6.4 insertion overrides): as an
  * instance in an assembly, or derived into a part (11.1).
  */
-import { GRAMMAR, isPlainObject, nameHash, textLiteral } from '@tweakcad/format';
+import { GRAMMAR, isPlainObject, makeSet, nameHash, textLiteral } from '@tweakcad/format';
+import type { PickedEntity } from '@tweakcad/worker/src/v2/service/types';
 import {
   withDefaultUnit,
   type Doc,
@@ -266,7 +267,8 @@ export type DeriveOperation = 'new' | 'join' | 'cut' | 'intersect';
  * The commands that insert a component: its library entry (unless the
  * host holds the same content already), then an instance of it in the
  * assembly, or a derive of it into the part, as a new body or joined to
- * or cut from the part's bodies.
+ * or cut from the part's bodies. A join, cut or intersect leaves out the
+ * bodies `leftOut` names, the bodies hidden where it goes (7.3 `except`).
  */
 export function insertComponentCommands(
   editor: Editor,
@@ -274,6 +276,7 @@ export function insertComponentCommands(
   target: InsertTarget,
   overrides: Json[],
   operation: DeriveOperation = 'new',
+  leftOut: readonly PickedEntity[] = [],
 ): EditorCommand[] {
   const known = sameEntry(editor.document, embedded.entry);
   const entry = (known?.id as string | undefined) ?? (embedded.entry.id as string);
@@ -307,7 +310,10 @@ export function insertComponentCommands(
     },
     operation: {
       op: literal(editor, textLiteral(operation)),
-      targets: { all: {} },
+      targets:
+        operation !== 'new' && leftOut.length > 0
+          ? { all: { except: makeSet(leftOut.map((b) => b.reference)) as unknown as Json } }
+          : { all: {} },
       keepTools: literal(editor, 'false'),
     },
   };
@@ -319,6 +325,9 @@ export function insertComponentCommands(
     type: 'addFeature',
     container: target.part,
     feature: featureRow(editor, editor.newId('feat'), 'core.derive', name, inputs),
+    ...(operation !== 'new' && leftOut.length > 0
+      ? { names: Object.assign({}, ...leftOut.map((b) => b.names)) as Json }
+      : {}),
     ...(before ? { before } : {}),
   });
   return commands;
