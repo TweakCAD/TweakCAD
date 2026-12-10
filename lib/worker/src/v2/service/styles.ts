@@ -6,7 +6,9 @@
  * and that over the part's. After a join an attribute whose
  * target resolves directly wins over one that reaches the body only through
  * an alias; among those, the alias created first wins. An entity is shown
- * when no `visible` along its path is false.
+ * when no `visible` along its path is false. A body's own `visible` is the one
+ * set on its own identity: one a body merged into it carried went with that
+ * body, as in Fusion, where a join's body keeps the target's visibility.
  */
 import {
   ValuePause,
@@ -165,7 +167,7 @@ export class PartStyles {
     );
     // Visibility is not inherited by precedence: any false along the path hides it.
     const hidden =
-      this.own(body.key).visible === false ||
+      this.direct.get(body.key)?.visible === false ||
       this.features.get(body.createdBy)?.visible === false ||
       this.visibleFalse.part;
     return { ...props, visible: !hidden };
