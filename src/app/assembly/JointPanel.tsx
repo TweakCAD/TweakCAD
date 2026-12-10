@@ -1,7 +1,8 @@
 /**
  * The Joint panel: a joint kind, then where the first and the second instance
- * join (a flat face's centre, a round face's axis, a round edge's centre, a
- * straight edge's midpoint, a vertex, or a default plane of the assembly), an offset and angle between them, and limits per degree of
+ * join (a flat face's centre, a round face's axis, a sphere's centre, a
+ * round edge's centre, a straight edge's midpoint, a vertex, or a default
+ * plane of the assembly), an offset and angle between them, and limits per degree of
  * freedom. The preview shows the second instance moved onto the first; OK
  * writes both joint origins and the joint, with the pose it solves to. Opened
  * on an existing joint (Edit Joint), it reads the joint back and rewrites
@@ -134,6 +135,8 @@ export function JointPanel(props: PanelProps) {
         onRemove={() => panel.update({ b: null })}
         empty="Click where it joins the first"
       />
+      {/* What a click could not take is said beside the picks, where the eye is. */}
+      <Note message={hint} />
       <Check label="As built" checked={!!form.asBuilt} onChange={(asBuilt) => panel.update({ asBuilt })} />
       {!form.asBuilt && (
         <>
@@ -191,7 +194,6 @@ export function JointPanel(props: PanelProps) {
           })}
         </div>
       )}
-      <Note message={hint} />
       <ErrorLine message={panel.error} />
       <Actions onCancel={close} onOk={panel.confirm} />
     </PanelCard>

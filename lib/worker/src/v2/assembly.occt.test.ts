@@ -135,6 +135,19 @@ describe('a two-part assembly with a revolute joint', () => {
     expect(close(measures(ev, one(ev, asm, h.d.faceThrough(h.arm, h.armBox, '+x'))).normal, [0, -1, 0])).toBe(true);
   });
 
+  it('shows the active position over the value a drive left a joint held at', () => {
+    const h = hinge({ angle: 30 });
+    const asmJson = (h.doc.assemblies as Json[])[0] as Json;
+    ((asmJson.joints as Json[])[0] as Json).driven = true;
+    const pos = h.d.id('pos');
+    asmJson.positions = [{ id: pos, name: 'Open', state: { [h.joint]: { rz: -90 } } }];
+    asmJson.activePosition = { position: { id: pos } };
+    const ev = evaluate(h.doc);
+    const asm = ev.assemblies.get(h.asm) as AssemblyResult;
+    expect(ev.pauses).toEqual([]);
+    expect(asm.joints.get(h.joint)).toEqual({ rz: -90 });
+  });
+
   it('holds a locked joint at its state, whatever position is active', () => {
     const h = hinge({ angle: 30 });
     const asmJson = (h.doc.assemblies as Json[])[0] as Json;
