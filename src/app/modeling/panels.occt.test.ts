@@ -272,6 +272,48 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
     s.dispose();
   });
 
+  it('lofts a profile to a point, as a section that only starts or ends the loft', async () => {
+    const { s } = await boot();
+    const d = new DocBuilder();
+    d.sketch('xy', (x) => x.rect(-5, -5, 10, 10));
+    // The apex: a sketch point 10 above the square's centre.
+    d.sketch('xy', (x) => void x.point(0, 0), 10);
+    s.editor.store.replace(d.document());
+    let display = await settled(s);
+    const docPart = ((s.editor.document.root as Json).part as Json).id as string;
+    const [square, apex] = sketchesOf(display, docPart);
+    const profile = await profileOf(s, docPart, (square?.regions[0] as { key: number }).key);
+    const target = newTarget(s.editor, docPart, 'Loft');
+    const point = await pickFor(s, target, { key: (apex?.points[0] as { key: number }).key });
+    if (!profile || !point) throw new Error('not picked');
+    const values = () => new ValueSlots(() => s.editor.newId('val'));
+    const base = { id: s.editor.newId('sec'), profile };
+    const tip = { id: s.editor.newId('sec'), point };
+    const form = { ...newLoftForm(false), sections: [base, tip] };
+    // A point between profiles, or in a closed loft, is refused in words.
+    const middle = { ...form, sections: [base, tip, { ...base, id: s.editor.newId('sec') }] };
+    expect(buildLoft(s.editor.document, target, middle, values())).toMatchObject({
+      ok: false,
+      message: 'A point only starts or ends a loft',
+    });
+    expect(buildLoft(s.editor.document, target, { ...middle, closed: true }, values())).toMatchObject({
+      ok: false,
+      field: 'sections',
+    });
+    commit(s, target, 'core.loft', buildLoft(s.editor.document, target, form, values()));
+    display = await settled(s);
+    expect(display.pauses).toEqual([]);
+    // A pyramid: a third of the base times the height.
+    expect(volume(display, docPart)).toBeCloseTo((10 * 10 * 10) / 3, 3);
+    const back = readLoft(
+      s.editor.document,
+      docPart,
+      editTarget(s.editor.document, docPart, target.feature, 'core.loft')?.base as Json,
+    );
+    expect(back.sections[1]).toMatchObject({ id: tip.id, point: { label: expect.any(String) } });
+    s.dispose();
+  });
+
   it('lofts profiles of two sketches in the order picked, edits it, and reads the form back', async () => {
     const { s } = await boot();
     const d = new DocBuilder();

@@ -15,6 +15,7 @@ import {
   namesOf,
   operationInput,
   readTargets,
+  sameReference,
   type Built,
   type FeatureTarget,
   type PickedRef,
@@ -23,8 +24,32 @@ import {
 import { isMissingProfile, profileReferences, readProfiles } from './profiles';
 import type { ProfileSketchInputs } from './profileSketches';
 
-/** One section by its row id: a profile, which may be missing, or a section the panel does not offer, as written. */
-export type LoftSection = { id: string; profile: ExtrudeProfile } | { id: string; written: Json };
+/**
+ * One section by its row id: a profile, which may be missing; a point (a
+ * sketch point, a vertex, a construction point or the origin), which only
+ * starts or ends a loft; or a section the panel does not offer, as written.
+ */
+export type LoftSection =
+  { id: string; profile: ExtrudeProfile } | { id: string; point: PickedRef } | { id: string; written: Json };
+
+/** Why the points among `sections` cannot be lofted as they stand, or null. */
+export function pointProblem(sections: readonly LoftSection[], closed: boolean): string | null {
+  const at = sections.flatMap((s, i) => ('point' in s ? [i] : []));
+  if (at.length === 0) return null;
+  if (closed) return 'A closed loft has no point section';
+  if (at.some((i) => i !== 0 && i !== sections.length - 1)) return 'A point only starts or ends a loft';
+  return null;
+}
+
+/**
+ * `sections` after a point is clicked: dropped when it is a section
+ * already, else added at the end (a point clicked first starts the loft).
+ */
+export function clickPoint(sections: readonly LoftSection[], point: PickedRef, newId: () => string): LoftSection[] {
+  const same = sections.find((s) => 'point' in s && sameReference(s.point.reference, point.reference));
+  if (same) return sections.filter((s) => s !== same);
+  return [...sections, { id: newId(), point }];
+}
 
 export interface LoftForm {
   sections: LoftSection[];
@@ -86,10 +111,17 @@ export function buildLoft(_doc: Doc, target: FeatureTarget, form: LoftForm, valu
   if (form.sections.length < 2) return needsPick('Pick at least two profiles', 'sections');
   if (form.closed && form.sections.length < 3)
     return { ok: false, message: 'A closed loft has at least three profiles', field: 'sections' };
+  const misplaced = pointProblem(form.sections, form.closed);
+  if (misplaced) return { ok: false, message: misplaced, field: 'sections' };
   const { names, regions } = profileReferences(sectionProfiles(form.sections));
   const sections = form.sections.map((s) => ({
     id: s.id,
-    section: 'written' in s ? s.written : { profiles: makeSet(profileReferences([s.profile]).refs) as unknown as Json },
+    section:
+      'written' in s
+        ? s.written
+        : 'point' in s
+          ? { point: { of: { ref: s.point.reference } } }
+          : { profiles: makeSet(profileReferences([s.profile]).refs) as unknown as Json },
   }));
   const rails = at(target.base, 'rails');
   const inputs: Json = {
@@ -108,10 +140,19 @@ export function buildLoft(_doc: Doc, target: FeatureTarget, form: LoftForm, valu
   return {
     ok: true,
     inputs,
-    names: { ...names, ...namesOf(form.targets) },
+    names: {
+      ...names,
+      ...namesOf(form.sections.flatMap((s) => ('point' in s ? [s.point] : []))),
+      ...namesOf(form.targets),
+    },
     regions,
     sketches: sectionProfiles(form.sections).flatMap((p) => profileSketch(p) ?? []),
   };
+}
+
+/** A label for a stored point section. */
+function pointLabel(ref: Json): string {
+  return at(ref, 'standard', 'name') === 'origin' ? 'Origin Point' : 'Point';
 }
 
 export function readLoft(doc: Doc, part: string, inputs: Json): LoftForm {
@@ -121,6 +162,9 @@ export function readLoft(doc: Doc, part: string, inputs: Json): LoftForm {
     const section = row.section as Json;
     const profiles = isPlainObject(section) && 'profiles' in section ? readProfiles(doc, part, section.profiles) : [];
     const [only] = profiles;
+    const ref = at(section, 'point', 'of', 'ref');
+    if (isPlainObject(ref))
+      return { id: row.id as string, point: { reference: ref, names: {}, label: pointLabel(ref) } };
     return profiles.length === 1 && only
       ? { id: row.id as string, profile: only }
       : { id: row.id as string, written: section };
