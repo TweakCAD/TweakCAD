@@ -1,8 +1,9 @@
 /**
  * The Loft panel: profiles clicked in the viewport, in order, across any
- * sketches; ruled and closed; the operation and its target bodies, with a live
- * preview. A section whose region is gone stays in its place in red, and a
- * region clicked takes it.
+ * sketches, and a point (a sketch point, a vertex, a construction point, or
+ * the origin from the browser) to start or end the loft; ruled and closed;
+ * the operation and its target bodies, with a live preview. A section whose
+ * region is gone stays in its place in red, and a region clicked takes it.
  */
 import { useEffect, useState } from 'react';
 import { LoftIcon } from '../../icons/cadIcons.tsx';
@@ -11,6 +12,7 @@ import { bodiesOf, featureDisplayName, findFeature } from '../features';
 import type { ExtrudeProfile } from './extrude';
 import {
   buildLoft,
+  clickPoint,
   loftSketches,
   newLoftForm,
   readLoft,
@@ -25,7 +27,9 @@ import { isMissingProfile, profileReferences, startingProfiles, toggleProfile } 
 import { useProfileSketches } from './profileSketches';
 import { OPERATION_OPTIONS } from './RevolvePanel';
 import { TARGET_PICKING, TargetBodies, toggleTarget } from './TargetBodies';
-import { useClicks, useFeaturePanel, usePicking, useShownPicks, type PanelSpec } from './usePanel';
+import { useClicks, useFeaturePanel, usePicking, useShownPicks, useTreeClicks, type PanelSpec } from './usePanel';
+import { datumLabel, kindOf, pickFor } from './picks';
+import type { SelectionItem } from '../selection';
 import { H } from '../theme/hues';
 
 const SPEC: PanelSpec<LoftForm> = {
@@ -68,10 +72,37 @@ export function LoftPanel(props: PanelProps) {
     form && panel ? loftSketches(form, panel.target.base, request.from) : { profiles: [] },
   );
 
-  usePicking(services, armed === 'targets' ? TARGET_PICKING : { kinds: ['region'], standardPlanes: false });
+  usePicking(
+    services,
+    armed === 'targets'
+      ? TARGET_PICKING
+      : { kinds: ['region', 'sketchPoint', 'vertex', 'construction'], standardPlanes: false },
+  );
   const shown = sectionProfiles(form?.sections ?? []).filter((p) => !isMissingProfile(p));
+  const pointRefs = (form?.sections ?? []).flatMap((s) => ('point' in s ? [s.point.reference] : []));
   const targetRefs = form && form.operation !== 'new' ? form.targets.map((t) => t.reference) : [];
-  useShownPicks(services, part, [...profileReferences(shown).refs, ...targetRefs]);
+  useShownPicks(services, part, [...profileReferences(shown).refs, ...pointRefs, ...targetRefs]);
+
+  /** A point clicked while the sections are armed: a section of its own, or dropped when it is one. */
+  const takePoint = (item: SelectionItem) => {
+    if (!panel) return;
+    void (async () => {
+      const point =
+        'datum' in item
+          ? { reference: { standard: { name: 'origin' } }, names: {}, label: datumLabel('origin') }
+          : await pickFor(services, panel.target, item);
+      if (!point) {
+        setHint('Pick a point that is there before this loft');
+        return;
+      }
+      setHint(null);
+      panel.update((f) => ({ sections: clickPoint(f.sections, point, () => services.editor.newId('sec')) }));
+    })();
+  };
+  // The origin clicked in the browser is a point the loft may start or end at.
+  useTreeClicks(services, (item) => {
+    if (armed === 'sections' && 'datum' in item && item.datum === 'origin') takePoint(item);
+  });
 
   useClicks(
     services,
@@ -89,6 +120,15 @@ export function LoftPanel(props: PanelProps) {
         return;
       }
       if (item.instance) return;
+      const kind = kindOf(services.display.getState().display, item);
+      if (kind === 'point' || kind === 'vertex') {
+        takePoint(item);
+        return;
+      }
+      if (kind !== 'region') {
+        setHint('Click a profile, or a point to start or end the loft');
+        return;
+      }
       void toggleProfile(services, part, sectionProfiles(panel.latest.current.sections), item.key, {
         anySketch: true,
       }).then((r) => {
@@ -105,6 +145,7 @@ export function LoftPanel(props: PanelProps) {
   if (!panel || !form) return null;
   const row = (s: LoftSection) => {
     if ('written' in s) return { label: 'Section' };
+    if ('point' in s) return { label: s.point.label };
     if ('kept' in s.profile) return { label: 'Missing profile', missing: true };
     const sketch = findFeature(services.editor.document, s.profile.sketch);
     return { label: sketch ? featureDisplayName(sketch, services.editor.document) : 'Sketch' };
@@ -113,13 +154,13 @@ export function LoftPanel(props: PanelProps) {
   return (
     <PanelCard title="Loft" icon={<LoftIcon size={14} color={H.yellow} />} onClose={close}>
       <PickList
-        label="Profiles"
+        label="Sections"
         count={sectionsCount(form.sections)}
         items={form.sections.map(row)}
         armed={armed === 'sections'}
         onArm={() => setArmed('sections')}
         onRemove={(i) => panel.update({ sections: form.sections.filter((_, j) => j !== i) })}
-        empty="Click profiles in the view, in order"
+        empty="Click profiles in the view, in order, and a point to start or end at"
       />
       <Note message={hint} />
       <Check

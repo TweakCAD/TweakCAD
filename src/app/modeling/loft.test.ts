@@ -3,7 +3,15 @@ import { describe, expect, it } from 'vitest';
 import type { Json } from '@tweakcad/editor';
 import { PickList } from './panelKit';
 import { clickedProfile, type ExtrudeProfile } from './profiles';
-import { readLoft, sectionProfiles, sectionsCount, withProfiles, type LoftSection } from './loft';
+import {
+  clickPoint,
+  pointProblem,
+  readLoft,
+  sectionProfiles,
+  sectionsCount,
+  withProfiles,
+  type LoftSection,
+} from './loft';
 
 const row = (r: string): ExtrudeProfile => ({ sketch: 'feat_s', row: r });
 const lost = (): ExtrudeProfile => ({
@@ -113,5 +121,28 @@ describe('a new loft on OK', () => {
     expect(editor.undo()).toBe(true);
     expect(featureHidden(editor.document, ids.part, ids.sketch)).toBe(false);
     expect(findFeature(editor.document, target.feature)).toBeUndefined();
+  });
+});
+
+describe('point sections', () => {
+  const pt = (id: string) => ({ reference: { entity: { id: [id] } }, names: {}, label: 'Point' });
+  const profileAt = (id: string): LoftSection => ({ id, profile: row(`r_${id}`) });
+
+  it('adds a clicked point at the end, and drops it when clicked again', () => {
+    const next = ids();
+    const once = clickPoint([profileAt('sec_a')], pt('p'), next);
+    expect(once.map((s) => ('point' in s ? 'point' : 'profile'))).toEqual(['profile', 'point']);
+    expect(clickPoint(once, pt('p'), next)).toEqual([profileAt('sec_a')]);
+  });
+
+  it('takes a point only at the start or the end of an open loft', () => {
+    const a = profileAt('sec_a');
+    const b = profileAt('sec_b');
+    const p = { id: 'sec_p', point: pt('p') };
+    expect(pointProblem([p, a, b], false)).toBeNull();
+    expect(pointProblem([a, b, p], false)).toBeNull();
+    expect(pointProblem([p, a, { ...p, id: 'sec_q' }], false)).toBeNull();
+    expect(pointProblem([a, p, b], false)).toBe('A point only starts or ends a loft');
+    expect(pointProblem([a, b, p], true)).toBe('A closed loft has no point section');
   });
 });
