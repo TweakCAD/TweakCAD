@@ -25,6 +25,13 @@ interface ViewportToolbarProps {
   onHome?: (() => void) | undefined;
 }
 
+/**
+ * The height the view controls take at the bottom right of the view, from
+ * the view's bottom edge to a gap above them: what a panel at the right
+ * leaves free, so it never lies over them.
+ */
+export const VIEW_CONTROLS_SPACE = 12 + 32 + 2 * 2 + 2 + 8;
+
 export function ViewportToolbar({ controller, onHome }: ViewportToolbarProps) {
   if (!controller) return null;
 
