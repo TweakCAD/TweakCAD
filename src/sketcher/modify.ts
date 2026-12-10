@@ -244,6 +244,21 @@ export function planTrim(ctx: ModifyContext, id: string, at: P2): ModifyPlan {
     const hi = after[0];
     if (lo) piece(row.start as string, cutPoint(lo), curve.tMin, lo.t);
     if (hi) piece(cutPoint(hi), row.end as string, hi.t, curve.tMax);
+    // An end trimmed off that other curves still use, or that constraints name (a dimension, a pin), stays where
+    // the piece left would run on to, held on it, as a filleted corner stays as its virtual sharp; left out
+    // when something else already holds it there.
+    const dropped: [string, Piece | undefined][] = [
+      [row.start as string, lo ? undefined : pieces[0]],
+      [row.end as string, hi ? undefined : pieces[pieces.length - 1]],
+    ];
+    for (const [end, kept] of dropped) {
+      if (!kept) continue;
+      const named = (r: Json) => JSON.stringify(r).includes(`"${end}"`);
+      if (usersOf(ctx.inputs, end, id).length === 0 && !table(ctx.inputs, 'constraints').some(named)) continue;
+      const on = ctx.make.geometric('pointOnCurve', { point: pointOperand(end), curve: { curve: { id: kept.id } } });
+      constraints.push(on);
+      optional.add(on.id as string);
+    }
   } else {
     // A circle keeps the arc from the cut after the pointer round to the cut before it.
     const after = unique.find((cut) => cut.t > tc) ?? (unique[0] as (typeof unique)[number]);

@@ -70,18 +70,20 @@ describe('split', () => {
     expect(after.regions[square + 1]!.id).toBe('n1');
   });
 
-  it('splits a region around an island the command draws', () => {
+  it('keeps a region an island is drawn in, with the island as a new hole, and writes no island', () => {
     const table = tableFrom(rectangle().build());
     const after = write(table, rectangle().circle('c', 5, 5, 2).build(), [drawn('c')]);
-    expect(after.regions.map((r) => r.id)).toEqual(['n0', 'n1']);
-    expect(after.retired.map((r) => [r.id, r.fate])).toEqual([['s0', { split: {} }]]);
+    expect(after.regions.map((r) => r.id)).toEqual(['s0']);
+    expect(after.regions[0]!.holes.set).toHaveLength(1);
+    expect(after.retired).toEqual([]);
   });
 
-  it('splits a region around islands that fill a new hole together', () => {
+  it('keeps a region islands are drawn in when they fill its new hole together', () => {
     const table = tableFrom(rectangle().build());
     const sketch = rectangle().circle('c', 5, 5, 2).segment('m', [5, 2], [5, 8]).build();
     const after = write(table, sketch, [drawn('c'), drawn('m')]);
-    expect(after.regions.map((r) => r.id)).toEqual(['n0', 'n1', 'n2']);
+    expect(after.regions.map((r) => r.id)).toEqual(['s0']);
+    expect(after.regions[0]!.holes.set).toHaveLength(1);
   });
 
   it('puts the pieces in order of their sorted uses', () => {

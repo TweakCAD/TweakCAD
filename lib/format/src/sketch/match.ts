@@ -2,17 +2,9 @@ import { canonicalBytes } from '../canonical';
 import { compareBytes, type JsonSet } from '../collections';
 import { keyText, type Arrangement } from './arrangement';
 import { at } from './curves';
-import type { Cycle, DetectedRegion, Detection } from './detect';
+import type { DetectedRegion, Detection } from './detect';
 import { regionSamplePoint, sideOfKey } from './sides';
-import {
-  curveKeyOf,
-  halfEdgeStretch,
-  layDetected,
-  layRegion,
-  overlapLength,
-  type Interval,
-  type Stretch,
-} from './stretches';
+import { curveKeyOf, layDetected, layRegion, overlapLength, type Interval, type Stretch } from './stretches';
 import type { CurveKey, RegionRow, Use } from './types';
 
 /** Lengths closer than this share of the larger are a tie. */
@@ -45,7 +37,11 @@ export interface RegionPiece {
 export interface RegionMatching {
   /** Stored regions matched by exactly one detected region. */
   kept: readonly { id: string; region: DetectedRegion }[];
-  /** Stored regions matched by several detected regions, islands in a new hole included. */
+  /**
+   * Stored regions matched by several detected regions. A region drawn inside
+   * another shares none of its boundary: it is new, and the one around it is
+   * kept, with a new hole.
+   */
   divided: readonly { id: string; pieces: readonly RegionPiece[] }[];
   /** Detected regions matched by none: identified by the sorted set of their uses. */
   new: readonly { identity: JsonSet<Use>; region: DetectedRegion }[];
@@ -119,71 +115,6 @@ function assignRows(shared: readonly ReadonlyMap<number, number>[], ties: TieRul
   });
 }
 
-/** True when the hole's boundary runs along a hole of the stored region. */
-function hadHole(arrangement: Arrangement, hole: Cycle, stored: readonly Stretch[]): boolean {
-  return hole.halfEdges.some((h) => {
-    const s = halfEdgeStretch(arrangement, h, 'hole');
-    return stored.some(
-      (p) =>
-        p.role === 'hole' &&
-        p.key === s.key &&
-        p.reversed === s.reversed &&
-        overlapLength(s.intervals, p.intervals) > arrangement.tolerance,
-    );
-  });
-}
-
-/** Every detected region inside a hole of `host`, those in holes of those included. */
-function regionsInside(
-  regions: readonly DetectedRegion[],
-  owners: ReadonlyMap<number, number>,
-  host: number,
-  hole: Cycle,
-): number[] {
-  const seen = new Set([host]);
-  const found: number[] = [];
-  const queue = [...hole.halfEdges];
-  for (let h = queue.pop(); h !== undefined; h = queue.pop()) {
-    const owner = owners.get(h ^ 1);
-    if (owner === undefined || seen.has(owner)) continue;
-    seen.add(owner);
-    found.push(owner);
-    const region = at(regions, owner);
-    for (const cycle of [region.outer, ...region.inner]) queue.push(...cycle.halfEdges);
-  }
-  return found;
-}
-
-/**
- * Gives islands to the stored region around them: detected regions sharing no
- * length with any stored region that together fill a hole of a matched detected
- * region, a hole the stored region did not have.
- */
-function assignIslands(
-  arrangement: Arrangement,
-  regions: readonly DetectedRegion[],
-  rows: (number | null)[],
-  shared: readonly ReadonlyMap<number, number>[],
-  laidStored: readonly { stretches: readonly Stretch[] }[],
-): void {
-  const owners = new Map<number, number>();
-  regions.forEach((region, index) => {
-    for (const cycle of [region.outer, ...region.inner]) {
-      for (const h of cycle.halfEdges) owners.set(h, index);
-    }
-  });
-  regions.forEach((region, host) => {
-    const row = at(rows, host);
-    if (row === null) return;
-    for (const hole of region.inner) {
-      const inside = regionsInside(regions, owners, host, hole);
-      if (inside.some((i) => at(rows, i) !== null || at(shared, i).size > 0)) continue;
-      if (hadHole(arrangement, hole, at(laidStored, row).stretches)) continue;
-      for (const i of inside) rows[i] = row;
-    }
-  });
-}
-
 function sortedKeys(keys: Iterable<string>, arrangement: Arrangement): CurveKey[] {
   return [...keys]
     .map((key) => curveKeyOf(arrangement, key))
@@ -236,7 +167,6 @@ function assignRegions(detection: Detection, stored: readonly RegionRow[], ties:
   const laidDetected = regions.map((region) => layDetected(arrangement, region));
   const shared = shareLengths(arrangement, laidDetected, laidStored);
   const rows = assignRows(shared, ties);
-  assignIslands(arrangement, regions, rows, shared, laidStored);
 
   const byRow = new Map<number, number[]>();
   const fresh: { identity: JsonSet<Use>; region: DetectedRegion }[] = [];
