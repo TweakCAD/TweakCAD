@@ -20,6 +20,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type * as THREE from 'three';
 import type { Doc, Json } from '@tweakcad/editor';
 import type { EntityRecord } from '@tweakcad/format';
+import type { PickedEntity } from '@tweakcad/worker/src/v2/service/types';
 import type { PanelProps } from '../AppShell';
 import type { Picking } from '../appState';
 import type { SelectionItem } from '../selection';
@@ -40,6 +41,7 @@ import {
   type Built,
   type FeatureTarget,
 } from './feature';
+import { leaveHiddenOut, useHiddenBodies } from './hiddenBodies';
 import { disposeOutlines, outlineHit, outlineObjects, rayThrough } from './pickOutlines';
 import { takeClicks } from './viewportClicks';
 
@@ -124,13 +126,14 @@ export function useFeaturePanel<F>(
   });
   const relabel = useCallback((next: (f: F) => F) => setForm((f) => (f === null ? f : next(f))), []);
   useBeforeState(services, setup?.target ?? null, setup?.form ?? null, relabel);
+  const { hidden, settled } = useHiddenBodies(services, setup?.target ?? null);
 
   // The preview follows the form, and the document, a moment after they change. A form that
   // cannot build shows the state before the feature at once, never the last preview it built.
   const doc = useDocument(editor);
   useEffect(() => {
     if (!setup || form === null) return;
-    const built = spec.build(editor.document, setup.target, form, values);
+    const built = leaveHiddenOut(editor.document, spec.build(editor.document, setup.target, form, values), hidden);
     if (!built.ok) scheduler.setPreview(null);
     const timer = setTimeout(() => {
       if (!built.ok) {
@@ -144,7 +147,7 @@ export function useFeaturePanel<F>(
     return () => clearTimeout(timer);
     // `spec` is a module constant of each panel; `doc` rebuilds the preview when the document changes under it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [setup, form, values, editor, scheduler, doc]);
+  }, [setup, form, values, editor, scheduler, doc, hidden]);
   useEffect(() => () => scheduler.setPreview(null), [scheduler]);
 
   // What OK would refuse, by the check the preview and OK make.
@@ -161,21 +164,39 @@ export function useFeaturePanel<F>(
     setError(null);
   }, []);
 
+  // Whether the panel is still open when a reading OK waits for comes in.
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
   const confirm = useCallback(() => {
     if (!setup) return;
-    const built = spec.build(editor.document, setup.target, latest.current, values);
-    if (!built.ok) {
-      setError(built.message);
-      return;
-    }
-    const result = writeFeature(editor, setup.target, spec.type, built, spec.baseName);
-    if (!result.ok) {
-      setError(result.error.message);
-      return;
-    }
-    close();
+    const write = (hidden: readonly PickedEntity[]) => {
+      if (!open.current) return;
+      const built = leaveHiddenOut(
+        editor.document,
+        spec.build(editor.document, setup.target, latest.current, values),
+        hidden,
+      );
+      if (!built.ok) {
+        setError(built.message);
+        return;
+      }
+      const result = writeFeature(editor, setup.target, spec.type, built, spec.baseName);
+      if (!result.ok) {
+        setError(result.error.message);
+        return;
+      }
+      close();
+    };
+    const now = settled();
+    if (now instanceof Promise) void now.then(write);
+    else write(now);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [setup, editor, values, close]);
+  }, [setup, editor, values, close, settled]);
 
   // Why the feature as the form stands does not build: the panel says so, as it does a form it cannot write; OK still writes it.
   const feature = setup?.target.feature;

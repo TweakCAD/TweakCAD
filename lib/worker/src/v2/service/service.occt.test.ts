@@ -443,6 +443,75 @@ describe('a feature that leaves several solids in one shape', { timeout: 60_000 
     expect(hide(kept).visible).toBe(false);
   });
 
+  it('joins all bodies but those it leaves out, and every body when none is', () => {
+    const { d, doc } = twoSquares();
+    const before = service.evaluate(doc).definitions[0]!.bodies;
+    const right = service.pick({ key: before.find((b) => minX(b.mesh.positions) > 15)!.key }) as PickedEntity;
+    // A bar across both squares.
+    const s = d.sketch('xy', (x) => x.rect(5, 2, 20, 6));
+    d.extrude({ sketch: s.feature, profiles: [s.region([6, 3])], sides: [{ distance: '10 mm' }], op: 'join' });
+    const joined = d.document();
+    readsClean(joined);
+    // Every body: the bar joins both squares into one.
+    const all = service.evaluate(joined);
+    expect(all.pauses).toEqual([]);
+    expect(all.definitions[0]!.bodies).toHaveLength(1);
+    // The right square left out: the bar joins the left one, and the right one stays as it was.
+    const leftOut = structuredClone(joined);
+    const timeline = (leftOut.parts as Json[])[0]!.timeline as Json[];
+    const operation = (timeline[timeline.length - 1]!.inputs as Json).operation as Json;
+    operation.targets = { all: { except: { set: [right.reference] } } };
+    Object.assign(leftOut.names as Json, right.names);
+    readsClean(leftOut);
+    const display = service.evaluate(leftOut);
+    expect(display.pauses).toEqual([]);
+    const bodies = display.definitions[0]!.bodies;
+    expect(bodies).toHaveLength(2);
+    const kept = bodies.find((b) => b.id === before.find((p) => minX(p.mesh.positions) > 15)!.id)!;
+    expect(kept.mesh.positions).toEqual(before.find((p) => minX(p.mesh.positions) > 15)!.mesh.positions);
+    const other = bodies.find((b) => b !== kept)!;
+    expect(minX(other.mesh.positions)).toBe(0);
+    expect(Math.max(...[...other.mesh.positions].filter((_, i) => i % 3 === 0))).toBeCloseTo(25);
+  });
+
+  it('cuts and intersects all bodies but those it leaves out, and every body when none is', () => {
+    const volumeOf = (key: string) =>
+      ((service.pick({ key }) as PickedEntity).reference.entity as unknown as { snapshot: { volume: number } }).snapshot
+        .volume;
+    for (const [op, both, kept] of [
+      ['cut', [700, 700], [700, 1000]],
+      ['intersect', [300, 300], [300, 1000]],
+    ] as const) {
+      const { d, doc } = twoSquares();
+      const before = service.evaluate(doc).definitions[0]!.bodies;
+      const rightId = before.find((b) => minX(b.mesh.positions) > 15)!.id;
+      const right = service.pick({ key: before.find((b) => b.id === rightId)!.key }) as PickedEntity;
+      // A bar across both squares.
+      const s = d.sketch('xy', (x) => x.rect(5, 2, 20, 6));
+      d.extrude({ sketch: s.feature, profiles: [s.region([6, 3])], sides: [{ distance: '10 mm' }], op });
+      const written = d.document();
+      readsClean(written);
+      const volumes = (document: Json) => {
+        const display = service.evaluate(document);
+        expect(display.pauses).toEqual([]);
+        const bodies = display.definitions[0]!.bodies;
+        const leftBody = bodies.find((b) => b.id !== rightId)!;
+        const rightBody = bodies.find((b) => b.id === rightId)!;
+        return [volumeOf(leftBody.key), volumeOf(rightBody.key)].map((v) => Math.round(v));
+      };
+      // Every body: the bar acts on both squares.
+      expect(volumes(written)).toEqual(both);
+      // The right square left out: it stays as it was.
+      const leftOut = structuredClone(written);
+      const timeline = (leftOut.parts as Json[])[0]!.timeline as Json[];
+      const operation = (timeline[timeline.length - 1]!.inputs as Json).operation as Json;
+      operation.targets = { all: { except: { set: [right.reference] } } };
+      Object.assign(leftOut.names as Json, right.names);
+      readsClean(leftOut);
+      expect(volumes(leftOut)).toEqual(kept);
+    }
+  });
+
   it('patterns the one body picked, not the other solid of its shape', () => {
     const { d, doc } = twoSquares();
     const right = service.evaluate(doc).definitions[0]!.bodies.find((b) => minX(b.mesh.positions) > 15)!;

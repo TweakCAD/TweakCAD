@@ -115,7 +115,7 @@ const operation = (offered: readonly string[], fallback = JOIN_WHEN_BODY): Recor
 });
 
 const targets = handles(
-  'Optional, for join, cut and intersect: the bodies to act on (body handles), instead of every body.',
+  'Optional, for join, cut and intersect: the bodies to act on (body handles), instead of every body. Without them the operation leaves out the bodies that are hidden.',
   1,
 );
 

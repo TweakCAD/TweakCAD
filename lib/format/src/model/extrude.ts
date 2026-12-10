@@ -57,8 +57,15 @@ export function readOperation(c: InputContext, v: unknown, path: string): void {
   if (!o) return;
   value(c, o.op, child(path, 'op'), choice('new', 'join', 'cut', 'intersect'));
   const t = r.union(o.targets, child(path, 'targets'), ['all', 'bodies']);
-  if (t?.tag === 'all') r.object(t.payload, t.path, { required: [] });
-  else if (t?.tag === 'bodies') {
+  if (t?.tag === 'all') {
+    const all = r.object(t.payload, t.path, { required: [], optional: ['except'] });
+    if (all && 'except' in all) {
+      const path = child(t.path, 'except');
+      const members = r.set(all.except, path);
+      if (members?.length === 0) r.diagnostics.refuse('bad-value', path, 'a set of bodies left out is not empty');
+      members?.forEach((m, i) => readReference(r, m, child(child(path, 'set'), i)));
+    }
+  } else if (t?.tag === 'bodies') {
     const members = r.set(t.payload, t.path);
     members?.forEach((m, i) => readReference(r, m, child(child(t.path, 'set'), i)));
   }
