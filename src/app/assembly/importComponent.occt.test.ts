@@ -20,6 +20,8 @@ import { commitSolved } from './commit';
 import { componentEditCommands, readComponentEdit, type ComponentSite } from './componentEdit';
 import { importComponent } from './importComponent';
 import { jointCommands, jointEnd, newJointForm } from './joints';
+import { addParameter, parametersOf } from '../parameters';
+import { partOf } from '../features';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURES = resolvePath(HERE, '../../../lib/testing/fixtures/v2');
@@ -103,6 +105,61 @@ const sizeOf = (e: NonNullable<ReturnType<typeof readComponentEdit>>) =>
   e.configurations.find((c) => c.input.name === 'Size') as (typeof e.configurations)[number];
 const paramOf = (e: NonNullable<ReturnType<typeof readComponentEdit>>, name: string) =>
   e.params.find((p) => p.name === name) as (typeof e.params)[number];
+
+/** The width x extent of every body an instance draws, all its leaves together. */
+function widthOf(display: Display, assembly: string, instance: string): number {
+  const boxes = indicesOf(display, assembly, instance).map((i) => {
+    const placed = display.assemblies.find((a) => a.id === assembly)?.instances[i] as {
+      definition: number;
+      placement: Placement;
+    };
+    const xs: number[] = [];
+    for (const body of display.definitions[placed.definition]?.bodies ?? []) {
+      const q = body.mesh.positions;
+      for (let k = 0; k < q.length; k += 3)
+        xs.push(rotate(placed.placement.rotation, [q[k]!, q[k + 1]!, q[k + 2]!])[0]! + placed.placement.position[0]!);
+    }
+    return xs;
+  });
+  const xs = boxes.flat();
+  return xs.length === 0 ? 0 : Math.max(...xs) - Math.min(...xs);
+}
+
+describe('importing a component whose root is an assembly', { timeout: 180_000 }, () => {
+  it('places it as a working sub-assembly: its parts are drawn, and their public parameters set it', async () => {
+    // The component: a 20 mm box whose width is the part's public parameter w, placed by an assembly that is its root.
+    const c = await session(kernel, 'Gear set', 311);
+    await c.call('feature_primitive', { shape: 'box', width: 20, depth: 10, height: 5, position: [0, 0, 2.5] });
+    expect(addParameter(c.s.editor, { part: c.part }, 'w', 'length', '20 mm').ok).toBe(true);
+    const w = parametersOf(c.s.editor.document, { part: c.part }).find((q) => q.name === 'w');
+    expect(c.s.editor.dispatch({ type: 'editParameter', parameter: w!.id, set: { public: true } }).ok).toBe(true);
+    const box = (partOf(c.s.editor.document, c.part)?.timeline as Json[])[0] as Json;
+    const width = (((box.inputs as Json).shape as Json).box as Json).width as Json;
+    await c.call('set_value', { value: width.id as string, expression: 'w' });
+    await c.call('assembly_create', { name: 'Gear assembly', parts: [c.part] });
+    expect(Object.keys(c.s.editor.document.root as Json)).toEqual(['assembly']);
+    const file = { name: 'gear-set.cadjson', bytes: new TextEncoder().encode(saveDocument(c.s.editor.document)) };
+
+    // The host: a base in its own assembly; the component imported into it.
+    const t = await session(kernel, 'Host', 312);
+    await t.call('feature_primitive', { shape: 'box', width: 40, depth: 40, height: 10, position: [0, 0, 5] });
+    const asm = (await t.call<{ assembly: string }>('assembly_create', { name: 'Host assembly', parts: [t.part] }))
+      .assembly;
+    expect(await importComponent(t.s, file)).toEqual({ ok: true, name: 'Gear set', into: 'assembly' });
+    const instances = rowsOf(assemblyOf(t.s.editor.document, asm), 'instances');
+    const gear = String((instances[1] as Json).id);
+    let d = await shown(t);
+    expect(indicesOf(d, asm, gear)).toHaveLength(1);
+    expect(widthOf(d, asm, gear)).toBeCloseTo(20, 3);
+
+    // Edit Component offers the public parameter of the part the component places, and setting it resizes the box.
+    const site = { assembly: asm, instance: gear };
+    expect(readComponentEdit(t.s.editor.document, site)?.params.map((q) => q.name)).toEqual(['w']);
+    await edit(t, site, (e) => ({ values: { ...e.values, [paramOf(e, 'w').id]: '30' } }));
+    d = await shown(t);
+    expect(widthOf(d, asm, gear)).toBeCloseTo(30, 3);
+  });
+});
 
 describe('importing a fastener file as a component', { timeout: 180_000 }, () => {
   it('places it in an assembly, joins it, resizes it by Size and length, and keeps it through save and reopen', async () => {

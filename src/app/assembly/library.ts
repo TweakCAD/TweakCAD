@@ -44,11 +44,20 @@ function rootRow(doc: Doc): Json | undefined {
 
 const unitOf = (p: Json) => (p.quantity === 'length' ? 'mm' : p.quantity === 'angle' ? 'deg' : '');
 
-/** The public parameters of a component document: its document tables', then its root's. */
+/**
+ * The public parameters of a component document: its document tables',
+ * then its root's, then, for a root assembly, those of the parts it places.
+ */
 export function publicParameters(doc: Doc): PublicParameter[] {
+  const parts = (Array.isArray(doc.parts) ? (doc.parts as Json[]) : []).filter((p) =>
+    componentParts(doc).includes(String(p.id)),
+  );
   const tables = [
     ...(Array.isArray(doc.parameters) ? (doc.parameters as Json[]) : []),
     ...((rootRow(doc)?.parameters as Json[] | undefined) ?? []),
+    ...(isPlainObject((doc.root as Json | undefined)?.assembly)
+      ? parts.flatMap((p) => (p.parameters as Json[] | undefined) ?? [])
+      : []),
   ];
   return tables.flatMap((t) =>
     (Array.isArray(t.parameters) ? (t.parameters as Json[]) : [])
@@ -131,6 +140,32 @@ export function rootPart(component: Doc): string | null {
   return isPlainObject(root?.part) ? String(root.part.id) : null;
 }
 
+/**
+ * The parts a component document builds when inserted: its root part, or
+ * every part its root assembly places, through the assemblies it places,
+ * in the order they are first placed.
+ */
+export function componentParts(component: Doc): string[] {
+  const root = component.root as Json | undefined;
+  if (isPlainObject(root?.part)) return [String(root.part.id)];
+  if (!isPlainObject(root?.assembly)) return [];
+  const assemblies = Array.isArray(component.assemblies) ? (component.assemblies as Json[]) : [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const walk = (id: string) => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    const row = assemblies.find((a) => a.id === id);
+    for (const inst of (row?.instances as Json[] | undefined) ?? []) {
+      const of = inst.of as Json | undefined;
+      if (isPlainObject(of?.part) && !out.includes(String(of.part.id))) out.push(String(of.part.id));
+      else if (isPlainObject(of?.assembly)) walk(String(of.assembly.id));
+    }
+  };
+  walk(String(root.assembly.id));
+  return out;
+}
+
 /** A configuration of a component that a host may choose a row of. */
 export interface ComponentConfiguration {
   input: PublicParameter;
@@ -143,18 +178,20 @@ export interface ComponentConfiguration {
 
 /**
  * The configurations of a component document a host can choose rows of:
- * those of its root part whose input parameter is public, since an
- * insertion sets public values only (6.2).
+ * those of the parts it builds (its root part, or the parts its root
+ * assembly places) whose input parameter is public, since an insertion
+ * sets public values only (6.2).
  */
 export function componentConfigurations(
   component: Doc,
   params: readonly PublicParameter[] = publicParameters(component),
 ): ComponentConfiguration[] {
-  const part = rootPart(component);
-  return (part ? configurationsOf(component, part) : []).flatMap((c) => {
-    const input = params.find((p) => p.id === c.input.id);
-    return input ? [{ input, options: c.rows.map((r) => r.option), own: c.active, rows: c.rows }] : [];
-  });
+  return componentParts(component)
+    .flatMap((part) => configurationsOf(component, part))
+    .flatMap((c) => {
+      const input = params.find((p) => p.id === c.input.id);
+      return input ? [{ input, options: c.rows.map((r) => r.option), own: c.active, rows: c.rows }] : [];
+    });
 }
 
 /**
