@@ -3,7 +3,8 @@
  * at the face's centre (the centre of the area its outer loop bounds, holes
  * filled, so a hole or a thread cut into it does not pull it aside) with z
  * its outward normal; a cylindrical or conical face gives a frame on its
- * axis, z along it; a circular edge (an arc too) gives a frame at the
+ * axis, z along it; a spherical face gives a frame at the sphere's centre,
+ * with the part's axes; a circular edge (an arc too) gives a frame at the
  * circle's centre on the flat face it bounds; a straight edge gives a frame
  * at its midpoint, z along it; a vertex gives a frame there, with the part's
  * axes; a default plane of the assembly gives that plane's frame. These are
@@ -60,9 +61,10 @@ type V3 = [number, number, number];
 export interface JointEnd {
   /**
    * How the frame is attached: a flat face's centre, a round face's axis, a
-   * circle's centre, a straight edge's midpoint, a vertex, or a default plane.
+   * sphere's centre, a circle's centre, a straight edge's midpoint, a
+   * vertex, or a default plane.
    */
-  mode: 'face' | 'axis' | 'circle' | 'edge' | 'vertex' | 'standard';
+  mode: 'face' | 'axis' | 'sphere' | 'circle' | 'edge' | 'vertex' | 'standard';
   /** The supports to write, in order, with the names they need. */
   supports: Json[];
   names: Json;
@@ -117,8 +119,15 @@ export async function jointEnd(
         label: `Axis of ${label}`,
       };
     }
-    if (properties?.measures.surface !== 'plane')
-      return { problem: 'This face is neither flat nor round; click a flat or round face, an edge or a vertex' };
+    if (surface === 'sphere') {
+      const picked = await services.pick(item);
+      if (!picked || 'region' in picked) return { problem: 'That face is no longer shown; click it again' };
+      return { mode: 'sphere', supports: [picked.reference], names: picked.names, index, label: `Centre of ${label}` };
+    }
+    if (surface !== 'plane')
+      return {
+        problem: 'This face is not flat, cylindrical, conical or spherical; click one that is, an edge or a vertex',
+      };
     const picked = await services.pick(item);
     if (!picked || 'region' in picked) return { problem: 'That face is no longer shown; click it again' };
     // Attached to the face's centre, which the build finds again wherever the face goes.
@@ -182,6 +191,7 @@ export function numberOf(text: string): number | null {
 const ATTACH_MODES: Record<JointEnd['mode'], string> = {
   face: '"faceCenter"',
   axis: '"faceAxis"',
+  sphere: '"center"',
   circle: '"planeAtPoint"',
   edge: '"edgeMidpoint"',
   vertex: '"point"',
@@ -458,6 +468,9 @@ function readEnd(
   }
   if (supports.length === 1 && isPlainObject(supports[0]?.entity) && mode === 'faceAxis' && u === 0 && v === 0) {
     return { ...base, end: { mode: 'axis', supports, names: {}, index, label: `Axis of ${label}` } };
+  }
+  if (supports.length === 1 && isPlainObject(supports[0]?.entity) && mode === 'center' && u === 0 && v === 0) {
+    return { ...base, end: { mode: 'sphere', supports, names: {}, index, label: `Centre of ${label}` } };
   }
   if (supports.length === 2 && mode === 'planeAtPoint' && u === 0 && v === 0) {
     return { ...base, end: { mode: 'circle', supports, names: {}, index, label: `Circle of ${label}` } };

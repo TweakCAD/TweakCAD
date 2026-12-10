@@ -845,6 +845,53 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     s.dispose();
   });
 
+  it('joins a ball at its centre: a sphere face is a joint end, read back by Edit Joint', async () => {
+    const d = new Docs(19);
+    const plate = d.part('Plate');
+    plate.box('60 mm', '40 mm', '10 mm', [0, 0, 5]);
+    const head = d.part('Head');
+    head.add(
+      d.feature('core.primitive', {
+        shape: { sphere: { radius: d.val('8 mm') } },
+        frame: d.fixedFrame([0, 0, 0]),
+        operation: { op: d.val('"new"'), targets: { all: {} }, keepTools: d.flag(false) },
+      }),
+    );
+    const { s } = await boot();
+    s.editor.store.replace(d.document({ part: { id: plate.id } }));
+    await settled(s);
+    const made = newAssemblyCommands(s.editor, 'Assembly 1', [plate.id]);
+    expect(await commitSolved(s, 'New Assembly', made.commands)).toEqual({ ok: true });
+    const assembly = made.assembly;
+    const row = instanceRow(
+      s.editor,
+      { part: { id: head.id } },
+      { placement: { position: [80, 0, 0], rotation: [0, 0, 0, 1] } },
+    );
+    const insert = [{ type: 'addAssemblyRow' as const, assembly, table: 'instances', row }];
+    expect(await commitSolved(s, 'Insert Head', insert)).toEqual({ ok: true });
+    const shown = await settled(s);
+    const top = faceOf(shown, plate.id, [10, 5, 50], [0, 0, -1]);
+    const ball = faceOf(shown, head.id, [0, 0, 50], [0, 0, -1]);
+    const a = await jointEnd(s, { key: top, instance: { assembly, index: 0 } }, 'Plate:1');
+    const b = await jointEnd(s, { key: ball, instance: { assembly, index: 1 } }, 'Head:1');
+    if ('problem' in a) throw new Error(a.problem);
+    if ('problem' in b) throw new Error(b.problem);
+    expect(b).toMatchObject({ mode: 'sphere', label: 'Centre of Head:1' });
+    const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'ball', a, b });
+    if (!built.ok) throw new Error(built.message);
+    expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
+    const after = await settled(s);
+    expect(after.pauses).toEqual([]);
+    // The ball's centre on the centre of the plate's top.
+    expect(near(stored(s, row.id as string).position, [0, 0, 10])).toBe(true);
+    expect(readJoint(s.editor.document, after, assembly, built.joint)).toMatchObject({
+      kind: 'ball',
+      b: { mode: 'sphere' },
+    });
+    s.dispose();
+  });
+
   it('joins at the centre of an arc: a boss whose rim an arm joined over it cuts open', async () => {
     const d = new Docs(13);
     const plate = d.part('Plate');
