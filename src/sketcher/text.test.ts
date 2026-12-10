@@ -65,7 +65,7 @@ describe('text tool', () => {
     expect(sketch).toBeNull();
   });
 
-  it('commits with the solved sketch, so text inside a picked region writes its fate', () => {
+  it('commits with the solved sketch, so text inside a picked region becomes its hole', () => {
     const t = openTestSession(gcs);
     rectangle(t, [0.5, 0.5 + 1], [60, 40]);
     const inputs = t.inputs();
@@ -82,12 +82,12 @@ describe('text tool', () => {
     ).toBe(true);
     placeText(t, 'O', [20, 12]);
     const inputsAfter = t.inputs();
-    // The glyph splits the picked region: the part round the letter, the letter, and its counter, each from it.
+    // The letter lies inside the picked region and shares none of its boundary: the region keeps its id,
+    // the letter a hole in it; the letter and its counter are new regions, written only when picked.
     const regions = rowsOf(inputsAfter, 'regions');
-    expect(regions).toHaveLength(3);
-    for (const r of regions) expect(r.origin).toEqual({ from: { id: picked } });
-    expect(rowsOf(inputsAfter, 'retired').map((r) => [r.id, r.fate])).toEqual([[picked, { split: {} }]]);
-    expect(regions.some((r) => JSON.stringify(r.holes).includes('"glyph"'))).toBe(true);
+    expect(regions.map((r) => r.id)).toEqual([picked]);
+    expect(rowsOf(inputsAfter, 'retired').filter((r) => 'region' in (r.was as Json))).toEqual([]);
+    expect(JSON.stringify(regions[0]?.holes)).toContain('"glyph"');
     expect(readsClean(t.editor)).toBe(true);
   });
 
@@ -146,9 +146,10 @@ describe('region fates of edits that change values', () => {
 
   it('writes the fates of the text as edited, not as it was', () => {
     const t = openTestSession(gcs);
-    pickRectangle(t);
+    const picked = pickRectangle(t);
     placeText(t, 'O', [20, 12]);
-    expect(rowsOf(t.inputs(), 'regions')).toHaveLength(3);
+    const holes = () => JSON.stringify((rowsOf(t.inputs(), 'regions')[0] as Json).holes);
+    expect(holes()).toContain('"glyph"');
     const id = rowsOf(t.inputs(), 'text')[0]?.id as string;
     // A click on the letter edits it.
     let hit: [number, number] | null = null;
@@ -161,8 +162,9 @@ describe('region fates of edits that change values', () => {
     t.session.setTextOptions({ string: 'I', size: 8 });
     const result = t.session.updateText();
     expect(result.ok, result.ok ? '' : result.error.message).toBe(true);
-    // The rectangle less the letter, and the letter: an I has no counter.
-    expect(rowsOf(t.inputs(), 'regions')).toHaveLength(2);
+    // The picked region keeps its id, its hole now the I.
+    expect(rowsOf(t.inputs(), 'regions').map((r) => r.id)).toEqual([picked]);
+    expect(holes()).toContain('"glyph"');
     expect(readsClean(t.editor)).toBe(true);
   });
 });

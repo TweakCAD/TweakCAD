@@ -9,7 +9,7 @@ import type { PanelRequest } from '../appState';
 import { partOf } from '../features';
 import { regionReference } from '../picking';
 import type { AppServices } from '../services';
-import { regionRowOf, type ExtrudeProfile } from './extrude';
+import { regionRowsOf, type ExtrudeProfile } from './extrude';
 import { at, type NewRegion } from './feature';
 
 /** The sketches a part shows. */
@@ -160,7 +160,10 @@ export function profileReferences(profiles: readonly ExtrudeProfile[]): {
 /** The profiles a stored profile set holds: region rows of the part's sketches, or references kept as found. */
 export function readProfiles(doc: Doc, part: string, set: unknown): ExtrudeProfile[] {
   const members = (at(set, 'set') as unknown[] | undefined) ?? [];
-  return members.map((m) => regionRowOf(doc, part, m) ?? { kept: m as Json });
+  return members.flatMap((m): ExtrudeProfile[] => {
+    const rows = regionRowsOf(doc, part, m);
+    return rows.length > 0 ? rows : [{ kept: m as Json }];
+  });
 }
 
 /** The one sketch the profiles come from, or null. */
