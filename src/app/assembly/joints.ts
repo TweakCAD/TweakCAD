@@ -42,6 +42,7 @@ import { compose, inverse, qaxis, type Rigid } from '@tweakcad/worker/src/v2/rig
 import { jointMotion } from '@tweakcad/worker/src/v2/poseSolve';
 import {
   JOINT_KINDS,
+  instanceOfPath,
   instanceLabel,
   jointOriginRow,
   jointRow,
@@ -51,6 +52,7 @@ import {
   type JointKind,
 } from './assembly';
 import { assemblyDisplay, instanceIndex } from './focus';
+import { flagReader } from '../features';
 
 type V3 = [number, number, number];
 
@@ -729,6 +731,67 @@ export function endInstance(doc: Json, assembly: string, end: unknown, instances
   };
   walk(frame);
   return instances.find((i) => hashes.some((h) => mentionsInstance((names[h] as Json | undefined)?.chain, i))) ?? null;
+}
+
+/**
+ * Whether the joints set an instance's placement (12.2): it is joined, its
+ * body (the instance, or the rigid group it is in) is not grounded, and the
+ * bodies joined with it hold a grounded one or the assembly's own geometry,
+ * or start with another body (a group joined to nothing grounded stays
+ * where its first instance, in table order, stands). Its stored placement
+ * is then only where the solve starts.
+ */
+export function placedByJoints(doc: Json, assembly: string, instance: string): boolean {
+  const asm = assemblyOf(doc, assembly);
+  const flag = flagReader(doc);
+  const rows = rowsOf(asm, 'instances').filter((r) => !flag(r.suppressed));
+  const ids = rows.map((r) => r.id as string);
+  if (!ids.includes(instance)) return false;
+  const GROUND = '';
+  const parent = new Map<string, string>([[GROUND, GROUND], ...ids.map((i): [string, string] => [i, i])]);
+  const find = (i: string): string => {
+    let r = i;
+    while (parent.get(r) !== r) r = parent.get(r) as string;
+    return r;
+  };
+  const join = (a: string, b: string) => {
+    const [ra, rb] = [find(a), find(b)];
+    if (ra !== rb) parent.set(rb, ra);
+  };
+  // Bodies: a rigid group's members move as one.
+  const body = new Map(ids.map((i): [string, string] => [i, i]));
+  for (const g of rowsOf(asm, 'rigidGroups')) {
+    const members = (((g.members as Json | undefined)?.set as Json[] | undefined) ?? []).flatMap((m) => {
+      const id = instanceOfPath(m);
+      return id && ids.includes(id) ? [id] : [];
+    });
+    for (const m of members.slice(1)) {
+      join(members[0] as string, m);
+      body.set(m, members[0] as string);
+    }
+  }
+  const bodyOf = (i: string) => {
+    let b = i;
+    while (body.get(b) !== b) b = body.get(b) as string;
+    return b;
+  };
+  const grounded = new Set(rows.filter((r) => flag(r.grounded)).map((r) => bodyOf(r.id as string)));
+  let joined = false;
+  for (const j of rowsOf(asm, 'joints')) {
+    if (flag(j.suppressed)) continue;
+    const a = endInstance(doc, assembly, j.a, ids) ?? GROUND;
+    const b = endInstance(doc, assembly, j.b, ids) ?? GROUND;
+    if (a === b) continue;
+    if ([a, b].some((e) => e !== GROUND && bodyOf(e) === bodyOf(instance))) joined = true;
+    join(a, b);
+  }
+  const mine = bodyOf(instance);
+  if (!joined || grounded.has(mine)) return false;
+  const group = find(instance);
+  if (find(GROUND) === group || [...grounded].some((g) => find(g) === group)) return true;
+  // Grounded by nothing: the group's first body stays where it is stored.
+  const first = ids.find((i) => find(i) === group);
+  return first === undefined || bodyOf(first) !== mine;
 }
 
 /** The joints an instance moves in: each with the end it stands on. */

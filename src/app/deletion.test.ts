@@ -36,12 +36,29 @@ describe('deleting a part or an assembly', () => {
     expect((editor.document.parts as Json[]).some((p) => p.id === spare)).toBe(true);
   });
 
-  it("refuses the document's root, saying so", () => {
+  it("deletes the document's root part, the document's assembly becoming the root", () => {
     const { editor, ids } = setup();
     expect(usesOf(editor.document, ids.part).map((u) => u.kind)).toContain('root');
+    // The root part is placed by the assembly too: asked first, its instances go with it.
     const plan = deletePlan(editor.document, ids.part);
-    expect(plan).toMatchObject({ kind: 'blocked' });
-    expect(plan.kind === 'blocked' && plan.message).toMatch(/Bracket cannot be deleted: it is the document's root/);
+    expect(plan.kind).toBe('confirm');
+    if (plan.kind === 'blocked') return;
+    run(editor, plan.label, plan.commands);
+    expect(editor.document.root).toEqual({ assembly: { id: ids.assembly } });
+    expect(readDocument(editor.document).refused).toBe(false);
+    editor.undo();
+    expect(editor.document.root).toEqual({ part: { id: ids.part } });
+  });
+
+  it('leaves a document with no part or assembly holding its parameters only', () => {
+    const { editor, ids, spare } = setup();
+    for (const id of [ids.assembly, spare, ids.part]) {
+      const plan = deletePlan(editor.document, id);
+      if (plan.kind === 'blocked') throw new Error(plan.message);
+      run(editor, plan.label, plan.commands);
+    }
+    expect(editor.document.root).toEqual({ parameters: {} });
+    expect(readDocument(editor.document).refused).toBe(false);
   });
 
   it('asks before deleting a part instances place, and then removes them with their joints', () => {
@@ -72,9 +89,27 @@ describe('deleting a part or an assembly', () => {
     );
   });
 
-  it('refuses the root assembly', () => {
+  it('deletes the root assembly, its first part becoming the root, as New Assembly made it', () => {
     const { editor, ids } = setup();
     editor.dispatch({ type: 'setRoot', root: { assembly: { id: ids.assembly } } });
-    expect(deletePlan(editor.document, ids.assembly)).toMatchObject({ kind: 'blocked' });
+    const plan = deletePlan(editor.document, ids.assembly);
+    expect(plan.kind).toBe('now');
+    if (plan.kind !== 'now') return;
+    expect(plan.label).toBe('Delete Assembly');
+    run(editor, plan.label, plan.commands);
+    expect(editor.document.root).toEqual({ part: { id: ids.part } });
+    expect((editor.document.assemblies as Json[]).some((a) => a.id === ids.assembly)).toBe(false);
+    expect(readDocument(editor.document).refused).toBe(false);
+  });
+
+  it('makes another assembly the root before any part, when the root assembly goes', () => {
+    const { doc, ids, t } = standardDocument();
+    const other = t.assembly('Sub').id as string;
+    const editor = new Editor(doc, { ids: seededIds(3) });
+    editor.dispatch({ type: 'setRoot', root: { assembly: { id: ids.assembly } } });
+    const plan = deletePlan(editor.document, ids.assembly);
+    if (plan.kind === 'blocked') throw new Error(plan.message);
+    run(editor, plan.label, plan.commands);
+    expect(editor.document.root).toEqual({ assembly: { id: other } });
   });
 });

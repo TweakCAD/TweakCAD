@@ -1049,9 +1049,19 @@ export class EvaluationService {
         );
     }
     for (const v of variantsOf(ev)) {
-      if (v.kind !== 'part' || byResult.has(v.result as PartResult)) continue;
-      const row = ((documentOf(v.ev).parts as Json[]) ?? []).find((p) => p.id === v.id);
-      if (row) define(v.id, v.key, v.ev, row, v.result as PartResult);
+      const rows = (documentOf(v.ev).parts as Json[]) ?? [];
+      if (v.kind === 'part') {
+        if (byResult.has(v.result as PartResult)) continue;
+        const row = rows.find((p) => p.id === v.id);
+        if (row) define(v.id, v.key, v.ev, row, v.result as PartResult);
+        continue;
+      }
+      // An inserted assembly builds the parts it places in its own evaluation: each is drawn as a build of its own.
+      for (const [id, result] of v.ev.parts) {
+        if (byResult.has(result)) continue;
+        const row = rows.find((p) => p.id === id);
+        if (row) define(id, `${v.key}/${id}`, v.ev, row, result);
+      }
     }
   }
 

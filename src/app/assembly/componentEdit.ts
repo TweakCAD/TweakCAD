@@ -26,6 +26,7 @@ import {
 } from '../modeling/feature';
 import { vectorText } from '../modeling/hole';
 import { assemblyOf, instanceLabel, libraryEntryOf, rowsOf, storedPlacement } from './assembly';
+import { placedByJoints } from './joints';
 import { boundOverrides, type DeriveOperation } from './library';
 import {
   anglesOfRotationText,
@@ -69,7 +70,7 @@ export interface ComponentEdit extends ParameterFields {
   operation?: DeriveOperation;
   /** The expression a derive's operation is stored as, when it is not a literal. */
   operationBound?: string;
-  /** Absent for a derive placed other than by a fixed placement. */
+  /** Absent for a derive placed other than by a fixed placement, and for an instance its joints place. */
   placement?: PlacementEdit;
   /** A derive's `items`, and the name-table entries newly chosen references need; absent for an instance. */
   items?: Json;
@@ -147,7 +148,15 @@ function siteOf(doc: Doc, site: ComponentSite): SiteRow | null {
       overrides: Array.isArray(row.overrides) ? (row.overrides as Json[]) : [],
       component: of.component.value,
       label: instanceLabel(doc, asm, site.instance),
-      placement: { position: fields.position.map(tidy) as Triple, rotation: fields.rotation.map(tidy) as Triple },
+      // An instance its joints place has no placement of its own to edit: its joints say where it stands.
+      ...(placedByJoints(doc, site.assembly, site.instance)
+        ? {}
+        : {
+            placement: {
+              position: fields.position.map(tidy) as Triple,
+              rotation: fields.rotation.map(tidy) as Triple,
+            },
+          }),
     };
   }
   const feature = findFeature(doc, site.feature);
@@ -227,10 +236,7 @@ export function componentEditCommands(
   // Names in the overrides are the host's: the assembly's, or the part's up to the derive. Unchanged ones stay as stored.
   const stored = siteOf(doc, site);
   const previous = stored?.overrides ?? [];
-  const scope =
-    'assembly' in site
-      ? { part: site.assembly, feature: '' }
-      : { part: partOfFeature(doc, site.feature) ?? '', feature: site.feature };
+  const scope = hostScope(doc, site);
   const overrides = boundOverrides(doc, scope, editOverrides(edit), previous);
   if ('assembly' in site) {
     const set: Json = { overrides };
@@ -349,6 +355,13 @@ export function isComponentDerive(feature: Json): boolean {
 /** The placement of the origin, unturned. */
 export const ORIGIN: PlacementEdit = { position: ['0', '0', '0'], rotation: ['0', '0', '0'] };
 
+/** Where names in an insertion's overrides and placement are read: the assembly, or the part up to the derive. */
+function hostScope(doc: Doc, site: ComponentSite): { part: string; feature: string } {
+  return 'assembly' in site
+    ? { part: site.assembly, feature: '' }
+    : { part: partOfFeature(doc, site.feature) ?? '', feature: site.feature };
+}
+
 /**
  * What each public parameter of the edited component comes to with the
  * edit's overrides: each override evaluated in the host (6.4), then the
@@ -357,5 +370,5 @@ export const ORIGIN: PlacementEdit = { position: ['0', '0', '0'], rotation: ['0'
 export function resolvedValues(doc: Doc, site: ComponentSite, edit: ComponentEdit): Record<string, Resolved> {
   const at = siteOf(doc, site);
   const found = at ? definitionOf(doc, at) : null;
-  return found ? resolvedFields(doc, found.definition, edit) : {};
+  return found ? resolvedFields(doc, found.definition, edit, hostScope(doc, site)) : {};
 }
