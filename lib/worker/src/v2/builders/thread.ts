@@ -4,7 +4,7 @@
  * faces keep their names. A modelled thread cuts the ISO 68-1 groove into
  * the body, and refuses a result that did not lose the groove's volume.
  */
-import { OcctError, type ThreadGroove } from 'occt-wasm';
+import { OcctError, type OcctKernel, type ShapeHandle, type ThreadGroove } from 'occt-wasm';
 import {
   finest,
   startFeature,
@@ -232,6 +232,23 @@ function grooveOutputs(
   });
 }
 
+/**
+ * Whether `result` is `body` without the part of `tool` inside it, measured on the material
+ * between the two: what went must be that part, and nothing may have come. The difference of the
+ * two whole volumes also carries how far the boolean moved the body's other faces, which on a
+ * large freeform body, as a hollowed bottle, can exceed what a small groove allows.
+ */
+export function cutExactly(k: OcctKernel, body: ShapeHandle, result: ShapeHandle, tool: ShapeHandle): boolean {
+  const pieces = [k.intersect(body, tool), k.cut(body, result), k.cut(result, body)];
+  try {
+    const [inside, gone, came] = pieces.map((h) => k.getVolume(h)) as [number, number, number];
+    const allowed = VOLUME_MATCH * inside;
+    return Math.abs(gone - inside) <= allowed && came <= allowed;
+  } finally {
+    for (const h of pieces) k.release(h);
+  }
+}
+
 /** A thread's place on its cylinder, as `CosmeticThread` gives it. */
 export interface ThreadRun {
   start: V3;
@@ -276,10 +293,10 @@ export function cutThread(
       .slice(0, 2);
     const { live } = namedBoolean(ctx, namer, 'cut', body, { shape, handle }, 'tool', flank);
     const removed = before - volumeOf(ctx, live.handle);
-    const near = (expected: number) => Math.abs(removed - expected) <= VOLUME_MATCH * expected;
+    const expected = grooveVolume(groove);
     if (
       !k.isValid(live.handle) ||
-      !(near(grooveVolume(groove)) || near(k.getVolume(k.intersect(body.handle, handle))))
+      !(Math.abs(removed - expected) <= VOLUME_MATCH * expected || cutExactly(k, body.handle, live.handle, handle))
     ) {
       throw new FeaturePause('the kernel could not cut this thread into the body');
     }
