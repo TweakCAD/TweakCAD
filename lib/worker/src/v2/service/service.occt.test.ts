@@ -415,6 +415,34 @@ describe('a feature that leaves several solids in one shape', { timeout: 60_000 
     );
   });
 
+  it("shows a join's body as its own identity says, not as a body merged into it did", () => {
+    const { d, doc } = twoSquares();
+    const before = service.evaluate(doc).definitions[0]!.bodies;
+    const picked = before.map((b) => service.pick({ key: b.key }) as PickedEntity);
+    // A bar across both joins them into one body.
+    const s = d.sketch('xy', (x) => x.rect(5, 2, 20, 6));
+    d.extrude({ sketch: s.feature, profiles: [s.region([6, 3])], sides: [{ distance: '10 mm' }], op: 'join' });
+    const joined = d.document();
+    const hide = (at: number) => {
+      const out = structuredClone(joined);
+      ((out.parts as Json[])[0]!.attributes as Json[]).push({
+        id: d.id('attr'),
+        target: picked[at]!.reference,
+        properties: { visible: d.val('false') },
+      });
+      Object.assign(out.names as Json, picked[at]!.names);
+      readsClean(out);
+      const [body, ...rest] = service.evaluate(out).definitions[0]!.bodies;
+      expect(rest).toEqual([]);
+      return body!;
+    };
+    const kept = before.findIndex((b) => b.id === hide(0).id);
+    expect(kept).toBeGreaterThanOrEqual(0);
+    // Hiding the body that became an alias leaves the join's body shown; hiding the one whose identity it kept hides it.
+    expect(hide(1 - kept).visible).toBe(true);
+    expect(hide(kept).visible).toBe(false);
+  });
+
   it('patterns the one body picked, not the other solid of its shape', () => {
     const { d, doc } = twoSquares();
     const right = service.evaluate(doc).definitions[0]!.bodies.find((b) => minX(b.mesh.positions) > 15)!;
