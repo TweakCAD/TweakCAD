@@ -12,7 +12,7 @@
  */
 import { ValueEvaluator, isPlainObject } from '@tweakcad/format';
 import type { Doc, Json } from '@tweakcad/editor';
-import type { Display } from '@tweakcad/worker/src/v2/service/types';
+import type { Display, Drive } from '@tweakcad/worker/src/v2/service/types';
 import { flagReader, type FeatureRow } from '../features';
 import type { AppServices } from '../services';
 import { JOINT_KINDS, assemblyOf, isTranslation, jointLabel, jointLocked, rowsOf, type JointKind } from './assembly';
@@ -178,6 +178,26 @@ function limitsOf(doc: Doc, joint: Json): Record<string, { min: number; max: num
   return out;
 }
 
+/**
+ * One frame of an animation as Drive Joint solves it: the document with the
+ * joint at the frame's values, and the drive that holds it there, stepped
+ * from where the joint stands in the document so a closed loop closes
+ * around it at each step and stays on its branch. Null when the frame
+ * cannot be written.
+ */
+export function animationStep(
+  doc: Doc,
+  assembly: string,
+  joint: string,
+  frame: Record<string, number>,
+): { doc: Doc; drive: Drive } | null {
+  const row = rowsOf(assemblyOf(doc, assembly), 'joints').find((j) => j.id === joint);
+  const candidate = candidateOf(doc, [{ type: 'editAssemblyRow', row: joint, set: { state: frame } }]);
+  if (!row || !candidate.ok) return null;
+  const from = isPlainObject(row.state) ? (row.state as Record<string, number>) : undefined;
+  return { doc: candidate.doc, drive: { assembly, joint, ...(from ? { from } : {}) } };
+}
+
 /** Plays a joint through its range in the view, writing nothing; a locked joint does not move. */
 export async function animateJoint(services: AppServices, assembly: string, joint: string): Promise<void> {
   const { editor, scheduler, display } = services;
@@ -189,9 +209,9 @@ export async function animateJoint(services: AppServices, assembly: string, join
   const at = assemblyDisplay(display.getState().display, assembly)?.joints[joint] ?? {};
   const limits = limitsOf(editor.document, row);
   for (const frame of animationFrames(dofs, at, limits)) {
-    const candidate = candidateOf(editor.document, [{ type: 'editAssemblyRow', row: joint, set: { state: frame } }]);
-    if (!candidate.ok) break;
-    scheduler.setPreview(candidate.doc);
+    const step = animationStep(editor.document, assembly, joint, frame);
+    if (!step) break;
+    scheduler.setPreview(step.doc, { drive: step.drive });
     await scheduler.whenIdle();
   }
   scheduler.setPreview(null);

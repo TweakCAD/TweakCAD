@@ -17,6 +17,7 @@ import { bootApp, type AppServiceClient, type AppServices } from '../services';
 import { MemoryWorkingCopy } from '../storage/workingCopy';
 import { assemblyOf, driveOutcome, positionRow, rowsOf } from './assembly';
 import { activatePosition } from './commands';
+import { animationFrames, animationStep } from './jointActions';
 import { assemblyDisplay } from './focus';
 import { candidateOf, commitSolved, shownDisplay } from './commit';
 import { parametersOf, setParameterText } from '../parameters';
@@ -212,6 +213,28 @@ describe('Drive Joint', { timeout: 180_000 }, () => {
     });
     expect(row(slider)?.driven).toBe(true);
     expect(row(crank)?.driven).toBeUndefined();
+  });
+
+  it('animates a cam whose loop closes through a pin-slot once round, each frame where the animation puts it', async () => {
+    const { s, assembly, joint } = await opened('cam-pin-slot.cadjson');
+    const cam = joint('revolute');
+    const pin = joint('pinSlot');
+    // Each frame solved as Drive Joint solves it: the cam held at the frame's angle, the pin r cos θ along its slot.
+    let r: number | null = null;
+    for (const frame of animationFrames(['rz'], { rz: 0 }, { rz: null })) {
+      const step = animationStep(s.editor.document, assembly, cam, frame);
+      if (!step) throw new Error('no frame');
+      s.scheduler.setPreview(step.doc, { drive: step.drive });
+      const shown = (await shownDisplay(s)) as Display;
+      const at = shown.assemblies.find((a) => a.id === assembly)?.joints;
+      expect(shown.pauses).toEqual([]);
+      expect(at?.[cam]?.rz).toBeCloseTo(frame.rz as number, 6);
+      r ??= at?.[pin]?.tx as number;
+      expect(r).toBeGreaterThan(1);
+      expect(at?.[pin]?.tx).toBeCloseTo(r * Math.cos(((frame.rz as number) * Math.PI) / 180), 6);
+    }
+    s.scheduler.setPreview(null);
+    await shownDisplay(s);
   });
 
   it('shows a captured position when chosen, driven joints too, and a drive from it becomes the current pose', async () => {
