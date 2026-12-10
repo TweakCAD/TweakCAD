@@ -252,19 +252,16 @@ describe('the matching rule', () => {
 });
 
 describe('an island drawn inside a stored region', () => {
-  it('makes the island a piece of the region around it, so the area stays', () => {
+  it('keeps the region around it, now with a hole, and leaves the island new', () => {
     const stored = storedFrom(rectangle(10).build());
     const sketch = rectangle(10).circle('c', 5, 5, 2).build();
     const matching = matchRegions(detectRegions(sketch), stored);
-    expect(matching.kept).toEqual([]);
-    expect(matching.new).toEqual([]);
-    expect(matching.divided.map((d) => d.id)).toEqual(['s0']);
-    const pieces = matching.divided[0]!.pieces;
-    expect(pieces.reduce((sum, p) => sum + p.region.area, 0)).toBeCloseTo(100, 8);
-    const disc = pieces.find((p) => p.region.holes.set.length === 0)!;
-    const ring = pieces.find((p) => p.region.holes.set.length === 1)!;
-    expect(disc.sides).toEqual([{ curve: drawn('c'), sign: -1 }]);
-    expect(ring.sides).toEqual([{ curve: drawn('c'), sign: 1 }]);
+    expect(matching.divided).toEqual([]);
+    expect(matching.kept.map((k) => k.id)).toEqual(['s0']);
+    expect(matching.kept[0]!.region.holes.set).toHaveLength(1);
+    expect(matching.kept[0]!.region.area).toBeCloseTo(100 - Math.PI * 4, 6);
+    expect(matching.new).toHaveLength(1);
+    expect(matching.new[0]!.region.holes.set).toEqual([]);
   });
 
   it('leaves the disc new when the region already had that hole', () => {
@@ -275,30 +272,22 @@ describe('an island drawn inside a stored region', () => {
     expect(matching.new).toHaveLength(1);
   });
 
-  it('makes every region nested in the new hole a piece', () => {
+  it('leaves every region nested in the new hole new', () => {
     const stored = storedFrom(rectangle(10).build());
     const sketch = rectangle(10).circle('c', 5, 5, 3).circle('d', 5, 5, 1).build();
     const matching = matchRegions(detectRegions(sketch), stored);
-    expect(matching.new).toEqual([]);
-    expect(matching.divided).toHaveLength(1);
-    const pieces = matching.divided[0]!.pieces;
-    expect(pieces).toHaveLength(3);
-    expect(pieces.reduce((sum, p) => sum + p.region.area, 0)).toBeCloseTo(100, 8);
+    expect(matching.divided).toEqual([]);
+    expect(matching.kept.map((k) => k.id)).toEqual(['s0']);
+    expect(matching.new).toHaveLength(2);
   });
 
-  it('makes regions that fill the hole together pieces, signed against each curve', () => {
+  it('leaves regions that fill the hole together new', () => {
     const stored = storedFrom(rectangle(10).build());
     const sketch = rectangle(10).circle('c', 5, 5, 3).segment('m', [5, 1], [5, 9]).build();
     const matching = matchRegions(detectRegions(sketch), stored);
-    expect(matching.new).toEqual([]);
-    const pieces = matching.divided[0]!.pieces;
-    expect(pieces).toHaveLength(3);
-    expect(pieces.reduce((sum, p) => sum + p.region.area, 0)).toBeCloseTo(100, 8);
-    const halves = pieces.filter((p) => p.region.holes.set.length === 0);
-    expect(halves.map((p) => p.sides.map((s) => s.sign)).sort()).toEqual([
-      [-1, -1],
-      [-1, 1],
-    ]);
+    expect(matching.divided).toEqual([]);
+    expect(matching.kept.map((k) => k.id)).toEqual(['s0']);
+    expect(matching.new).toHaveLength(2);
   });
 
   it('gives none of the hole when one region inside shares with a stored row', () => {
@@ -311,11 +300,14 @@ describe('an island drawn inside a stored region', () => {
     expect(matching.new).toHaveLength(1);
   });
 
-  it('gives the island to a divided region through the piece around it', () => {
+  it('gives the island to no piece of a divided region: the piece around it has it as a hole', () => {
     const stored = storedFrom(rectangle(20).build());
     const sketch = rectangle(20).segment('m', [15, -1], [15, 11]).circle('c', 6, 5, 2).build();
-    const [divided] = matchRegions(detectRegions(sketch), stored).divided;
-    expect(divided!.pieces).toHaveLength(3);
+    const matching = matchRegions(detectRegions(sketch), stored);
+    const [divided] = matching.divided;
+    expect(divided!.pieces).toHaveLength(2);
+    expect(divided!.pieces.filter((p) => p.region.holes.set.length === 1)).toHaveLength(1);
+    expect(matching.new).toHaveLength(1);
   });
 
   it('gives nothing to a host that tied', () => {
