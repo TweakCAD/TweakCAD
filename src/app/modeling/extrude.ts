@@ -8,7 +8,7 @@
  * region pick. A detected region no row holds yet carries its loop; the
  * commit adds its row first, in the same undo step.
  */
-import { NameTable, isPlainObject, makeSet, type ValueTarget } from '@tweakcad/format';
+import { NameTable, isPlainObject, liveRegionIds, makeSet, type RegionTable, type ValueTarget } from '@tweakcad/format';
 import {
   CommandError,
   Editor,
@@ -477,6 +477,35 @@ export function regionRowOf(doc: Doc, part: string, reference: unknown): { sketc
   return null;
 }
 
+/**
+ * The live region rows a profile reference stands for, as the build takes
+ * them: its own row, or for a region a sketch edit split or merged, the rows
+ * it left (`liveRegionIds`). Empty when it names none.
+ */
+export function regionRowsOf(doc: Doc, part: string, reference: unknown): { sketch: string; row: string }[] {
+  const own = regionRowOf(doc, part, reference);
+  if (own) return [own];
+  const id = at(reference, 'entity', 'id');
+  if (!Array.isArray(id)) return [];
+  const key = JSON.stringify(id);
+  const timeline = partOf(doc, part)?.timeline;
+  for (const f of Array.isArray(timeline) ? (timeline as Json[]) : []) {
+    if (f.type !== 'core.sketch') continue;
+    const sketch = f.id as string;
+    const table = {
+      regions: (at(f, 'inputs', 'regions') as Json[] | undefined) ?? [],
+      retired: (at(f, 'inputs', 'retired') as Json[] | undefined) ?? [],
+    };
+    for (const r of table.retired) {
+      if (!isPlainObject(r.was) || !('region' in r.was)) continue;
+      const ref = regionReference(sketch, r.id as string).reference;
+      if (JSON.stringify(at(ref, 'entity', 'id')) !== key) continue;
+      return liveRegionIds(r.id as string, table as unknown as RegionTable).map((row) => ({ sketch, row }));
+    }
+  }
+  return [];
+}
+
 /** A label for the face, plane or body a stored stop or start names. */
 function stopLabel(reference: Json, extent: ExtentKind | 'start'): string {
   const plane = at(reference, 'standard', 'name');
@@ -517,7 +546,10 @@ export function readExtrude(
   if (!row || row.type !== 'core.extrude' || !isPlainObject(row.inputs)) return null;
   const inputs = row.inputs;
   const members = (at(inputs, 'profiles', 'set') as unknown[] | undefined) ?? [];
-  const profiles: ExtrudeProfile[] = members.map((m) => regionRowOf(doc, part, m) ?? { kept: m as Json });
+  const profiles: ExtrudeProfile[] = members.flatMap((m): ExtrudeProfile[] => {
+    const rows = regionRowsOf(doc, part, m);
+    return rows.length > 0 ? rows : [{ kept: m as Json }];
+  });
   const sides = (at(inputs, 'sides') as Json[] | undefined) ?? [];
   const read = fieldReader(doc);
   const form: ExtrudeForm = {

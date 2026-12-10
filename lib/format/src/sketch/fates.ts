@@ -135,14 +135,25 @@ export function writePickedRegion(table: RegionTable, region: DetectedRegion, id
  * resolves to nothing.
  */
 export function resolveRegion(id: string, table: RegionTable, matching: RegionMatching): DetectedRegion[] {
+  return liveRegionIds(id, table).flatMap((live) => {
+    const kept = matching.kept.find((k) => k.id === live);
+    if (kept) return [kept.region];
+    return matching.divided.find((d) => d.id === live)?.pieces.map((p) => p.region) ?? [];
+  });
+}
+
+/**
+ * The rows of the table a region id stands for, following lineage: the id
+ * itself when its row is live, all the live descendants of a split, the
+ * region a merge went into. Empty for a region deleted, or not in the table.
+ */
+export function liveRegionIds(id: string, table: RegionTable): string[] {
   const seen = new Set<string>();
-  const walk = (current: string): DetectedRegion[] => {
+  const live = new Set(table.regions.map((r) => r.id));
+  const walk = (current: string): string[] => {
     if (seen.has(current)) return [];
     seen.add(current);
-    const kept = matching.kept.find((k) => k.id === current);
-    if (kept) return [kept.region];
-    const divided = matching.divided.find((d) => d.id === current);
-    if (divided) return divided.pieces.map((p) => p.region);
+    if (live.has(current)) return [current];
     const retired = table.retired.find((r) => r.id === current && 'region' in r.was);
     if (!retired) return [];
     if ('merged' in retired.fate) return walk(retired.fate.merged.into.id);
