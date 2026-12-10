@@ -217,6 +217,9 @@ describe('importing a fastener file as a component', { timeout: 180_000 }, () =>
     const made = jointCommands(t.s.editor, asm, { ...newJointForm(), kind: 'revolute', a: top, b: under });
     if (!made.ok) throw new Error(made.message);
     expect(await commitSolved(t.s, 'Add joint', made.commands)).toEqual({ ok: true });
+    // Joined, the bolt is placed by its joint: Edit Component offers no placement of its own.
+    expect(read?.placement).toBeDefined();
+    expect(readComponentEdit(t.s.editor.document, site)?.placement).toBeUndefined();
     d = await shown(t);
     let box = placedBox(d, asm, bolt);
     expect(box.min[2]).toBeCloseTo(10 - 30, 3);

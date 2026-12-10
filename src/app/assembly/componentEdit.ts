@@ -26,6 +26,7 @@ import {
 } from '../modeling/feature';
 import { vectorText } from '../modeling/hole';
 import { assemblyOf, instanceLabel, libraryEntryOf, rowsOf, storedPlacement } from './assembly';
+import { placedByJoints } from './joints';
 import { boundOverrides, type DeriveOperation } from './library';
 import {
   anglesOfRotationText,
@@ -69,7 +70,7 @@ export interface ComponentEdit extends ParameterFields {
   operation?: DeriveOperation;
   /** The expression a derive's operation is stored as, when it is not a literal. */
   operationBound?: string;
-  /** Absent for a derive placed other than by a fixed placement. */
+  /** Absent for a derive placed other than by a fixed placement, and for an instance its joints place. */
   placement?: PlacementEdit;
   /** A derive's `items`, and the name-table entries newly chosen references need; absent for an instance. */
   items?: Json;
@@ -147,7 +148,15 @@ function siteOf(doc: Doc, site: ComponentSite): SiteRow | null {
       overrides: Array.isArray(row.overrides) ? (row.overrides as Json[]) : [],
       component: of.component.value,
       label: instanceLabel(doc, asm, site.instance),
-      placement: { position: fields.position.map(tidy) as Triple, rotation: fields.rotation.map(tidy) as Triple },
+      // An instance its joints place has no placement of its own to edit: its joints say where it stands.
+      ...(placedByJoints(doc, site.assembly, site.instance)
+        ? {}
+        : {
+            placement: {
+              position: fields.position.map(tidy) as Triple,
+              rotation: fields.rotation.map(tidy) as Triple,
+            },
+          }),
     };
   }
   const feature = findFeature(doc, site.feature);
