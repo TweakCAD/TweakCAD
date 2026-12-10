@@ -67,7 +67,12 @@ export function planSketchCommit(target: SketchCommitTarget, change: Change): Pl
       throw e;
     }
     const next = applyLocally(stored, attempt);
-    const solved = solveInputs(gcs, values, next, externals);
+    // New constraints are met keeping the sizes of the curves drawn before where they can be (`solveAt`), turning and
+    // moving them rather than shrinking one; curves this edit draws are free to take their constraints.
+    const keepSizes = new Set(
+      (attempt.add?.constraints ?? []).length > 0 ? table(stored, 'curves').map((c) => c.id as string) : [],
+    );
+    const solved = solveInputs(gcs, values, next, externals, { keepSizes });
     const optional = attempt.optional ?? new Set<string>();
     const added = (attempt.add?.constraints ?? []).map((c) => c.id as string).filter((id) => !known.has(id));
     const redundant = solved.ok ? new Set(solved.redundant.map((id) => id.split(':')[0] as string)) : new Set<string>();
