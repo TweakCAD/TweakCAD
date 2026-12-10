@@ -297,6 +297,19 @@ describe('core.loft', () => {
     }
   });
 
+  it('pairs the corners of a section on a turned plane as it is drawn there, however far the plane turns', () => {
+    for (const ruled of [false, true]) {
+      for (const turn of [45, 50, 52, 60, 90, 120]) {
+        const d = new DocBuilder();
+        const low = d.sketch('xy', (s) => s.rect(-20, -10, 40, 20));
+        const high = d.sketch('xy', (s) => s.rect(-20, -10, 40, 20), 60, turn);
+        loft(d, [profiles(low.region([0, 0])), profiles(high.region([0, 0]))], { ruled });
+        // Every section between is the rectangle turned, 800 (1 + cos θ) / 2 across, as a twist makes it.
+        expect(bodyVolume(build(d), d)).toBeCloseTo((48000 * (2 + Math.cos((turn * Math.PI) / 180))) / 3, 3);
+      }
+    }
+  });
+
   it('pauses a closed loft whose sections differ in edges, which it cannot line up', () => {
     const d = new DocBuilder();
     const sections = [

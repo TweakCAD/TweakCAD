@@ -133,7 +133,7 @@ export class DocBuilder {
   }
 
   /** A sketch on a default plane, drawn by `draw`, with `offset` along its normal. */
-  sketch(plane: 'xy' | 'yz' | 'xz', draw: (s: SketchDraw) => void, offset = 0): SketchHandle {
+  sketch(plane: 'xy' | 'yz' | 'xz', draw: (s: SketchDraw) => void, offset = 0, turn = 0): SketchHandle {
     const s = new SketchDraw(this);
     draw(s);
     const glyphs = s.texts.flatMap((t) => {
@@ -157,7 +157,7 @@ export class DocBuilder {
         attach: {
           support: [{ standard: { name: plane } }],
           mode: this.val('"plane"'),
-          offset: this.val(`placement(vector(0 mm, 0 mm, ${offset} mm), rotate(vector(0, 0, 1), 0 deg))`),
+          offset: this.val(`placement(vector(0 mm, 0 mm, ${offset} mm), rotate(vector(0, 0, 1), ${turn} deg))`),
           flip: this.val('false'),
         },
       },
