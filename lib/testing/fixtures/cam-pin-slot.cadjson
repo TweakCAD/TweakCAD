@@ -1,0 +1,2993 @@
+{
+  "assemblies": [
+    {
+      "activePosition": {
+        "current": {}
+      },
+      "attributes": [],
+      "configurations": [],
+      "contactSets": [],
+      "explodedViews": [],
+      "id": "asm_b7hrtfmsk35hashyagvm63ga5u",
+      "instances": [
+        {
+          "grounded": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "false"
+              }
+            },
+            "id": "val_gxpqps5j6yuxeahtbc6fxelsoy"
+          },
+          "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy",
+          "of": {
+            "part": {
+              "id": "part_rj4otfpb4ks5pn747u3lpgypbe"
+            }
+          },
+          "overrides": [],
+          "placement": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ]
+          },
+          "suppressed": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "false"
+              }
+            },
+            "id": "val_qetsoiwrgiqwx75buvpl7vpyae"
+          }
+        },
+        {
+          "grounded": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "false"
+              }
+            },
+            "id": "val_uibvdujq573xzs2siqpkls4avq"
+          },
+          "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4",
+          "of": {
+            "part": {
+              "id": "part_gwmwusufg4xpg5bhulddd5frh4"
+            }
+          },
+          "overrides": [],
+          "placement": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ]
+          },
+          "suppressed": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "false"
+              }
+            },
+            "id": "val_5civd4kaj6oheniaht7tasdgqm"
+          }
+        },
+        {
+          "grounded": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "true"
+              }
+            },
+            "id": "val_4zsv7xb3eorjgq3wiyjaqdllxa"
+          },
+          "id": "inst_mqveuutov3bgpmm2ae4fcftse4",
+          "of": {
+            "part": {
+              "id": "part_zg3z63qx3pmefcrz26yowev3eq"
+            }
+          },
+          "overrides": [],
+          "placement": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ]
+          },
+          "suppressed": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "false"
+              }
+            },
+            "id": "val_ho6m4k2hbb6ts5jv2kxvizj4ci"
+          }
+        }
+      ],
+      "jointOrigins": [
+        {
+          "frame": {
+            "attach": {
+              "flip": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "false"
+                  }
+                },
+                "id": "val_n2o3llm7xmwhskiymqu6h4iizm"
+              },
+              "mode": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "\"faceCenter\""
+                  }
+                },
+                "id": "val_ynml5ik6m6zrymkbbkvpnjhirq"
+              },
+              "offset": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "placement(vector(0 mm, 0 mm, 0 mm), rotate(vector(0, 0, 1), 0 deg))"
+                  }
+                },
+                "id": "val_rthc6n7mirftlwlvbblax637ye"
+              },
+              "support": [
+                {
+                  "entity": {
+                    "branch": [],
+                    "id": [
+                      "xyz4tqdbebgacdu5sybaaxwpxm",
+                      "zwroq7a32fkrieu2snxpe37tk4"
+                    ],
+                    "n": 1,
+                    "nb": {
+                      "set": [
+                        "kz55vzvuud3jt5z3qintwagxki"
+                      ]
+                    },
+                    "side": [
+                      {
+                        "of": "kz55vzvuud3jt5z3qintwagxki",
+                        "sign": -1
+                      }
+                    ],
+                    "snapshot": {
+                      "area": 50.26548245743667,
+                      "bbox": [
+                        [
+                          -4,
+                          -4,
+                          -5
+                        ],
+                        [
+                          4,
+                          4,
+                          -5
+                        ]
+                      ],
+                      "centroid": [
+                        0,
+                        -2.268474507439481e-16,
+                        -5
+                      ],
+                      "normal": [
+                        0,
+                        0,
+                        -1
+                      ],
+                      "surface": "plane",
+                      "vertices": [
+                        [
+                          4,
+                          -9.797174393178826e-16,
+                          -5
+                        ]
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "id": "jor_yy557lzdfkmyr7nfn2iwem6lpi"
+        },
+        {
+          "frame": {
+            "attach": {
+              "flip": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "true"
+                  }
+                },
+                "id": "val_hvdcwgt7yiopaegmves4f4jobi"
+              },
+              "mode": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "\"faceCenter\""
+                  }
+                },
+                "id": "val_ud44t2stjhpna37hlu7altzeuu"
+              },
+              "offset": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "placement(vector(0 mm, 0 mm, 0 mm), rotate(vector(0, 0, 1), 0 deg))"
+                  }
+                },
+                "id": "val_ao4qpbr3p5v7o4w3dsp3y2hbie"
+              },
+              "support": [
+                {
+                  "entity": {
+                    "branch": [],
+                    "id": [
+                      "rbdapnqvwsrln3bxey6xjokphy",
+                      "2x352w6i37f7ha54nryvdmuutm"
+                    ],
+                    "n": 1,
+                    "nb": {
+                      "set": [
+                        "syumhksi2e2xwzmxwi43bewvaq"
+                      ]
+                    },
+                    "side": [
+                      {
+                        "of": "syumhksi2e2xwzmxwi43bewvaq",
+                        "sign": -1
+                      }
+                    ],
+                    "snapshot": {
+                      "area": 113.09733552923258,
+                      "bbox": [
+                        [
+                          -6,
+                          -6,
+                          -5
+                        ],
+                        [
+                          6,
+                          6,
+                          -5
+                        ]
+                      ],
+                      "centroid": [
+                        2.6645352591003757e-15,
+                        -5.042989181221741e-16,
+                        -5
+                      ],
+                      "normal": [
+                        0,
+                        0,
+                        1
+                      ],
+                      "surface": "plane",
+                      "vertices": [
+                        [
+                          6,
+                          -1.4695761589768238e-15,
+                          -5
+                        ]
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "id": "jor_zj625vvhfhxdgro4qch35kgw6m"
+        },
+        {
+          "frame": {
+            "attach": {
+              "flip": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "false"
+                  }
+                },
+                "id": "val_xdg3oogxaiy3vwmtqphfn6p7jy"
+              },
+              "mode": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "\"faceCenter\""
+                  }
+                },
+                "id": "val_pkgvy6cepgygwa6tpiazye3jam"
+              },
+              "offset": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "placement(vector(0 mm, 0 mm, 0 mm), rotate(vector(0, 0, 1), 0 deg))"
+                  }
+                },
+                "id": "val_jne7rkuk67swdg63bamh7zqt2u"
+              },
+              "support": [
+                {
+                  "entity": {
+                    "branch": [],
+                    "id": [
+                      "qndzis5sonqd6ohdpmqsh36dja",
+                      "thpsfrjcahq7cy566umyb2ey4y"
+                    ],
+                    "n": 1,
+                    "nb": {
+                      "set": [
+                        "5df3yhqrkrvyr2gz52d6kbkvd4",
+                        "7telysdwfdm5wrm4vkjzfrp5qy",
+                        "kghh77awi66vfv3yru4b5xnoc4",
+                        "vxiyheevosssakafybtiwbznpm"
+                      ]
+                    },
+                    "side": [
+                      {
+                        "of": "5df3yhqrkrvyr2gz52d6kbkvd4",
+                        "sign": -1
+                      },
+                      {
+                        "of": "7telysdwfdm5wrm4vkjzfrp5qy",
+                        "sign": -1
+                      },
+                      {
+                        "of": "kghh77awi66vfv3yru4b5xnoc4",
+                        "sign": -1
+                      },
+                      {
+                        "of": "vxiyheevosssakafybtiwbznpm",
+                        "sign": -1
+                      }
+                    ],
+                    "snapshot": {
+                      "area": 48,
+                      "bbox": [
+                        [
+                          -4,
+                          76,
+                          0
+                        ],
+                        [
+                          4,
+                          76,
+                          6
+                        ]
+                      ],
+                      "centroid": [
+                        3.700743415417188e-17,
+                        76,
+                        3
+                      ],
+                      "normal": [
+                        0,
+                        1,
+                        0
+                      ],
+                      "surface": "plane",
+                      "vertices": [
+                        [
+                          -4,
+                          76,
+                          0
+                        ],
+                        [
+                          -4,
+                          76,
+                          6
+                        ],
+                        [
+                          4,
+                          76,
+                          0
+                        ],
+                        [
+                          4,
+                          76,
+                          6
+                        ]
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "id": "jor_ab7gil4frt7o3gl4l7qngxg3dm"
+        },
+        {
+          "frame": {
+            "attach": {
+              "flip": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "false"
+                  }
+                },
+                "id": "val_lo3cy5zs4flgc7otbej26y72r4"
+              },
+              "mode": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "\"faceCenter\""
+                  }
+                },
+                "id": "val_xt3k4ygzxu7mv7k5i7vqgmoj44"
+              },
+              "offset": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "placement(vector(0 mm, -7 mm, 0 mm), rotate(vector(0, 0, 1), 0 deg))"
+                  }
+                },
+                "id": "val_zwmkduavtpie5m4x54fcv3who4"
+              },
+              "support": [
+                {
+                  "entity": {
+                    "branch": [],
+                    "id": [
+                      "pyfxha6ql2kjiaerubd5wpypim",
+                      "sygtejo3pdkrp5ggjhrqdgdycy"
+                    ],
+                    "n": 1,
+                    "nb": {
+                      "set": [
+                        "doza4bsppiljsokwrphvc5wcpq",
+                        "jcsttvrpqakdxs7gvo3uqwsnhe",
+                        "nbim43vva3d5ovq5pzxpzo3c3u",
+                        "wl67r6ewdij2623thjj23rfhvu"
+                      ]
+                    },
+                    "side": [
+                      {
+                        "of": "doza4bsppiljsokwrphvc5wcpq",
+                        "sign": -1
+                      },
+                      {
+                        "of": "jcsttvrpqakdxs7gvo3uqwsnhe",
+                        "sign": 1
+                      },
+                      {
+                        "of": "nbim43vva3d5ovq5pzxpzo3c3u",
+                        "sign": -1
+                      },
+                      {
+                        "of": "wl67r6ewdij2623thjj23rfhvu",
+                        "sign": -1
+                      }
+                    ],
+                    "snapshot": {
+                      "area": 240,
+                      "bbox": [
+                        [
+                          -15,
+                          76,
+                          -8
+                        ],
+                        [
+                          15,
+                          76,
+                          0
+                        ]
+                      ],
+                      "centroid": [
+                        -3.3306690738754696e-16,
+                        76,
+                        -4
+                      ],
+                      "normal": [
+                        0,
+                        1,
+                        0
+                      ],
+                      "surface": "plane",
+                      "vertices": [
+                        [
+                          -15,
+                          76,
+                          -8
+                        ],
+                        [
+                          -15,
+                          76,
+                          0
+                        ],
+                        [
+                          15,
+                          76,
+                          -8
+                        ],
+                        [
+                          15,
+                          76,
+                          0
+                        ]
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "id": "jor_bcff7mhcco5zzjb45b6f65catm"
+        },
+        {
+          "frame": {
+            "attach": {
+              "flip": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "false"
+                  }
+                },
+                "id": "val_huxrk3yepuescmea6fqbjovlau"
+              },
+              "mode": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "\"faceCenter\""
+                  }
+                },
+                "id": "val_gvnaw5dppvmgykefpd47r5dcdu"
+              },
+              "offset": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "placement(vector(0 mm, 0 mm, 0 mm), rotate(vector(0, 0, 1), 0 deg))"
+                  }
+                },
+                "id": "val_nvp7tz4ho4wn6v4twvk2qawpga"
+              },
+              "support": [
+                {
+                  "entity": {
+                    "branch": [],
+                    "id": [
+                      "rdz3taxalor2vjhi6uok7vv3ty",
+                      "3mylwvbeutuxtovplp7tiv5sry"
+                    ],
+                    "n": 1,
+                    "nb": {
+                      "set": [
+                        "3gcu75ynr2thtzqpxelg2zaawy",
+                        "4gqiaphjlwbdnlgpcpk3nltwpe",
+                        "dh7iurohd6hmwrybmijbkg3fy4",
+                        "dkdfwgufr6wk2uztwgkftjxdua",
+                        "k447jtqnbkdzpjtt3gj7tmnpuu",
+                        "mhjcylsm6d6ra4fdigqemzddbe",
+                        "njqxrsqsd72zne6psm437g2b7i",
+                        "wkqazkaa4csjsb75s23feoioea"
+                      ]
+                    },
+                    "side": [
+                      {
+                        "of": "3gcu75ynr2thtzqpxelg2zaawy",
+                        "sign": 1
+                      },
+                      {
+                        "of": "4gqiaphjlwbdnlgpcpk3nltwpe",
+                        "sign": 1
+                      },
+                      {
+                        "of": "dh7iurohd6hmwrybmijbkg3fy4",
+                        "sign": 1
+                      },
+                      {
+                        "of": "dkdfwgufr6wk2uztwgkftjxdua",
+                        "sign": -1
+                      },
+                      {
+                        "of": "k447jtqnbkdzpjtt3gj7tmnpuu",
+                        "sign": -1
+                      },
+                      {
+                        "of": "mhjcylsm6d6ra4fdigqemzddbe",
+                        "sign": -1
+                      },
+                      {
+                        "of": "njqxrsqsd72zne6psm437g2b7i",
+                        "sign": -1
+                      },
+                      {
+                        "of": "wkqazkaa4csjsb75s23feoioea",
+                        "sign": -1
+                      }
+                    ],
+                    "snapshot": {
+                      "area": 3326.4,
+                      "bbox": [
+                        [
+                          -33,
+                          -26,
+                          8
+                        ],
+                        [
+                          33,
+                          26,
+                          8
+                        ]
+                      ],
+                      "centroid": [
+                        -1.3670855906880235e-16,
+                        -1.3809700537184488e-16,
+                        8
+                      ],
+                      "normal": [
+                        0,
+                        0,
+                        1
+                      ],
+                      "surface": "plane",
+                      "vertices": [
+                        [
+                          -33,
+                          -26,
+                          8
+                        ],
+                        [
+                          -33,
+                          26,
+                          8
+                        ],
+                        [
+                          -12,
+                          -2.2,
+                          8
+                        ],
+                        [
+                          -12,
+                          2.2,
+                          8
+                        ],
+                        [
+                          12,
+                          -2.2,
+                          8
+                        ],
+                        [
+                          12,
+                          2.2,
+                          8
+                        ],
+                        [
+                          33,
+                          -26,
+                          8
+                        ],
+                        [
+                          33,
+                          26,
+                          8
+                        ]
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "id": "jor_ec3hwywiaqbqr3tyhqbjivbkfi"
+        },
+        {
+          "frame": {
+            "attach": {
+              "flip": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "false"
+                  }
+                },
+                "id": "val_drk6ynqmyx3peabyoxm5nck3va"
+              },
+              "mode": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "\"planeAtPoint\""
+                  }
+                },
+                "id": "val_dzxwwjtglbqj5oyccsg7nnx4ey"
+              },
+              "offset": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "placement(vector(0 mm, 0 mm, 0 mm), rotate(vector(0, 0, 1), 0 deg))"
+                  }
+                },
+                "id": "val_trozoyd5o4cupqcsoviiedjhfu"
+              },
+              "support": [
+                {
+                  "entity": {
+                    "branch": [],
+                    "id": [
+                      "wqdtepkfsk4minfexozkttkx6q",
+                      "z5zq2ufcrp4xcztt44djd76sqa"
+                    ],
+                    "n": 1,
+                    "nb": {
+                      "set": [
+                        "cloq7wwadn2bgicr6kgrj6kb3i"
+                      ]
+                    },
+                    "side": [
+                      {
+                        "of": "cloq7wwadn2bgicr6kgrj6kb3i",
+                        "sign": -1
+                      }
+                    ],
+                    "snapshot": {
+                      "area": 12.566370614359167,
+                      "bbox": [
+                        [
+                          6.0000000000000036,
+                          -2.0000000000000004,
+                          8
+                        ],
+                        [
+                          10.000000000000004,
+                          1.9999999999999998,
+                          8
+                        ]
+                      ],
+                      "centroid": [
+                        8.000000000000004,
+                        -3.9217623535718264e-16,
+                        8
+                      ],
+                      "normal": [
+                        0,
+                        0,
+                        1
+                      ],
+                      "surface": "plane",
+                      "vertices": [
+                        [
+                          10.000000000000004,
+                          -7.673101870371673e-16,
+                          8
+                        ]
+                      ]
+                    }
+                  }
+                },
+                {
+                  "entity": {
+                    "branch": [],
+                    "id": [
+                      "uxqmh6sbv5w6jsw362l2ftzusy",
+                      "tfbywdiwembb3sk3wvoogi4aby",
+                      "gij23zmmsupww5yzmg3d77r7ra"
+                    ],
+                    "n": 1,
+                    "nb": {
+                      "set": []
+                    },
+                    "side": [],
+                    "snapshot": {
+                      "bbox": [
+                        [
+                          6.0000000000000036,
+                          -2.0000000000000004,
+                          8
+                        ],
+                        [
+                          10.000000000000004,
+                          1.9999999999999998,
+                          8
+                        ]
+                      ],
+                      "center": [
+                        8.000000000000004,
+                        -1.5498678746349072e-16,
+                        8
+                      ],
+                      "curve": "circle",
+                      "length": 12.566370614359172,
+                      "quarter": [
+                        8.000000000000004,
+                        1.9999999999999998,
+                        8
+                      ],
+                      "threeQuarter": [
+                        8.000000000000004,
+                        -2.0000000000000004,
+                        8
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "id": "jor_q5ahdyfhcyvxhd3h55wpympcru"
+        }
+      ],
+      "joints": [
+        {
+          "a": {
+            "origin": {
+              "id": "jor_yy557lzdfkmyr7nfn2iwem6lpi"
+            }
+          },
+          "b": {
+            "origin": {
+              "id": "jor_zj625vvhfhxdgro4qch35kgw6m"
+            }
+          },
+          "id": "jnt_twdct5aviaydj46xfjaei4ew4u",
+          "kind": "revolute",
+          "limits": {},
+          "rest": {},
+          "state": {
+            "rz": 0
+          },
+          "suppressed": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "false"
+              }
+            },
+            "id": "val_xjkomrvktg5v4zoof6cwdr2mjy"
+          }
+        },
+        {
+          "a": {
+            "origin": {
+              "id": "jor_ab7gil4frt7o3gl4l7qngxg3dm"
+            }
+          },
+          "b": {
+            "origin": {
+              "id": "jor_bcff7mhcco5zzjb45b6f65catm"
+            }
+          },
+          "id": "jnt_nrigwm7a3cdwq5iizuaszztfom",
+          "kind": "slider",
+          "limits": {},
+          "rest": {},
+          "state": {
+            "tz": 0
+          },
+          "suppressed": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "false"
+              }
+            },
+            "id": "val_z2r5prsdwamrnqc5fbs3234g6a"
+          }
+        },
+        {
+          "a": {
+            "origin": {
+              "id": "jor_ec3hwywiaqbqr3tyhqbjivbkfi"
+            }
+          },
+          "b": {
+            "origin": {
+              "id": "jor_q5ahdyfhcyvxhd3h55wpympcru"
+            }
+          },
+          "id": "jnt_2ibc4awb3y3npxkskockiwqpnu",
+          "kind": "pinSlot",
+          "limits": {},
+          "rest": {},
+          "state": {
+            "rz": 7.036834084098671e-08,
+            "tx": 8.000000000000002
+          },
+          "suppressed": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "false"
+              }
+            },
+            "id": "val_wqye5ezjpjyvwdjcprfyzbzzhy"
+          }
+        }
+      ],
+      "name": "Assembly 1",
+      "notes": [],
+      "parameters": [],
+      "positions": [],
+      "properties": {},
+      "relations": [],
+      "rigidGroups": [],
+      "solver": 1,
+      "timeline": []
+    }
+  ],
+  "assets": {},
+  "folders": [],
+  "format": "tweakcad.document",
+  "id": "doc_o3hyml4mxmjs4tkk3n5wjapa6m",
+  "library": [],
+  "metadata": {
+    "createdAt": "2026-12-10T04:52:39Z",
+    "description": "",
+    "name": "Cam and yoke on a pin-slot",
+    "origin": {
+      "original": {}
+    },
+    "updatedAt": "2026-12-10T04:52:39Z",
+    "writer": {
+      "app": "TweakCAD",
+      "version": "0.1.0"
+    }
+  },
+  "names": {
+    "2x352w6i37f7ha54nryvdmuutm": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_mqveuutov3bgpmm2ae4fcftse4"
+            }
+          },
+          "op": {
+            "id": "inst_mqveuutov3bgpmm2ae4fcftse4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_knxbcfeikd35lyuaibjr2ipg5m"
+      },
+      "kind": "face",
+      "role": "top"
+    },
+    "3gcu75ynr2thtzqpxelg2zaawy": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+            }
+          },
+          "op": {
+            "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_qamawbk7wivawqwfc2xlqyq6yy"
+      },
+      "kind": "face",
+      "role": "+x"
+    },
+    "3mylwvbeutuxtovplp7tiv5sry": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+            }
+          },
+          "op": {
+            "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_hypaqktnofzeq7dxulm4md2h6i"
+      },
+      "kind": "face",
+      "role": "+z"
+    },
+    "4gqiaphjlwbdnlgpcpk3nltwpe": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+            }
+          },
+          "op": {
+            "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_qamawbk7wivawqwfc2xlqyq6yy"
+      },
+      "kind": "face",
+      "role": "+y"
+    },
+    "5dceatnqsef7x2sjyvr2grjisu": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+            }
+          },
+          "op": {
+            "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_vnbw3antsd2g2hl6eyh4a5byny"
+      },
+      "kind": "face",
+      "role": "bottom"
+    },
+    "5df3yhqrkrvyr2gz52d6kbkvd4": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+            }
+          },
+          "op": {
+            "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_535itzxazpubkn6czmljdob2uu"
+      },
+      "kind": "face",
+      "role": "+x"
+    },
+    "7efd2veyhhbfnlem4jevagh2wq": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+            }
+          },
+          "op": {
+            "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_vnbw3antsd2g2hl6eyh4a5byny"
+      },
+      "kind": "face",
+      "role": "wall"
+    },
+    "7telysdwfdm5wrm4vkjzfrp5qy": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+            }
+          },
+          "op": {
+            "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_l32kypagtfrxa5wzskb4lqhsxa"
+      },
+      "kind": "face",
+      "role": "-z"
+    },
+    "cloq7wwadn2bgicr6kgrj6kb3i": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+            }
+          },
+          "op": {
+            "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_rfdclh4ffmjb2uo7aspjkskrpy"
+      },
+      "kind": "face",
+      "role": "wall"
+    },
+    "dh7iurohd6hmwrybmijbkg3fy4": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+            }
+          },
+          "op": {
+            "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_qamawbk7wivawqwfc2xlqyq6yy"
+      },
+      "kind": "face",
+      "role": "-y"
+    },
+    "dkdfwgufr6wk2uztwgkftjxdua": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+            }
+          },
+          "op": {
+            "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_hypaqktnofzeq7dxulm4md2h6i"
+      },
+      "kind": "face",
+      "role": "-y"
+    },
+    "doza4bsppiljsokwrphvc5wcpq": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_mqveuutov3bgpmm2ae4fcftse4"
+            }
+          },
+          "op": {
+            "id": "inst_mqveuutov3bgpmm2ae4fcftse4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_nidbmr5piybo7ok6gd2764pwuq"
+      },
+      "kind": "face",
+      "role": "+x"
+    },
+    "dxsasnpvktngviunqsfw7vr2q4": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+            }
+          },
+          "op": {
+            "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_vnbw3antsd2g2hl6eyh4a5byny"
+      },
+      "kind": "face",
+      "role": "top"
+    },
+    "gij23zmmsupww5yzmg3d77r7ra": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+            }
+          },
+          "op": {
+            "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_rfdclh4ffmjb2uo7aspjkskrpy"
+      },
+      "kind": "edge",
+      "role": "edge",
+      "src": [
+        {
+          "uses": {
+            "set": [
+              {
+                "count": 1,
+                "item": "kpnikw4g6zyrhkzpdymwkkqybe"
+              },
+              {
+                "count": 1,
+                "item": "zpf6c6eniyg3awbrb45obiacju"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "jcsttvrpqakdxs7gvo3uqwsnhe": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_mqveuutov3bgpmm2ae4fcftse4"
+            }
+          },
+          "op": {
+            "id": "inst_mqveuutov3bgpmm2ae4fcftse4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_uwcwhumoxomciatxk47p6y3mt4"
+      },
+      "kind": "face",
+      "role": "+z"
+    },
+    "k447jtqnbkdzpjtt3gj7tmnpuu": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+            }
+          },
+          "op": {
+            "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_l32kypagtfrxa5wzskb4lqhsxa"
+      },
+      "kind": "face",
+      "role": "+y"
+    },
+    "kghh77awi66vfv3yru4b5xnoc4": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+            }
+          },
+          "op": {
+            "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_535itzxazpubkn6czmljdob2uu"
+      },
+      "kind": "face",
+      "role": "-x"
+    },
+    "kj6zlvfsyi3gj4zzxllyr3zsbu": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+            }
+          },
+          "op": {
+            "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_vnbw3antsd2g2hl6eyh4a5byny"
+      },
+      "kind": "face"
+    },
+    "kpnikw4g6zyrhkzpdymwkkqybe": {
+      "chain": [],
+      "feature": {
+        "id": "feat_rfdclh4ffmjb2uo7aspjkskrpy"
+      },
+      "kind": "face",
+      "role": "top"
+    },
+    "kz55vzvuud3jt5z3qintwagxki": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+            }
+          },
+          "op": {
+            "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_4rygu2q2bhf4deqlxzgbybydxy"
+      },
+      "kind": "face",
+      "role": "wall"
+    },
+    "mhjcylsm6d6ra4fdigqemzddbe": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+            }
+          },
+          "op": {
+            "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_l32kypagtfrxa5wzskb4lqhsxa"
+      },
+      "kind": "face",
+      "role": "+x"
+    },
+    "mkdmrzw7ocbv2kclfd5ow4mc4y": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+            }
+          },
+          "op": {
+            "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_l32kypagtfrxa5wzskb4lqhsxa"
+      },
+      "kind": "face",
+      "role": "-y"
+    },
+    "nbim43vva3d5ovq5pzxpzo3c3u": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_mqveuutov3bgpmm2ae4fcftse4"
+            }
+          },
+          "op": {
+            "id": "inst_mqveuutov3bgpmm2ae4fcftse4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_nidbmr5piybo7ok6gd2764pwuq"
+      },
+      "kind": "face",
+      "role": "+z"
+    },
+    "njqxrsqsd72zne6psm437g2b7i": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+            }
+          },
+          "op": {
+            "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_l32kypagtfrxa5wzskb4lqhsxa"
+      },
+      "kind": "face",
+      "role": "-x"
+    },
+    "pkxpiubu7l5iggv7wwlgif5v34": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+            }
+          },
+          "op": {
+            "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_l32kypagtfrxa5wzskb4lqhsxa"
+      },
+      "kind": "face"
+    },
+    "pyfxha6ql2kjiaerubd5wpypim": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_mqveuutov3bgpmm2ae4fcftse4"
+            }
+          },
+          "op": {
+            "id": "inst_mqveuutov3bgpmm2ae4fcftse4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_nidbmr5piybo7ok6gd2764pwuq"
+      },
+      "kind": "face"
+    },
+    "qndzis5sonqd6ohdpmqsh36dja": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+            }
+          },
+          "op": {
+            "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_535itzxazpubkn6czmljdob2uu"
+      },
+      "kind": "face"
+    },
+    "rbdapnqvwsrln3bxey6xjokphy": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_mqveuutov3bgpmm2ae4fcftse4"
+            }
+          },
+          "op": {
+            "id": "inst_mqveuutov3bgpmm2ae4fcftse4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_knxbcfeikd35lyuaibjr2ipg5m"
+      },
+      "kind": "face"
+    },
+    "rdz3taxalor2vjhi6uok7vv3ty": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+            }
+          },
+          "op": {
+            "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_hypaqktnofzeq7dxulm4md2h6i"
+      },
+      "kind": "face"
+    },
+    "sygtejo3pdkrp5ggjhrqdgdycy": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_mqveuutov3bgpmm2ae4fcftse4"
+            }
+          },
+          "op": {
+            "id": "inst_mqveuutov3bgpmm2ae4fcftse4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_nidbmr5piybo7ok6gd2764pwuq"
+      },
+      "kind": "face",
+      "role": "+y"
+    },
+    "syumhksi2e2xwzmxwi43bewvaq": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_mqveuutov3bgpmm2ae4fcftse4"
+            }
+          },
+          "op": {
+            "id": "inst_mqveuutov3bgpmm2ae4fcftse4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_knxbcfeikd35lyuaibjr2ipg5m"
+      },
+      "kind": "face",
+      "role": "wall"
+    },
+    "tfbywdiwembb3sk3wvoogi4aby": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+            }
+          },
+          "op": {
+            "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_rfdclh4ffmjb2uo7aspjkskrpy"
+      },
+      "kind": "edge",
+      "role": "edge"
+    },
+    "thpsfrjcahq7cy566umyb2ey4y": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+            }
+          },
+          "op": {
+            "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_535itzxazpubkn6czmljdob2uu"
+      },
+      "kind": "face",
+      "role": "+y"
+    },
+    "uxqmh6sbv5w6jsw362l2ftzusy": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+            }
+          },
+          "op": {
+            "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_rfdclh4ffmjb2uo7aspjkskrpy"
+      },
+      "kind": "edge"
+    },
+    "vxiyheevosssakafybtiwbznpm": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+            }
+          },
+          "op": {
+            "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_l32kypagtfrxa5wzskb4lqhsxa"
+      },
+      "kind": "face",
+      "role": "+z"
+    },
+    "wkqazkaa4csjsb75s23feoioea": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+            }
+          },
+          "op": {
+            "id": "inst_jqf6nkwlmjkgvxexv4azuf6aj4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_qamawbk7wivawqwfc2xlqyq6yy"
+      },
+      "kind": "face",
+      "role": "-x"
+    },
+    "wl67r6ewdij2623thjj23rfhvu": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_mqveuutov3bgpmm2ae4fcftse4"
+            }
+          },
+          "op": {
+            "id": "inst_mqveuutov3bgpmm2ae4fcftse4"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_nidbmr5piybo7ok6gd2764pwuq"
+      },
+      "kind": "face",
+      "role": "-x"
+    },
+    "wqdtepkfsk4minfexozkttkx6q": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+            }
+          },
+          "op": {
+            "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_rfdclh4ffmjb2uo7aspjkskrpy"
+      },
+      "kind": "face"
+    },
+    "xyz4tqdbebgacdu5sybaaxwpxm": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+            }
+          },
+          "op": {
+            "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_4rygu2q2bhf4deqlxzgbybydxy"
+      },
+      "kind": "face"
+    },
+    "z5zq2ufcrp4xcztt44djd76sqa": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+            }
+          },
+          "op": {
+            "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_rfdclh4ffmjb2uo7aspjkskrpy"
+      },
+      "kind": "face",
+      "role": "top"
+    },
+    "zpf6c6eniyg3awbrb45obiacju": {
+      "chain": [],
+      "feature": {
+        "id": "feat_rfdclh4ffmjb2uo7aspjkskrpy"
+      },
+      "kind": "face",
+      "role": "wall"
+    },
+    "zwroq7a32fkrieu2snxpe37tk4": {
+      "chain": [
+        {
+          "key": {
+            "instance": {
+              "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+            }
+          },
+          "op": {
+            "id": "inst_7uwbvi3zx4ddhyg6fv3e2incwy"
+          }
+        }
+      ],
+      "feature": {
+        "id": "feat_4rygu2q2bhf4deqlxzgbybydxy"
+      },
+      "kind": "face",
+      "role": "bottom"
+    }
+  },
+  "namingRules": 1,
+  "parameters": [
+    {
+      "id": "tbl_f7nayrtgkuya5ogirbwiala66m",
+      "name": "Parameters",
+      "parameters": [
+        {
+          "description": "",
+          "id": "par_2gbhdiyw4zfsgg65afj6lbqqhu",
+          "name": "e",
+          "public": false,
+          "published": false,
+          "quantity": "length",
+          "range": {
+            "unbounded": {}
+          },
+          "type": "number",
+          "value": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "10 mm"
+              }
+            },
+            "id": "val_mrhzibrsxgw45d7fopojjxmt4q"
+          }
+        },
+        {
+          "description": "",
+          "id": "par_h5m36blgliv6yeiww3oa2s2yt4",
+          "name": "rc",
+          "public": false,
+          "published": false,
+          "quantity": "length",
+          "range": {
+            "unbounded": {}
+          },
+          "type": "number",
+          "value": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "20 mm"
+              }
+            },
+            "id": "val_xv7lfj2snki3vo35fujcbt4taq"
+          }
+        },
+        {
+          "description": "",
+          "id": "par_vjzavlx4y636i2y4ej5idhomdi",
+          "name": "t",
+          "public": false,
+          "published": false,
+          "quantity": "length",
+          "range": {
+            "unbounded": {}
+          },
+          "type": "number",
+          "value": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "6 mm"
+              }
+            },
+            "id": "val_3ywcwvaslodr5ihln7kz5uolzi"
+          }
+        }
+      ]
+    }
+  ],
+  "parts": [
+    {
+      "attributes": [],
+      "configurations": [],
+      "contexts": [],
+      "groups": [],
+      "id": "part_rj4otfpb4ks5pn747u3lpgypbe",
+      "name": "Part 1",
+      "notes": [],
+      "parameters": [],
+      "properties": {},
+      "rollback": {
+        "end": {}
+      },
+      "sets": [],
+      "timeline": [
+        {
+          "command": {
+            "alone": {}
+          },
+          "frozen": {
+            "live": {}
+          },
+          "id": "feat_vnbw3antsd2g2hl6eyh4a5byny",
+          "inputs": {
+            "anchor": {
+              "base": {}
+            },
+            "frame": {
+              "fixed": {
+                "placement": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {
+                        "e": {
+                          "parameter": {
+                            "id": "par_2gbhdiyw4zfsgg65afj6lbqqhu"
+                          }
+                        }
+                      },
+                      "text": "placement(vector(e, 0 mm, 0 mm), rotate(vector(0, 0, 1), 0 deg))"
+                    }
+                  },
+                  "id": "val_6hpjfz6sorw35cxc63ylogfeda"
+                }
+              }
+            },
+            "operation": {
+              "keepTools": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "false"
+                  }
+                },
+                "id": "val_xim6zeinbjtzdaaqteobs67qny"
+              },
+              "op": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "\"new\""
+                  }
+                },
+                "id": "val_25eayjjh3sazjqwve7czfxsnxu"
+              },
+              "targets": {
+                "all": {}
+              }
+            },
+            "shape": {
+              "cylinder": {
+                "height": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {
+                        "t": {
+                          "parameter": {
+                            "id": "par_vjzavlx4y636i2y4ej5idhomdi"
+                          }
+                        }
+                      },
+                      "text": "t"
+                    }
+                  },
+                  "id": "val_h6sqdcva55vzcospxqhbo4mmti"
+                },
+                "radius": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {
+                        "rc": {
+                          "parameter": {
+                            "id": "par_h5m36blgliv6yeiww3oa2s2yt4"
+                          }
+                        }
+                      },
+                      "text": "rc"
+                    }
+                  },
+                  "id": "val_tlxwuor67obmogbcnf3tasfyz4"
+                }
+              }
+            }
+          },
+          "name": "Cylinder 1",
+          "suppressed": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "false"
+              }
+            },
+            "id": "val_c5ayaorjyl4kordojgws3xi5xa"
+          },
+          "type": "core.primitive",
+          "typeVersion": 1
+        },
+        {
+          "command": {
+            "alone": {}
+          },
+          "frozen": {
+            "live": {}
+          },
+          "id": "feat_4rygu2q2bhf4deqlxzgbybydxy",
+          "inputs": {
+            "anchor": {
+              "base": {}
+            },
+            "frame": {
+              "fixed": {
+                "placement": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {},
+                      "text": "placement(vector(0 mm, 0 mm, -5 mm), rotate(vector(0, 0, 1), 0 deg))"
+                    }
+                  },
+                  "id": "val_ojxhncuieutc34322qh3tfy2l4"
+                }
+              }
+            },
+            "operation": {
+              "keepTools": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "false"
+                  }
+                },
+                "id": "val_yqr6ljiw2hqwnpz6cgbeczq26y"
+              },
+              "op": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "\"join\""
+                  }
+                },
+                "id": "val_5usjlfa73yz6mkhtuxtllu5wfi"
+              },
+              "targets": {
+                "all": {}
+              }
+            },
+            "shape": {
+              "cylinder": {
+                "height": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {},
+                      "text": "5 mm"
+                    }
+                  },
+                  "id": "val_oerkqlerf74xxu2tcxabhhtp5u"
+                },
+                "radius": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {},
+                      "text": "4 mm"
+                    }
+                  },
+                  "id": "val_kgyp4xcznz2jgnr4xlzbum3oji"
+                }
+              }
+            }
+          },
+          "name": "Cylinder 2",
+          "suppressed": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "false"
+              }
+            },
+            "id": "val_mgvmu35dzgf4dfltsythgorsgu"
+          },
+          "type": "core.primitive",
+          "typeVersion": 1
+        },
+        {
+          "command": {
+            "alone": {}
+          },
+          "frozen": {
+            "live": {}
+          },
+          "id": "feat_rfdclh4ffmjb2uo7aspjkskrpy",
+          "inputs": {
+            "anchor": {
+              "base": {}
+            },
+            "frame": {
+              "fixed": {
+                "placement": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {
+                        "e": {
+                          "parameter": {
+                            "id": "par_2gbhdiyw4zfsgg65afj6lbqqhu"
+                          }
+                        },
+                        "t": {
+                          "parameter": {
+                            "id": "par_vjzavlx4y636i2y4ej5idhomdi"
+                          }
+                        }
+                      },
+                      "text": "placement(vector(e, 0 mm, t), rotate(vector(0, 0, 1), 0 deg))"
+                    }
+                  },
+                  "id": "val_cyykal2ta3qzikeoyn4kykla6u"
+                }
+              }
+            },
+            "operation": {
+              "keepTools": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "false"
+                  }
+                },
+                "id": "val_nibiffa6mc5cbermhawqnfdtpq"
+              },
+              "op": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "\"join\""
+                  }
+                },
+                "id": "val_lu4faw5b2ikju3as2moomuifqm"
+              },
+              "targets": {
+                "all": {}
+              }
+            },
+            "shape": {
+              "cylinder": {
+                "height": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {},
+                      "text": "2 mm"
+                    }
+                  },
+                  "id": "val_tc7oyio4jxuz4txkuyh5s25sju"
+                },
+                "radius": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {},
+                      "text": "2 mm"
+                    }
+                  },
+                  "id": "val_jqc7mrtoratoyxahotmbszsjoa"
+                }
+              }
+            }
+          },
+          "name": "Cylinder 3",
+          "suppressed": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "false"
+              }
+            },
+            "id": "val_rlvrjb3wwkjbxshaeocj6vjsey"
+          },
+          "type": "core.primitive",
+          "typeVersion": 1
+        }
+      ]
+    },
+    {
+      "attributes": [],
+      "configurations": [],
+      "contexts": [],
+      "groups": [],
+      "id": "part_gwmwusufg4xpg5bhulddd5frh4",
+      "name": "Part 2",
+      "notes": [],
+      "parameters": [],
+      "properties": {},
+      "rollback": {
+        "end": {}
+      },
+      "sets": [],
+      "timeline": [
+        {
+          "command": {
+            "alone": {}
+          },
+          "frozen": {
+            "live": {}
+          },
+          "id": "feat_l32kypagtfrxa5wzskb4lqhsxa",
+          "inputs": {
+            "anchor": {
+              "base": {}
+            },
+            "frame": {
+              "fixed": {
+                "placement": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {
+                        "rc": {
+                          "parameter": {
+                            "id": "par_h5m36blgliv6yeiww3oa2s2yt4"
+                          }
+                        }
+                      },
+                      "text": "placement(vector(0 mm, rc + 3 mm, 0 mm), rotate(vector(0, 0, 1), 0 deg))"
+                    }
+                  },
+                  "id": "val_5bjif62tovbhzjpndzyvlx43wq"
+                }
+              }
+            },
+            "operation": {
+              "keepTools": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "false"
+                  }
+                },
+                "id": "val_jzffiurynlup4zmux4k6iwpimy"
+              },
+              "op": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "\"new\""
+                  }
+                },
+                "id": "val_7lb4px2wl7crxmalygak34qezq"
+              },
+              "targets": {
+                "all": {}
+              }
+            },
+            "shape": {
+              "box": {
+                "depth": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {},
+                      "text": "6 mm"
+                    }
+                  },
+                  "id": "val_fvgfpg2qpi3vdrkzkndxlhqase"
+                },
+                "height": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {
+                        "t": {
+                          "parameter": {
+                            "id": "par_vjzavlx4y636i2y4ej5idhomdi"
+                          }
+                        }
+                      },
+                      "text": "t"
+                    }
+                  },
+                  "id": "val_72tsqqedvzigx3aqmebjih36ru"
+                },
+                "width": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {
+                        "e": {
+                          "parameter": {
+                            "id": "par_2gbhdiyw4zfsgg65afj6lbqqhu"
+                          }
+                        },
+                        "rc": {
+                          "parameter": {
+                            "id": "par_h5m36blgliv6yeiww3oa2s2yt4"
+                          }
+                        }
+                      },
+                      "text": "2*rc + 2*e + 10 mm"
+                    }
+                  },
+                  "id": "val_tlhy2no33feewuqvsp7sjeuit4"
+                }
+              }
+            }
+          },
+          "name": "Box 1",
+          "suppressed": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "false"
+              }
+            },
+            "id": "val_uv5q5fwg7mwbrstmch5bcp7dla"
+          },
+          "type": "core.primitive",
+          "typeVersion": 1
+        },
+        {
+          "command": {
+            "alone": {}
+          },
+          "frozen": {
+            "live": {}
+          },
+          "id": "feat_535itzxazpubkn6czmljdob2uu",
+          "inputs": {
+            "anchor": {
+              "base": {}
+            },
+            "frame": {
+              "fixed": {
+                "placement": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {
+                        "rc": {
+                          "parameter": {
+                            "id": "par_h5m36blgliv6yeiww3oa2s2yt4"
+                          }
+                        }
+                      },
+                      "text": "placement(vector(0 mm, rc + 31 mm, 0 mm), rotate(vector(0, 0, 1), 0 deg))"
+                    }
+                  },
+                  "id": "val_jpetb2dpgq74r2zmg5mhxrb7oe"
+                }
+              }
+            },
+            "operation": {
+              "keepTools": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "false"
+                  }
+                },
+                "id": "val_i7km5guvc2ugbauitnrgo6ubfy"
+              },
+              "op": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "\"join\""
+                  }
+                },
+                "id": "val_d4fdkxrgpxceyobes7th66insa"
+              },
+              "targets": {
+                "all": {}
+              }
+            },
+            "shape": {
+              "box": {
+                "depth": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {},
+                      "text": "50 mm"
+                    }
+                  },
+                  "id": "val_f4a22kjcxcag3zqjzdwkvqyeam"
+                },
+                "height": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {
+                        "t": {
+                          "parameter": {
+                            "id": "par_vjzavlx4y636i2y4ej5idhomdi"
+                          }
+                        }
+                      },
+                      "text": "t"
+                    }
+                  },
+                  "id": "val_s32tbsbobwnkqrvjwjnkyz3a4u"
+                },
+                "width": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {},
+                      "text": "8 mm"
+                    }
+                  },
+                  "id": "val_kd7az3jq7nwp7xfzcjc77r3tri"
+                }
+              }
+            }
+          },
+          "name": "Box 2",
+          "suppressed": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "false"
+              }
+            },
+            "id": "val_qd4nsob2wha2qnhns224oyx2p4"
+          },
+          "type": "core.primitive",
+          "typeVersion": 1
+        },
+        {
+          "command": {
+            "alone": {}
+          },
+          "frozen": {
+            "live": {}
+          },
+          "id": "feat_hypaqktnofzeq7dxulm4md2h6i",
+          "inputs": {
+            "anchor": {
+              "base": {}
+            },
+            "frame": {
+              "fixed": {
+                "placement": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {
+                        "t": {
+                          "parameter": {
+                            "id": "par_vjzavlx4y636i2y4ej5idhomdi"
+                          }
+                        }
+                      },
+                      "text": "placement(vector(0 mm, 0 mm, t), rotate(vector(0, 0, 1), 0 deg))"
+                    }
+                  },
+                  "id": "val_7fiwjh6444nontbchdzsmcvsau"
+                }
+              }
+            },
+            "operation": {
+              "keepTools": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "false"
+                  }
+                },
+                "id": "val_6ans775ubd2houx37cjoiwxwtu"
+              },
+              "op": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "\"join\""
+                  }
+                },
+                "id": "val_jw6albgmqm6tboyupgsqp4uohq"
+              },
+              "targets": {
+                "all": {}
+              }
+            },
+            "shape": {
+              "box": {
+                "depth": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {
+                        "rc": {
+                          "parameter": {
+                            "id": "par_h5m36blgliv6yeiww3oa2s2yt4"
+                          }
+                        }
+                      },
+                      "text": "2*rc + 12 mm"
+                    }
+                  },
+                  "id": "val_sleamterxsjup7z7juin52ha5m"
+                },
+                "height": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {},
+                      "text": "2 mm"
+                    }
+                  },
+                  "id": "val_folrbxsidjqsw2k5jmotbgvh3i"
+                },
+                "width": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {
+                        "e": {
+                          "parameter": {
+                            "id": "par_2gbhdiyw4zfsgg65afj6lbqqhu"
+                          }
+                        },
+                        "rc": {
+                          "parameter": {
+                            "id": "par_h5m36blgliv6yeiww3oa2s2yt4"
+                          }
+                        }
+                      },
+                      "text": "2*rc + 2*e + 10 mm"
+                    }
+                  },
+                  "id": "val_5y4q3qmmbo55ivvzckucmwgbfi"
+                }
+              }
+            }
+          },
+          "name": "Box 3",
+          "suppressed": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "false"
+              }
+            },
+            "id": "val_wya6e26x55sl3dxa7y342qjew4"
+          },
+          "type": "core.primitive",
+          "typeVersion": 1
+        },
+        {
+          "command": {
+            "alone": {}
+          },
+          "frozen": {
+            "live": {}
+          },
+          "id": "feat_qamawbk7wivawqwfc2xlqyq6yy",
+          "inputs": {
+            "anchor": {
+              "base": {}
+            },
+            "frame": {
+              "fixed": {
+                "placement": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {
+                        "t": {
+                          "parameter": {
+                            "id": "par_vjzavlx4y636i2y4ej5idhomdi"
+                          }
+                        }
+                      },
+                      "text": "placement(vector(0 mm, 0 mm, t), rotate(vector(0, 0, 1), 0 deg))"
+                    }
+                  },
+                  "id": "val_e7sxvmjnncutdnyaxlsnqza6fm"
+                }
+              }
+            },
+            "operation": {
+              "keepTools": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "false"
+                  }
+                },
+                "id": "val_6227b64mhazgfve24m7f6kuxb4"
+              },
+              "op": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "\"cut\""
+                  }
+                },
+                "id": "val_mrpldkfopf7dgocear6lkg6wry"
+              },
+              "targets": {
+                "all": {}
+              }
+            },
+            "shape": {
+              "box": {
+                "depth": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {},
+                      "text": "4.4 mm"
+                    }
+                  },
+                  "id": "val_mc5myun7qlrc4gmf3ifa4dza7y"
+                },
+                "height": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {},
+                      "text": "2 mm"
+                    }
+                  },
+                  "id": "val_isblnun36455fjwfwe24iziex4"
+                },
+                "width": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {
+                        "e": {
+                          "parameter": {
+                            "id": "par_2gbhdiyw4zfsgg65afj6lbqqhu"
+                          }
+                        }
+                      },
+                      "text": "2*e + 8 mm"
+                    }
+                  },
+                  "id": "val_f7fr2km5wsudmzs3z77f73npo4"
+                }
+              }
+            }
+          },
+          "name": "Box 4",
+          "suppressed": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "false"
+              }
+            },
+            "id": "val_kcnfxub6637ezk6szfz2kq4zcm"
+          },
+          "type": "core.primitive",
+          "typeVersion": 1
+        }
+      ]
+    },
+    {
+      "attributes": [],
+      "configurations": [],
+      "contexts": [],
+      "groups": [],
+      "id": "part_zg3z63qx3pmefcrz26yowev3eq",
+      "name": "Part 3",
+      "notes": [],
+      "parameters": [],
+      "properties": {},
+      "rollback": {
+        "end": {}
+      },
+      "sets": [],
+      "timeline": [
+        {
+          "command": {
+            "alone": {}
+          },
+          "frozen": {
+            "live": {}
+          },
+          "id": "feat_uwcwhumoxomciatxk47p6y3mt4",
+          "inputs": {
+            "anchor": {
+              "base": {}
+            },
+            "frame": {
+              "fixed": {
+                "placement": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {},
+                      "text": "placement(vector(0 mm, 25 mm, -12 mm), rotate(vector(0, 0, 1), 0 deg))"
+                    }
+                  },
+                  "id": "val_nuw5j6adlouymiwp7psmuxd7ce"
+                }
+              }
+            },
+            "operation": {
+              "keepTools": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "false"
+                  }
+                },
+                "id": "val_m2tak463sf2vofxvvlanbkoosu"
+              },
+              "op": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "\"new\""
+                  }
+                },
+                "id": "val_kfbods6ppsy2nbkkcheft6mc6y"
+              },
+              "targets": {
+                "all": {}
+              }
+            },
+            "shape": {
+              "box": {
+                "depth": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {},
+                      "text": "110 mm"
+                    }
+                  },
+                  "id": "val_cegfx4wv4mw6fb5hfjrk6rb2kq"
+                },
+                "height": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {},
+                      "text": "4 mm"
+                    }
+                  },
+                  "id": "val_nay6bblfeozcngxy32e43mke3u"
+                },
+                "width": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {
+                        "e": {
+                          "parameter": {
+                            "id": "par_2gbhdiyw4zfsgg65afj6lbqqhu"
+                          }
+                        },
+                        "rc": {
+                          "parameter": {
+                            "id": "par_h5m36blgliv6yeiww3oa2s2yt4"
+                          }
+                        }
+                      },
+                      "text": "2*rc + 2*e + 30 mm"
+                    }
+                  },
+                  "id": "val_3qvo5n4ayda36c5qcs6doi3i2u"
+                }
+              }
+            }
+          },
+          "name": "Box 1",
+          "suppressed": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "false"
+              }
+            },
+            "id": "val_dj6r5tl5r26dpe334qauzp4poa"
+          },
+          "type": "core.primitive",
+          "typeVersion": 1
+        },
+        {
+          "command": {
+            "alone": {}
+          },
+          "frozen": {
+            "live": {}
+          },
+          "id": "feat_knxbcfeikd35lyuaibjr2ipg5m",
+          "inputs": {
+            "anchor": {
+              "base": {}
+            },
+            "frame": {
+              "fixed": {
+                "placement": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {},
+                      "text": "placement(vector(0 mm, 0 mm, -8 mm), rotate(vector(0, 0, 1), 0 deg))"
+                    }
+                  },
+                  "id": "val_iip7zl7croxxnbmy2e63iefsz4"
+                }
+              }
+            },
+            "operation": {
+              "keepTools": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "false"
+                  }
+                },
+                "id": "val_7u2euakwsxudeegxhw34u4l5ia"
+              },
+              "op": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "\"join\""
+                  }
+                },
+                "id": "val_sjo6cg7hgpsvmn7e6yfo3o2zwu"
+              },
+              "targets": {
+                "all": {}
+              }
+            },
+            "shape": {
+              "cylinder": {
+                "height": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {},
+                      "text": "3 mm"
+                    }
+                  },
+                  "id": "val_qx3kq4onmigarzvjrwzb6sy2sa"
+                },
+                "radius": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {},
+                      "text": "6 mm"
+                    }
+                  },
+                  "id": "val_w6wgcic6qtnormwwhejowy5fka"
+                }
+              }
+            }
+          },
+          "name": "Cylinder 1",
+          "suppressed": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "false"
+              }
+            },
+            "id": "val_btuqszw7kle5ses3aaaup3efq4"
+          },
+          "type": "core.primitive",
+          "typeVersion": 1
+        },
+        {
+          "command": {
+            "alone": {}
+          },
+          "frozen": {
+            "live": {}
+          },
+          "id": "feat_nidbmr5piybo7ok6gd2764pwuq",
+          "inputs": {
+            "anchor": {
+              "base": {}
+            },
+            "frame": {
+              "fixed": {
+                "placement": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {
+                        "rc": {
+                          "parameter": {
+                            "id": "par_h5m36blgliv6yeiww3oa2s2yt4"
+                          }
+                        }
+                      },
+                      "text": "placement(vector(0 mm, rc + 31 mm, -8 mm), rotate(vector(0, 0, 1), 0 deg))"
+                    }
+                  },
+                  "id": "val_qmsnpevkd7umb2le6el2uchfki"
+                }
+              }
+            },
+            "operation": {
+              "keepTools": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "false"
+                  }
+                },
+                "id": "val_phinvup7d5w2ffoffgbdnvxlyu"
+              },
+              "op": {
+                "def": {
+                  "expr": {
+                    "grammar": 1,
+                    "refs": {},
+                    "text": "\"join\""
+                  }
+                },
+                "id": "val_5mn3dtysbjahovkagfp5kn2usa"
+              },
+              "targets": {
+                "all": {}
+              }
+            },
+            "shape": {
+              "box": {
+                "depth": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {},
+                      "text": "50 mm"
+                    }
+                  },
+                  "id": "val_ouumskizf6idwp7rejuc5olljy"
+                },
+                "height": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {},
+                      "text": "8 mm"
+                    }
+                  },
+                  "id": "val_czjxgapedgxlbuwilxxyx5d36i"
+                },
+                "width": {
+                  "def": {
+                    "expr": {
+                      "grammar": 1,
+                      "refs": {},
+                      "text": "30 mm"
+                    }
+                  },
+                  "id": "val_y45flttqltptricibkowl5iizi"
+                }
+              }
+            }
+          },
+          "name": "Box 2",
+          "suppressed": {
+            "def": {
+              "expr": {
+                "grammar": 1,
+                "refs": {},
+                "text": "false"
+              }
+            },
+            "id": "val_mivw3yjmps7nwybxjwlmclpula"
+          },
+          "type": "core.primitive",
+          "typeVersion": 1
+        }
+      ]
+    }
+  ],
+  "properties": {},
+  "root": {
+    "assembly": {
+      "id": "asm_b7hrtfmsk35hashyagvm63ga5u"
+    }
+  },
+  "schemaVersion": 2,
+  "settings": {},
+  "views": []
+}

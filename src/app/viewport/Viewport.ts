@@ -943,7 +943,9 @@ export class Viewport {
         e.preventDefault();
         this.hold.cancel();
         this.animFraming = null;
-        const radius = this.zoomTo(this.spherical.radius * wheelZoom(e.deltaY, this.navigation.invertZoom));
+        const radius = this.zoomTo(
+          this.spherical.radius * wheelZoom(e.deltaY, e.deltaMode, this.navigation.invertZoom),
+        );
         if (this.navigation.zoomToPointer && this.rayAt(e.clientX, e.clientY)) {
           // Zoom toward the cursor: move the target toward the point under it, on the plane through the target.
           const view = new THREE.Vector3();

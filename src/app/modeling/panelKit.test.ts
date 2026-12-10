@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Actions, enterIsOk, PANEL_WIDTH, PanelCard, PickList, Select, WIDE_PANEL_WIDTH, XyzRow } from './panelKit';
 import { POSITION_ROW } from './PrimitivePanel';
+import { VIEW_CONTROLS_SPACE } from '../../components/ViewportToolbar';
 
 const noop = () => undefined;
 
@@ -12,6 +13,13 @@ describe('panel layout', () => {
       renderToStaticMarkup(createElement(PanelCard, { title: 'T', icon: null, onClose: noop, wide }, 'x'));
     expect(card(false)).toContain(`width:${PANEL_WIDTH}px`);
     expect(card(true)).toContain(`width:${WIDE_PANEL_WIDTH}px`);
+  });
+
+  it('ends above the view controls, so a click on Home or Fit never lands on the panel', () => {
+    const html = renderToStaticMarkup(createElement(PanelCard, { title: 'T', icon: null, onClose: noop }, 'x'));
+    expect(html).toContain(`max-height:calc(100% - ${12 + VIEW_CONTROLS_SPACE}px)`);
+    // The controls' own height, its bottom margin and a gap.
+    expect(VIEW_CONTROLS_SPACE).toBeGreaterThanOrEqual(12 + 38);
   });
 
   it('keeps Cancel and OK in view while a tall panel scrolls', () => {

@@ -445,7 +445,10 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
       };
       const a = end(row.a as Json);
       const b = end(row.b as Json);
-      const state = { ...(row.state as Record<string, number>), ...(held ? {} : (activeState?.[jid] ?? {})) };
+      // An active position sets every joint, a driven one too, which it then holds there;
+      // only a lock and the drive being made keep their own value.
+      const own = locked.has(jid) || drivenNow;
+      const state = { ...(row.state as Record<string, number>), ...(own ? {} : (activeState?.[jid] ?? {})) };
       const rest = row.rest as Json;
       const target = (dof: string) => (dof.startsWith('r') ? ANGLE : LENGTH);
       const start = dofs.map(
