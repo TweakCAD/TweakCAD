@@ -75,6 +75,7 @@ import {
   planMirror,
   planOffsets,
   planTrim,
+  type LengthText,
   type ModifyContext,
   type ModifyPlan,
   type OffsetDirection,
@@ -306,6 +307,12 @@ export interface ToolSettings {
   fillet: number;
 }
 
+/** The tool fields that take a length: the Offset distances and the Fillet radius. */
+export type LengthSetting = 'offset' | 'offset2' | 'fillet';
+
+/** A length field as typed: what it writes, or why what was typed is no length. */
+export type LengthField = LengthText | { error: string };
+
 /** What the sketch shows and how it snaps; the palette's options. */
 export interface SketchOptions {
   grid: boolean;
@@ -352,6 +359,8 @@ export interface SketchSessionState {
   /** False once the sketch feature is gone from the document (an undo removed it). */
   open: boolean;
   settings: ToolSettings;
+  /** The length fields as typed: what each writes, or why it is refused. */
+  lengths: Readonly<Record<LengthSetting, LengthField>>;
   /** What the tool in progress asks for next. */
   prompt: string | null;
   /** The curve the Offset dialog offsets, until OK or Cancel. */
@@ -444,6 +453,11 @@ export class SketchSession {
   /** The shell's handlers for the text tool. */
   events: SketchSessionEvents = {};
   private settings: ToolSettings = { sides: 6, offset: 5, offset2: 5, offsetDirection: 'one', fillet: 5 };
+  private lengths: Record<LengthSetting, LengthField> = {
+    offset: { text: '5 mm', refs: {} },
+    offset2: { text: '5 mm', refs: {} },
+    fillet: { text: '5 mm', refs: {} },
+  };
   private textOptions: TextOptions = { string: 'Text', font: DEFAULT_SKETCH_FONT, size: 10 };
   private textEditing: string | null = null;
   /** Whether a font was picked for the text being edited, so an edit writes it. */
@@ -578,7 +592,44 @@ export class SketchSession {
     const next = { ...this.settings, ...settings };
     next.sides = Math.max(3, Math.min(64, Math.round(next.sides)));
     this.settings = next;
+    const lengths = { ...this.lengths };
+    for (const key of ['offset', 'offset2', 'fillet'] as const) {
+      const n = settings[key];
+      if (n !== undefined) lengths[key] = { text: valueText(n, false), refs: {} };
+    }
+    this.lengths = lengths;
     this.changed();
+  }
+
+  /**
+   * Sets a length field from what was typed: a number, or an expression over
+   * the parameters and named values as a dimension's field takes, written
+   * into the value the tool makes so it stays linked. What does not bind, or
+   * is no length more than 0 mm, is refused in words and kept as the field's
+   * refusal: the tool then refuses its clicks with it rather than use an
+   * earlier length.
+   */
+  setLength(key: LengthSetting, typed: string): CommandResult {
+    const bound = bindExpression(
+      this.doc,
+      { part: this.host.part, feature: this.host.feature },
+      withDefaultUnit(typed, 'mm'),
+      LENGTH,
+    );
+    if (!bound.ok) return this.lengthRefused(key, bound.message);
+    if (!(typeof bound.stored === 'number' && bound.stored > 0))
+      return this.lengthRefused(key, 'A length is more than 0 mm');
+    const expr = bound.def.expr as Json;
+    this.lengths = { ...this.lengths, [key]: { text: expr.text as string, refs: expr.refs as Json } };
+    this.settings = { ...this.settings, [key]: bound.stored as number };
+    this.changed();
+    return { ok: true, label: 'Set length', changed: false };
+  }
+
+  private lengthRefused(key: LengthSetting, error: string): CommandResult {
+    this.lengths = { ...this.lengths, [key]: { error } };
+    this.changed();
+    return refusal(error, 'bad-argument');
   }
 
   setTextOptions(options: Partial<TextOptions>): void {
@@ -2152,10 +2203,13 @@ export class SketchSession {
         }
         this.toolState = { kind: 'idle' };
         this.selection = [];
+        const radius = this.lengths.fillet;
+        if ('error' in radius) {
+          this.refuse(`Radius: ${radius.error}`);
+          break;
+        }
         const name = freeValueName(this.doc, this.host.part, 'd');
-        this.applyPlan(
-          planFillet(ctx, picks, this.settings.fillet, { name, text: valueText(this.settings.fillet, false) }),
-        );
+        this.applyPlan(planFillet(ctx, picks, this.settings.fillet, { name, ...radius }));
         break;
       }
       case 'mirror': {
@@ -2192,6 +2246,10 @@ export class SketchSession {
     const first = freeValueName(this.doc, this.host.part, 'd');
     const second = freeValueName(this.doc, this.host.part, 'd', [first]);
     const { offset, offset2, offsetDirection } = this.settings;
+    const [one, two] = [this.lengths.offset, this.lengths.offset2];
+    if ('error' in one) return { ok: false, message: `Distance: ${one.error}` };
+    if ('error' in two && offsetDirection === 'two') return { ok: false, message: `Distance 2: ${two.error}` };
+    const other = 'error' in two ? one : two;
     return planOffsets(
       this.modifyContext(),
       s.curve,
@@ -2199,7 +2257,7 @@ export class SketchSession {
       offsetDirection,
       [offset, offset2],
       [first, second],
-      (n) => valueText(n, false),
+      [one, other],
     );
   }
 
@@ -2708,6 +2766,7 @@ export class SketchSession {
       details: this.selection.length === 1 ? selectedDetails(this.geometry, this.selection[0] as string) : null,
       open: this.open,
       settings: this.settings,
+      lengths: this.lengths,
       prompt: this.prompt(),
       offsetCurve: this.toolState.kind === 'offset' ? this.toolState.curve : null,
       mirror: this.currentTool === 'mirror' ? { armed: this.mirrorStep(), curves: this.mirrorCurves().length } : null,

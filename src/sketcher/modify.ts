@@ -363,7 +363,7 @@ export function planFillet(
   ctx: ModifyContext,
   picks: readonly string[],
   radius: number,
-  dimension: { name: string; text: string },
+  dimension: { name: string; text: string; refs?: Json },
 ): ModifyPlan {
   const found = filletCorner(ctx, picks);
   if (typeof found === 'string') return fail(found);
@@ -397,7 +397,7 @@ export function planFillet(
     row.internal = ctx.make.flag(false);
     return row;
   };
-  const value = ctx.make.value(dimension.text, dimension.name);
+  const value = ctx.make.value(dimension.text, dimension.name, dimension.refs);
   const dim = ctx.make.dimension('radius', { curve: { curve: { id: arc.id as string } } }, value, radius);
   const field = (leg: (typeof legs)[number]) => (leg.row.start === corner ? 'start' : 'end');
   const otherUsers = usersOf(ctx.inputs, corner).filter((u) => !lines.includes(u.id as string));
@@ -523,7 +523,13 @@ function meetNear(a: Carrier, b: Carrier, hint: P2): P2 | null {
 }
 
 /** The distance of an offset's first copy: a new named value, or a reference to another offset's. */
-export type OffsetValue = { name: string; text: string } | { of: { name: string; id: string } };
+export type OffsetValue = { name: string; text: string; refs?: Json } | { of: { name: string; id: string } };
+
+/** A typed length: its expression text and the names it binds (`refs`). */
+export interface LengthText {
+  text: string;
+  refs: Json;
+}
 
 /**
  * The side of the curve `id` (or of the chain through it) a point lies on:
@@ -575,7 +581,7 @@ export function planOffset(
     id: ctx.make.id('val'),
     def: { expr: { text: of.name, grammar: 1, refs: { [of.name]: { value: { id: of.id } } } } },
   });
-  const first = 'of' in value ? reference(value.of) : ctx.make.value(value.text, value.name);
+  const first = 'of' in value ? reference(value.of) : ctx.make.value(value.text, value.name, value.refs);
   const named = 'of' in value ? value.of : { name: value.name, id: first.id as string };
   const distanceOf = (n: number) => (n === 0 ? first : reference(named));
   const offsetRow = (a: string, b: string, n: number) =>
@@ -712,15 +718,13 @@ export function planOffsets(
   direction: OffsetDirection,
   distances: readonly [number, number],
   names: readonly [string, string],
-  format: (n: number) => string,
+  texts: readonly [LengthText, LengthText],
 ): ModifyPlan {
-  const one = planOffset(ctx, id, side, distances[0], { name: names[0], text: format(distances[0]) });
+  const one = planOffset(ctx, id, side, distances[0], { name: names[0], ...texts[0] });
   if (!one.ok || direction === 'one') return one;
   const first = one.change.add?.constraints?.[0]?.distance as Json | undefined;
   const value: OffsetValue =
-    direction === 'symmetric'
-      ? { of: { name: names[0], id: first?.id as string } }
-      : { name: names[1], text: format(distances[1]) };
+    direction === 'symmetric' ? { of: { name: names[0], id: first?.id as string } } : { name: names[1], ...texts[1] };
   const other = planOffset(
     ctx,
     id,
