@@ -27,7 +27,7 @@
  */
 import { isPlainObject } from '@tweakcad/format';
 import type { Doc, Json } from '@tweakcad/editor';
-import { placementText, readPlacement } from './bodyFeatures';
+import { placementProblem, placementText, readPlacement } from './bodyFeatures';
 import {
   at,
   bindValue,
@@ -235,12 +235,15 @@ export function buildConstruction(doc: Doc, target: FeatureTarget, form: Constru
         inputs: { ...(target.base ?? {}), frame: { fixed: { placement: form.kept.fixed } } },
         names: {},
       };
+    const point = { x: form.x, y: form.y, z: form.z, axis: ['1', '0', '0'] as [string, string, string], angle: '0' };
+    const problem = placementProblem(doc, target, point);
+    if (problem) return { ok: false, message: problem, field: 'position' };
     const p = bindValue(
       doc,
       target,
       values,
       [...path, 'fixed', 'placement'],
-      placementText({ x: form.x, y: form.y, z: form.z, axis: ['1', '0', '0'], angle: '0' }),
+      placementText(point),
       PLACEMENT,
       'position',
     );
@@ -253,15 +256,10 @@ export function buildConstruction(doc: Doc, target: FeatureTarget, form: Constru
   let offset: Json;
   if (form.kept?.offset) offset = form.kept.offset;
   else {
-    const o = bindValue(
-      doc,
-      target,
-      values,
-      [...path, 'attach', 'offset'],
-      placementText({ x: form.shiftX, y: form.shiftY, z: form.offset, axis: TURN_AXES[form.about], angle: form.angle }),
-      PLACEMENT,
-      'offset',
-    );
+    const shift = { x: form.shiftX, y: form.shiftY, z: form.offset, axis: TURN_AXES[form.about], angle: form.angle };
+    const problem = placementProblem(doc, target, shift, ['X', 'Y', 'Offset']);
+    if (problem) return { ok: false, message: problem, field: 'offset' };
+    const o = bindValue(doc, target, values, [...path, 'attach', 'offset'], placementText(shift), PLACEMENT, 'offset');
     if (!o.ok) return o;
     offset = o.value;
   }
