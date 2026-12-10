@@ -151,10 +151,13 @@ export function DerivePanel(props: PanelProps) {
     () => formParameters(doc, { source, values: values ?? {}, rows: rows ?? {} }),
     [doc, source, values, rows],
   );
+  const target = panel?.target;
   const resolved = useMemo(() => {
     const component = componentOfSource(doc, source);
-    return component ? resolvedFields(doc, component, fields) : {};
-  }, [doc, source, fields]);
+    // Names in the fields are the host part's, up to the derive.
+    const scope = { part: target?.part ?? '', feature: target?.feature ?? '' };
+    return component ? resolvedFields(doc, component, fields, scope) : {};
+  }, [doc, source, fields, target?.part, target?.feature]);
   if (!panel) return null;
   const { form } = panel;
   const sources = deriveSources(services.editor.document, panel.target.part).map((s) => ({

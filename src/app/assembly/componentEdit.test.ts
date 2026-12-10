@@ -439,6 +439,14 @@ describe('Edit Component', () => {
     const site: ComponentSite = { feature: String(derive().id) };
     const edit = readComponentEdit(editor.document, site)!;
     expect(edit.values[width]).toBe('gap * 10');
+    // What the fields resolve to reads the host's parameters too.
+    expect(resolvedValues(editor.document, site, edit)[width]).toEqual({ ok: true, text: '30 mm' });
+    expect(
+      resolvedValues(editor.document, site, { ...edit, values: { ...edit.values, [width]: 'gap' } })[width],
+    ).toEqual({ ok: true, text: '3 mm' });
+    expect(
+      resolvedValues(editor.document, site, { ...edit, values: { ...edit.values, [width]: 'module' } })[width],
+    ).toEqual({ ok: false, message: 'module is not a parameter or named value here' });
 
     // Unchanged, the override is kept as stored; a placement naming the parameter binds it.
     const stored = ((derive().inputs as Json).overrides as Json[])[0];

@@ -227,10 +227,7 @@ export function componentEditCommands(
   // Names in the overrides are the host's: the assembly's, or the part's up to the derive. Unchanged ones stay as stored.
   const stored = siteOf(doc, site);
   const previous = stored?.overrides ?? [];
-  const scope =
-    'assembly' in site
-      ? { part: site.assembly, feature: '' }
-      : { part: partOfFeature(doc, site.feature) ?? '', feature: site.feature };
+  const scope = hostScope(doc, site);
   const overrides = boundOverrides(doc, scope, editOverrides(edit), previous);
   if ('assembly' in site) {
     const set: Json = { overrides };
@@ -349,6 +346,13 @@ export function isComponentDerive(feature: Json): boolean {
 /** The placement of the origin, unturned. */
 export const ORIGIN: PlacementEdit = { position: ['0', '0', '0'], rotation: ['0', '0', '0'] };
 
+/** Where names in an insertion's overrides and placement are read: the assembly, or the part up to the derive. */
+function hostScope(doc: Doc, site: ComponentSite): { part: string; feature: string } {
+  return 'assembly' in site
+    ? { part: site.assembly, feature: '' }
+    : { part: partOfFeature(doc, site.feature) ?? '', feature: site.feature };
+}
+
 /**
  * What each public parameter of the edited component comes to with the
  * edit's overrides: each override evaluated in the host (6.4), then the
@@ -357,5 +361,5 @@ export const ORIGIN: PlacementEdit = { position: ['0', '0', '0'], rotation: ['0'
 export function resolvedValues(doc: Doc, site: ComponentSite, edit: ComponentEdit): Record<string, Resolved> {
   const at = siteOf(doc, site);
   const found = at ? definitionOf(doc, at) : null;
-  return found ? resolvedFields(doc, found.definition, edit) : {};
+  return found ? resolvedFields(doc, found.definition, edit, hostScope(doc, site)) : {};
 }

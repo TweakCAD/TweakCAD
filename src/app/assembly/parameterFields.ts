@@ -5,8 +5,9 @@
  * each value then comes to.
  */
 import { ValueEvaluator, ValuePause, toStored, type ExprValue } from '@tweakcad/format';
-import type { Doc, Json } from '@tweakcad/editor';
+import { bindExpression, type Doc, type ExpressionScope, type Json } from '@tweakcad/editor';
 import { kindTarget, storedText } from '../parameters';
+import { exprText } from '../modeling/feature';
 import {
   componentConfigurations,
   overridesFrom,
@@ -82,8 +83,17 @@ export type Resolved = { ok: true; text: string } | { ok: false; message: string
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** What each public parameter of `component`, inserted into `doc`, comes to with the fields' overrides. */
-export function resolvedFields(doc: Doc, component: Doc, edit: ParameterFields): Record<string, Resolved> {
+/**
+ * What each public parameter of `component`, inserted into `doc`, comes to
+ * with the fields' overrides; names in them are the host's, read in `scope`
+ * (the assembly, or the part up to the derive), as the overrides are written.
+ */
+export function resolvedFields(
+  doc: Doc,
+  component: Doc,
+  edit: ParameterFields,
+  scope: ExpressionScope,
+): Record<string, Resolved> {
   const pub = [...edit.params, ...edit.configurations.map((c) => c.input)];
   const out: Record<string, Resolved> = {};
   const host = new ValueEvaluator(doc);
@@ -93,8 +103,15 @@ export function resolvedFields(doc: Doc, component: Doc, edit: ParameterFields):
     const id = String(((value.target as Json).parameter as Json).id);
     const p = pub.find((x) => x.id === id);
     if (!p) continue;
+    const target = kindTarget(p.kind, p.options) as never;
+    // Names are the host's, bound as the written override binds them; one the host does not have is said in words.
+    const bound = bindExpression(doc, scope, exprText(value), target);
+    if (!bound.ok) {
+      out[id] = { ok: false, message: bound.message };
+      continue;
+    }
     try {
-      insertion.set(id, host.evaluateDefinition(value.def as Json, p.name, kindTarget(p.kind, p.options) as never));
+      insertion.set(id, host.evaluateDefinition(bound.def as Json, p.name, target));
     } catch (e) {
       out[id] = { ok: false, message: e instanceof ValuePause ? e.message : messageOf(e) };
     }
