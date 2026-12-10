@@ -6,6 +6,7 @@ import {
   bodyGroups,
   bodyRowClick,
   bodyRowsClick,
+  contextBodies,
   componentsOf,
   duplicateDerive,
   freshInputs,
@@ -167,5 +168,17 @@ describe('body rows clicked with Shift or Ctrl', () => {
       { key: 2 },
       { key: 3 },
     ]);
+  });
+});
+
+describe("a body row's context menu", () => {
+  const part = [11, 12, 13, 14];
+  it('acts on every selected body of the part when the row clicked is one of them, keeping the selection', () => {
+    expect(contextBodies(new Set([12, 14, 99]), part, 14)).toEqual({ keys: [12, 14], keep: true });
+  });
+
+  it('acts on the clicked body alone, and selects it, when it is not selected', () => {
+    expect(contextBodies(new Set([12, 14]), part, 11)).toEqual({ keys: [11], keep: false });
+    expect(contextBodies(new Set(), part, 13)).toEqual({ keys: [13], keep: false });
   });
 });
