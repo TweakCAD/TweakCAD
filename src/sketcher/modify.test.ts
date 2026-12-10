@@ -76,6 +76,42 @@ describe('trim', () => {
     expect(kinds(inputs, 'constraints').filter((k) => k === 'pointOnCurve')).toHaveLength(2);
   });
 
+  it('keeps a trimmed-off corner that a circle is centred on and dimensions measure to, held on both lines', () => {
+    const t = openTestSession(gcs);
+    const [top, right] = rectangle(t, [0, 0], [70, 25]).filter((l) => {
+      const [a, b] = [xy(t.inputs(), l.start), xy(t.inputs(), l.end)];
+      return (a[1] === 25 && b[1] === 25) || (a[0] === 70 && b[0] === 70);
+    }) as [Json, Json];
+    t.session.setTool('dimension');
+    t.click(35, 25);
+    t.click(35, 30);
+    t.click(70, 12.5);
+    t.click(76, 12.5);
+    // A circle centred on the top right corner, its diameter dimensioned.
+    t.session.setTool('circle');
+    t.click(70, 25);
+    t.click(73, 29);
+    t.session.setTool('dimension');
+    t.click(66.5, 28.5);
+    t.click(60, 34);
+    expect(t.session.getState().dof).toBe(0);
+    const corner = [top.start, top.end].find((p) => near2(xy(t.inputs(), p), [70, 25])) as string;
+    // The circle's outer three quarters, then the two edge stubs inside it.
+    use(t, 'trim', [[73.5, 28.5]]);
+    use(t, 'trim', [[68, 25]]);
+    const inputs = use(t, 'trim', [[70, 22]]);
+    expect(t.session.getState().dof).toBe(0);
+    // The corner is the arc's centre still, held where the trimmed lines would meet.
+    const pieces = rowsOf(inputs, 'curves').filter((c) =>
+      [top.id, right.id].includes(((c.origin as Json).from as Json | undefined)?.id as string),
+    );
+    const held = rowsOf(inputs, 'constraints').filter(
+      (c) => c.kind === 'pointOnCurve' && ((c.point as Json).point as Json).id === corner,
+    );
+    expect(held.map((c) => ((c.curve as Json).curve as Json).id).sort()).toEqual(pieces.map((p) => p.id).sort());
+    expect(near2(xy(inputs, corner), [70, 25])).toBe(true);
+  });
+
   it('refuses a click right on a crossing, which is neither side of it', () => {
     const t = openTestSession(gcs);
     line(t, [10, 20], [30, 20]);
