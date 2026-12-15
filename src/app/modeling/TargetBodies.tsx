@@ -5,7 +5,7 @@
  */
 import type { AppServices } from '../services';
 import type { SelectionItem } from '../selection';
-import { pickBody, toggled } from './BodyPanels';
+import { added, pickBody, toggled } from './BodyPanels';
 import type { FeatureTarget, PickedRef } from './feature';
 import { PickList } from './panelKit';
 import { inOtherPart, OWN_GEOMETRY } from './picks';
@@ -14,15 +14,19 @@ import type { Toggle } from './profiles';
 /** What the viewport may pick while the target list is armed. */
 export const TARGET_PICKING = { kinds: ['face', 'edge'], standardPlanes: false } as const;
 
-/** The body under `item` added to the targets or dropped from them, or a hint why nothing changed. */
+/**
+ * The body under `item` added to the targets or dropped from them, or a hint
+ * why nothing changed. With `add` (a range of browser rows) it is only added.
+ */
 export async function toggleTarget(
   services: AppServices,
   target: FeatureTarget,
   item: SelectionItem,
+  add = false,
 ): Promise<Toggle<PickedRef>> {
   const picked = await pickBody(services, target, item);
   if (!picked) return { hint: inOtherPart(item) ? OWN_GEOMETRY : 'Click a body' };
-  return { toggle: (now) => toggled(now, picked) };
+  return { toggle: (now) => (add ? added(now, picked) : toggled(now, picked)) };
 }
 
 export function TargetBodies({

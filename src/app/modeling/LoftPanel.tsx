@@ -99,9 +99,21 @@ export function LoftPanel(props: PanelProps) {
       panel.update((f) => ({ sections: clickPoint(f.sections, point, () => services.editor.newId('sec')) }));
     })();
   };
-  // The origin clicked in the browser is a point the loft may start or end at.
-  useTreeClicks(services, (item) => {
+  /** The body a click or a browser row lands on, toggled in the targets (only added with `add`). */
+  const pickTarget = (item: SelectionItem, add = false) => {
+    if (!panel) return;
+    void toggleTarget(services, panel.target, item, add).then((r) => {
+      if ('hint' in r) setHint(r.hint);
+      else {
+        setHint(null);
+        panel.update((f) => ({ targets: r.toggle(f.targets) }));
+      }
+    });
+  };
+  // The origin clicked in the browser is a point the loft may start or end at; a body row is a target.
+  useTreeClicks(services, (item, add) => {
     if (armed === 'sections' && 'datum' in item && item.datum === 'origin') takePoint(item);
+    else if (armed === 'targets' && 'key' in item) pickTarget(item, add);
   });
 
   useClicks(
@@ -110,13 +122,7 @@ export function LoftPanel(props: PanelProps) {
     (item) => {
       if (!panel || !part || !item || !('key' in item)) return;
       if (armed === 'targets') {
-        void toggleTarget(services, panel.target, item).then((r) => {
-          if ('hint' in r) setHint(r.hint);
-          else {
-            setHint(null);
-            panel.update((f) => ({ targets: r.toggle(f.targets) }));
-          }
-        });
+        pickTarget(item);
         return;
       }
       if (item.instance) return;
