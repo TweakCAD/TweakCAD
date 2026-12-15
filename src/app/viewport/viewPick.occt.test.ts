@@ -113,7 +113,7 @@ describe('a click on the edges of a box', { timeout: 60_000 }, () => {
     // Fillet and chamfer pick edges, and faces for their edges.
     scene.setPickFilter(new Set(['edge', 'face']));
     scene.root.updateMatrixWorld(true);
-    const framing = homeFraming(scene.bodiesBox(), 45);
+    const framing = homeFraming(scene.bodiesBox(), { fov: 45, aspect: W / H, theta: HOME_THETA, phi: HOME_PHI });
     target = framing.target;
     home = camera(target, framing.radius, HOME_THETA, HOME_PHI);
   });
@@ -190,7 +190,7 @@ describe('a click on the outline of a box from views around home', { timeout: 60
     scene.setDisplay(display, { part: d.partId });
     scene.setPickFilter(new Set(['edge', 'face']));
     scene.root.updateMatrixWorld(true);
-    const framing = homeFraming(scene.bodiesBox(), 45);
+    const framing = homeFraming(scene.bodiesBox(), { fov: 45, aspect: W / H, theta: HOME_THETA, phi: HOME_PHI });
     const missed: string[] = [];
     for (const [w, h] of [
       [1600, 900],
