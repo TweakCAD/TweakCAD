@@ -90,13 +90,27 @@ const dot = (a: readonly number[], b: readonly number[]) =>
 /** The roles of a modelled thread's faces (9.4): a pick named by one lies on a thread, whose axis it gives. */
 const THREAD_ROLES = new Set(['flankLow', 'flankHigh', 'root', 'cover']);
 
-/** The joint end a click gives, or why it gives none. */
+/**
+ * The joint end a click gives, or why it gives none. Every support it
+ * writes must name one entity of the assembly, as the build will look it
+ * up: a pick that names none or several (a sphere's pole, where seam edges
+ * meet) is refused here, not left to fail when the joint builds.
+ */
 export async function jointEnd(
   services: AppServices,
   item: SelectionItem,
   label: string,
 ): Promise<JointEnd | { problem: string }> {
-  return pickedEnd(services, item, label);
+  const end = await pickedEnd(services, item, label);
+  if ('problem' in end || !('key' in item) || !item.instance) return end;
+  for (const support of end.supports) {
+    const record = isPlainObject(support) && isPlainObject(support.entity) ? support.entity : null;
+    if (!record) continue;
+    const found = await services.client.resolve(record as never, { assembly: item.instance.assembly });
+    if (found.outcome !== 'same' || found.keys.length !== 1)
+      return { problem: 'That pick cannot be told apart from others; click another face, edge or vertex' };
+  }
+  return end;
 }
 
 /**

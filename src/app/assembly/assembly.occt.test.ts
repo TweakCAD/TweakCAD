@@ -897,6 +897,19 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     const shown = await settled(s);
     const top = faceOf(shown, plate.id, [10, 5, 50], [0, 0, -1]);
     const ball = faceOf(shown, head.id, [0, 0, 50], [0, 0, -1]);
+    // A sphere's poles, where only its seam meets, are no vertices to draw or pick.
+    const headDefinition = shown.definitions[shown.parts[head.id] as number];
+    expect(headDefinition?.bodies.flatMap((body) => [...body.mesh.vertices])).toEqual([]);
+    // A pick the build could not find on its own is refused in the panel, not left to fail when the joint builds.
+    const resolve = s.client.resolve.bind(s.client);
+    s.client.resolve = async (record, scope) => {
+      const found = await resolve(record, scope);
+      return found.outcome === 'same' ? { outcome: 'same', keys: [...found.keys, ...found.keys] } : found;
+    };
+    expect(await jointEnd(s, { key: ball, instance: { assembly, index: 1 } }, 'Head:1')).toEqual({
+      problem: 'That pick cannot be told apart from others; click another face, edge or vertex',
+    });
+    s.client.resolve = resolve;
     const a = await jointEnd(s, { key: top, instance: { assembly, index: 0 } }, 'Plate:1');
     const b = await jointEnd(s, { key: ball, instance: { assembly, index: 1 } }, 'Head:1');
     if ('problem' in a) throw new Error(a.problem);
