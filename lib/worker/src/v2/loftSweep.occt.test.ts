@@ -310,6 +310,43 @@ describe('core.loft', () => {
     }
   });
 
+  it('lofts ellipses turned against each other the same in either order', () => {
+    // A blade: ellipses on parallel planes, each turned less than the one before.
+    const blade = [
+      { at: 8, centre: 5.44489532468851, major: 7.162344263461112, minor: 1.3379027294728336, turn: 39.9 },
+      { at: 30, centre: 6, major: 7, minor: 0.5699929201330074, turn: 25.3 },
+      { at: 50, centre: 6, major: 5, minor: 0.7943469403124959, turn: 11.5 },
+    ];
+    const volumeOf = (order: number[], ruled: boolean) => {
+      const d = new DocBuilder();
+      const sections = blade.map(({ at, centre, major, minor, turn }) => {
+        const a = (turn * Math.PI) / 180;
+        const sketch = d.sketch(
+          'yz',
+          (s) =>
+            s.curve('ellipse', {
+              center: s.point(0, centre),
+              majorEnd: s.point(major * Math.cos(a), centre + major * Math.sin(a)),
+              minorRadius: minor,
+            }),
+          at,
+        );
+        return profiles(sketch.region([0, centre]));
+      });
+      loft(
+        d,
+        order.map((i) => sections[i] as Json),
+        { ruled },
+      );
+      return bodyVolume(build(d), d);
+    };
+    for (const ruled of [false, true]) {
+      expect(volumeOf([0, 1, 2], ruled)).toBeCloseTo(volumeOf([2, 1, 0], ruled), 6);
+      expect(volumeOf([1, 2], ruled)).toBeCloseTo(volumeOf([2, 1], ruled), 6);
+      expect(volumeOf([0, 2], ruled)).toBeCloseTo(volumeOf([2, 0], ruled), 6);
+    }
+  });
+
   it('pauses a closed loft whose sections differ in edges, which it cannot line up', () => {
     const d = new DocBuilder();
     const sections = [
