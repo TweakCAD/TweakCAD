@@ -33,7 +33,7 @@ import { commitSolved } from './commit';
 import { addParameter, parametersOf, setParameterText } from '../parameters';
 import { followContextUpdates, inContextPick, contextsOf } from './contexts';
 import { buildDerive, newDeriveForm } from './derive';
-import { asBuiltOffset, jointCommands, jointEnd, newJointForm, jointsOf, readJoint } from './joints';
+import { asBuiltOffset, endFrame, jointCommands, jointEnd, newJointForm, jointsOf, readJoint } from './joints';
 import { writeMultiHole } from './multiHole';
 import { jointValues } from './pose';
 import { jointTimelineRows } from './jointActions';
@@ -708,6 +708,30 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
       a: { mode: 'axis', index: 0 },
       b: { mode: 'face', index: 1 },
     });
+
+    // A click on the modelled thread itself, a flank face or a helical edge, gives the thread's axis.
+    const nutDefinition = shown.parts[nut.id] as number;
+    const threadPick = async (kind: 'face' | 'edge') => {
+      for (const e of shown.entities) {
+        if (e?.kind !== kind || !('definition' in e.scope) || e.scope.definition !== nutDefinition) continue;
+        const m = (await s.client.properties(e.key))?.measures;
+        if ((kind === 'face' ? m?.surface : m?.curve) === 'freeform') return e.key;
+      }
+      throw new Error(`no freeform ${kind} on the nut`);
+    };
+    for (const kind of ['face', 'edge'] as const) {
+      const end = await jointEnd(s, { key: await threadPick(kind), instance: { assembly, index: 1 } }, 'Nut:1');
+      if ('problem' in end) throw new Error(end.problem);
+      expect(end).toMatchObject({ mode: 'axis', label: 'Axis of Nut:1' });
+      const [frame] = (await s.client.assemblyFrames?.(assembly, [endFrame(s.editor, end)])) ?? [];
+      if (!frame) throw new Error('the end does not resolve');
+      // On the nut's axis, which the joint above put on the block's: x = y = 0, along z.
+      expect(frame.position[0]).toBeCloseTo(0, 6);
+      expect(frame.position[1]).toBeCloseTo(0, 6);
+      // Its z along the axis, either way: the z component of the frame's z is ±1.
+      const [x, y] = frame.rotation as number[];
+      expect(Math.abs(1 - 2 * ((x as number) ** 2 + (y as number) ** 2))).toBeCloseTo(1, 6);
+    }
     s.dispose();
   });
 
