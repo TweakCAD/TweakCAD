@@ -2,7 +2,7 @@
  * A feature's operation (7.3): its tool bodies become new bodies, or join,
  * cut or intersect target bodies, each kernel boolean one named step.
  */
-import { BooleanOp, type EvolutionData, type ShapeHandle } from 'occt-wasm';
+import { BooleanOp, type EvolutionData, type OcctKernel, type ShapeHandle } from 'occt-wasm';
 import {
   type BodyOutcome,
   type CopyStep,
@@ -146,9 +146,10 @@ export function copyInPlace(ctx: BuildContext, namer: FeatureNamer, source: Live
 export const CONTACT = 1e-7;
 
 /**
- * Whether two shapes meet: closer than `CONTACT`. Loose boxes always hold
- * the shape, so boxes further apart than that settle it without measuring
- * the distance, which costs far more on shapes with many faces.
+ * Whether two shapes meet: closer than `CONTACT`, or one inside the other.
+ * Loose boxes always hold the shape, so boxes further apart than that settle
+ * it without measuring the distance, which costs far more on shapes with many
+ * faces.
  */
 export function meets(ctx: BuildContext, a: ShapeHandle, b: ShapeHandle): boolean {
   const k = ctx.ev.kernel;
@@ -161,7 +162,32 @@ export function meets(ctx: BuildContext, a: ShapeHandle, b: ShapeHandle): boolea
     q.ymin > p.ymax + CONTACT ||
     p.zmin > q.zmax + CONTACT ||
     q.zmin > p.zmax + CONTACT;
-  return !apart && k.distanceBetween(a, b) <= CONTACT;
+  if (apart) return false;
+  if (k.distanceBetween(a, b) <= CONTACT) return true;
+  return holdsSolidOf(k, b, a) || holdsSolidOf(k, a, b);
+}
+
+/**
+ * Whether a solid of `outer` holds a solid of `inner`, for shapes whose
+ * boundaries are apart: each solid of `inner` then lies wholly inside or
+ * wholly outside each solid of `outer`, so one vertex of it tells.
+ */
+function holdsSolidOf(k: OcctKernel, outer: ShapeHandle, inner: ShapeHandle): boolean {
+  const holders = k.getSubShapes(outer, 'solid');
+  const held = k.getSubShapes(inner, 'solid');
+  try {
+    return held.some((solid) => {
+      const vertices = k.getSubShapes(solid, 'vertex');
+      try {
+        const first = vertices[0];
+        return first !== undefined && holders.some((holder) => k.containsPoint(holder, k.vertexPosition(first)));
+      } finally {
+        for (const v of vertices) k.release(v);
+      }
+    });
+  } finally {
+    for (const s of [...holders, ...held]) k.release(s);
+  }
 }
 
 /** A body whose volume changed by less than this fraction kept its volume through a cut or intersect. */
