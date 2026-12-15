@@ -115,6 +115,12 @@ export function baseOffset(shape: PrimitiveShape, dims: Record<string, string>, 
   return `(${centre}) - (${height}) / 2`;
 }
 
+/** A field's refusal as the panel shows it: led by the field's name, without where in the text it was found. */
+function fieldMessage(label: string, message: string): string {
+  const plain = message.replace(/ at offset \d+$/, '');
+  return plain.startsWith(label) ? plain : `${label}: ${plain}`;
+}
+
 /** A new primitive: on the XY plane, its base on the plane, a new body. */
 export function newPrimitiveForm(shape: PrimitiveShape): PrimitiveForm {
   const dims: Record<string, string> = {};
@@ -157,7 +163,7 @@ export function buildPrimitive(doc: Doc, target: FeatureTarget, form: PrimitiveF
       // On its base a negative height runs the other way from the plane.
       { allowZero: f.zero === true, allowNegative: f.field === 'height' && form.anchor === 'base' },
     );
-    if (!b.ok) return b;
+    if (!b.ok) return { ...b, message: fieldMessage(f.label, b.message) };
     shape[f.field] = b.value;
     n[f.field] = b.stored as number | null;
   }
@@ -174,7 +180,10 @@ export function buildPrimitive(doc: Doc, target: FeatureTarget, form: PrimitiveF
   let frame: Json;
   const position = { x: form.x, y: form.y, z: form.z, axis: ['0', '0', '1'] as [string, string, string], angle: '0' };
   const problem = form.keptFrame ? null : placementProblem(doc, target, position, ['X', 'Y', 'Offset']);
-  if (problem) return { ok: false, message: problem, field: 'position' };
+  if (problem) {
+    const field = problem.startsWith('X:') ? 'x' : problem.startsWith('Y:') ? 'y' : 'z';
+    return { ok: false, message: problem, field };
+  }
   const placement = placementText(position);
   if (form.keptFrame) frame = form.keptFrame;
   else if (isFixedXY(form.plane)) {
