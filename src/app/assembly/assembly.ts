@@ -522,7 +522,16 @@ export function driveOutcome(
     const row = rowsOf(asm, 'joints').find((j) => j.id === drive.joint);
     const typed = Object.entries((row?.state as Record<string, number> | undefined) ?? {});
     const at = typed.map(([dof, v]) => amount(dof, v)).join(', ');
-    return { refusal: `${label} cannot reach ${at}: the joints it moves cannot all hold there`, note: null };
+    // A motion link of the joint that does not hold is the reason, named; otherwise the loop's joints are.
+    const link = rowsOf(asm, 'relations').find(
+      (r) => (r.joints as string[]).includes(drive.joint) && display.pauses.some((p) => p.feature === r.id),
+    );
+    const why = !link
+      ? 'the joints it moves cannot all hold there'
+      : link.kind === 'screw'
+        ? `${relationLabel(asm, link.id as string)} ties its slide to its turn another way`
+        : `${relationLabel(asm, link.id as string)} cannot hold there`;
+    return { refusal: `${label} cannot reach ${at}: ${why}`, note: null };
   }
   const solved = shown.joints[drive.joint] ?? {};
   const notes = outcome.stops.map(({ dof, by }) => {

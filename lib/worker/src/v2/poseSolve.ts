@@ -325,6 +325,19 @@ export function solvePose(input: SolveInput): SolveOutput {
     }),
   );
   for (const rel of relations) {
+    // A link within one held joint (a screw on the joint being driven): the value the drive moved sets the other.
+    // Neither or both moved, the values stay as given, and hold only where they agree with the link.
+    const own = joints[rel.a.joint] as SolveJoint;
+    if (rel.a.joint === rel.b.joint && own.held) {
+      const row = q[rel.a.joint] as number[];
+      const moved = (dof: number) =>
+        own.from !== undefined && Math.abs((row[dof] as number) - (own.from[dof] ?? 0)) > TOLERANCE;
+      if (moved(rel.a.dof) && !moved(rel.b.dof))
+        row[rel.b.dof] = within(rel.b.joint, rel.b.dof, rel.ratio * (row[rel.a.dof] as number));
+      else if (moved(rel.b.dof) && !moved(rel.a.dof) && rel.ratio !== 0)
+        row[rel.a.dof] = within(rel.a.joint, rel.a.dof, (row[rel.b.dof] as number) / rel.ratio);
+      continue;
+    }
     const driven = (joints[rel.b.joint] as SolveJoint).held && !(joints[rel.a.joint] as SolveJoint).held;
     if (driven && rel.ratio !== 0) {
       const row = q[rel.a.joint] as number[];
@@ -439,12 +452,18 @@ export function solvePose(input: SolveInput): SolveOutput {
       continue;
     }
     // A step the closing cannot make from a dead centre: nudged along the free direction, the positive way first.
+    // With no free direction to nudge along, the step cannot be made: the drive fails there, it does not stop short.
     const last = closed;
     if (!last) break;
+    const failed = current;
     q.forEach((row, i) => row.splice(0, row.length, ...(last[i] as number[])));
     current = residuals(q);
     const free = freeDirection();
-    for (const sign of free ? [1, -1] : []) {
+    if (!free) {
+      current = failed;
+      break;
+    }
+    for (const sign of [1, -1]) {
       q.forEach((row, i) => row.splice(0, row.length, ...(last[i] as number[])));
       vars.forEach(({ joint, dof }, k) => {
         const row = q[joint] as number[];

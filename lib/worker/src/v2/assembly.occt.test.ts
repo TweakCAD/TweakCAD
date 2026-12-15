@@ -148,6 +148,33 @@ describe('a two-part assembly with a revolute joint', () => {
     expect(asm.joints.get(h.joint)).toEqual({ rz: -90 });
   });
 
+  it('drives a screw-linked cylindrical joint by either motion, the other following through the link', () => {
+    const h = hinge();
+    const asmJson = (h.doc.assemblies as Json[])[0] as Json;
+    const joint = (asmJson.joints as Json[])[0] as Json;
+    joint.kind = 'cylindrical';
+    joint.state = { rz: 0, tz: 0 };
+    asmJson.relations = [{ id: h.d.id('rel'), kind: 'screw', joints: [h.joint], ratio: h.d.val('1.5 [mm/deg] / 360') }];
+    const drive = (state: Record<string, number>) => {
+      joint.state = state;
+      const ev = evaluateDocument(h.doc, k, { drive: { assembly: h.asm, joint: h.joint, from: { rz: 0, tz: 0 } } });
+      builds.push(ev);
+      return ev;
+    };
+    // A turn typed: the slide follows the link, 1.5 mm a turn.
+    let ev = drive({ rz: 360, tz: 0 });
+    expect(ev.pauses).toEqual([]);
+    let got = (ev.assemblies.get(h.asm) as AssemblyResult).joints.get(h.joint) as Record<string, number>;
+    expect(got.rz).toBeCloseTo(360, 6);
+    expect(got.tz).toBeCloseTo(1.5, 6);
+    // A slide typed: the turn follows, 20 mm back is 4800 degrees back.
+    ev = drive({ rz: 0, tz: -20 });
+    expect(ev.pauses).toEqual([]);
+    got = (ev.assemblies.get(h.asm) as AssemblyResult).joints.get(h.joint) as Record<string, number>;
+    expect(got.tz).toBeCloseTo(-20, 6);
+    expect(got.rz).toBeCloseTo(-4800, 6);
+  });
+
   it('holds a locked joint at its state, whatever position is active', () => {
     const h = hinge({ angle: 30 });
     const asmJson = (h.doc.assemblies as Json[])[0] as Json;
