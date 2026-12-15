@@ -76,7 +76,7 @@ export function LoftPanel(props: PanelProps) {
     services,
     armed === 'targets'
       ? TARGET_PICKING
-      : { kinds: ['region', 'sketchPoint', 'vertex', 'construction'], standardPlanes: false },
+      : { kinds: ['region', 'sketchPoint', 'vertex', 'constructionPoint'], standardPlanes: false },
   );
   const shown = sectionProfiles(form?.sections ?? []).filter((p) => !isMissingProfile(p));
   const pointRefs = (form?.sections ?? []).flatMap((s) => ('point' in s ? [s.point.reference] : []));

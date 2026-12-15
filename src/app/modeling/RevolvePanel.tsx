@@ -97,7 +97,7 @@ export function RevolvePanel(props: PanelProps) {
   usePicking(
     services,
     armed === 'axis'
-      ? { kinds: ['sketchCurve', 'edge', 'construction'], standardPlanes: false }
+      ? { kinds: ['sketchCurve', 'edge', 'constructionAxis'], standardPlanes: false }
       : armed === 'targets'
         ? TARGET_PICKING
         : { kinds: ['region'], standardPlanes: false },
