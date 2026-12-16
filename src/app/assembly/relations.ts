@@ -16,6 +16,7 @@ import { numberOf } from './joints';
 import {
   DOF_LABELS,
   JOINT_KINDS,
+  dofsOf,
   RELATION_KINDS,
   assemblyOf,
   jointLabel,
@@ -51,9 +52,9 @@ const TARGETS = {
 /** A new link's ratio: meshing external gears turn opposite ways, so a gear starts reversed. */
 export const defaultRatio = (kind: RelationKind): string => (kind === 'gear' ? '-1' : '1');
 
-/** The degree of freedom a joint kind moves by in `move`, when it has exactly one such. */
-function dofOf(kind: unknown, move: 'r' | 't'): string | undefined {
-  const dofs = (JOINT_KINDS as Record<string, { dofs: readonly string[] }>)[String(kind)]?.dofs ?? [];
+/** The degree of freedom a joint moves by in `move`, when it has exactly one such. */
+function dofOf(joint: Json | undefined, move: 'r' | 't'): string | undefined {
+  const dofs = dofsOf(joint);
   const found = dofs.filter((d) => d.startsWith(move));
   return found.length === 1 ? found[0] : undefined;
 }
@@ -67,7 +68,7 @@ export function motionsOf(doc: Doc, assembly: string): { motion: Motion; label: 
   return rowsOf(asm, 'joints').flatMap((j) => {
     if (flag(j.suppressed)) return [];
     return (['r', 't'] as const).flatMap((move) => {
-      const dof = dofOf(j.kind, move);
+      const dof = dofOf(j, move);
       if (dof === undefined || !asm) return [];
       const id = j.id as string;
       return [{ motion: { joint: id, move }, label: `${jointLabel(asm, id)} · ${DOF_LABELS[dof] ?? dof}` }];
@@ -193,8 +194,8 @@ export interface OwnLink {
 export function ownLink(doc: Doc, assembly: string, joint: string): OwnLink | null {
   const tie = linkTies(doc, assembly).find((t) => t.a === `${joint}:r` && t.b === `${joint}:t`);
   const row = rowsOf(assemblyOf(doc, assembly), 'joints').find((j) => j.id === joint);
-  const turn = dofOf(row?.kind, 'r');
-  const slide = dofOf(row?.kind, 't');
+  const turn = dofOf(row, 'r');
+  const slide = dofOf(row, 't');
   return tie && turn && slide ? { turn, slide, ratio: tie.ratio } : null;
 }
 

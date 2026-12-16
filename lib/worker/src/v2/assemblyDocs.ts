@@ -326,6 +326,7 @@ export class AssemblyDraft {
       state?: Record<string, number>;
       rest?: Record<string, string>;
       limits?: Record<string, [string, string]>;
+      slide?: string;
     } = {},
   ): string {
     const id = this.d.id('jnt');
@@ -344,6 +345,7 @@ export class AssemblyDraft {
       rest: Object.fromEntries(Object.entries(o.rest ?? {}).map(([k, v]) => [k, this.d.val(v)])),
       state: o.state ?? {},
       suppressed: this.d.flag(false),
+      ...(o.slide ? { slide: o.slide } : {}),
     });
     return id;
   }

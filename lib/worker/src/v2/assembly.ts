@@ -19,6 +19,7 @@ import {
   ValuePause,
   canonicalize,
   finest,
+  jointDofs,
   type CopyStep,
   type EntityRecord,
   type ShapeRef,
@@ -113,17 +114,6 @@ export interface AssemblyResult extends PartResult {
    */
   frameAt?: (frame: Json, values: ValueEvaluator) => Rigid;
 }
-
-/** Joint kinds and their degrees of freedom (12.1). */
-const JOINT_DOFS: Record<string, readonly string[]> = {
-  rigid: [],
-  revolute: ['rz'],
-  slider: ['tz'],
-  cylindrical: ['tz', 'rz'],
-  pinSlot: ['tx', 'rz'],
-  planar: ['tx', 'ty', 'rz'],
-  ball: ['rz', 'ry', 'rx'],
-};
 
 const LEAD = { type: 'number', quantity: 'lead' } as const;
 const RATIO_VALUE = { type: 'number', quantity: 'ratio' } as const;
@@ -432,7 +422,7 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
       const drivenBefore = !driving && row.driven === true;
       const held = locked.has(jid) || drivenNow || drivenBefore;
       if (drivenBefore && !locked.has(jid)) drivenOnly.add(jid);
-      const dofs = JOINT_DOFS[row.kind as string];
+      const dofs = jointDofs(row.kind, row.slide);
       if (!dofs) throw new FeaturePause(`a ${String(row.kind)} joint is not built yet`);
       const end = (e: Json): JointEnd => {
         let at: { node: Node | null; frame: Rigid };

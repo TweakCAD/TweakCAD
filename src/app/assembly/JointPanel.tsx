@@ -25,8 +25,26 @@ import {
   styles,
 } from '../modeling/panelKit';
 import type { SelectionItem } from '../selection';
-import { JOINT_KINDS, DOF_LABELS, assemblyOf, instanceAt, instanceLabel, jointLabel, type JointKind } from './assembly';
-import { asBuiltOffset, builtOffset, jointCommands, jointEnd, newJointForm, readJoint, type JointForm } from './joints';
+import {
+  JOINT_KINDS,
+  DOF_LABELS,
+  assemblyOf,
+  instanceAt,
+  instanceLabel,
+  jointLabel,
+  type JointKind,
+  type SlideAxis,
+} from './assembly';
+import {
+  asBuiltOffset,
+  builtOffset,
+  formDofs,
+  jointCommands,
+  jointEnd,
+  newJointForm,
+  readJoint,
+  type JointForm,
+} from './joints';
 import { useAssemblyPanel, type AssemblyPanelSpec } from './usePanel';
 import { H } from '../theme/hues';
 
@@ -50,6 +68,13 @@ const SPEC: AssemblyPanelSpec<JointForm> = {
 };
 
 const KIND_OPTIONS = (Object.keys(JOINT_KINDS) as JointKind[]).map((id) => ({ id, label: JOINT_KINDS[id].label }));
+
+/** The axes of the joint frame a slider may slide along. */
+const SLIDE_OPTIONS: { id: SlideAxis; label: string }[] = [
+  { id: 'x', label: 'X axis' },
+  { id: 'y', label: 'Y axis' },
+  { id: 'z', label: 'Z axis' },
+];
 
 export function JointPanel(props: PanelProps) {
   const { services, viewport, close } = props;
@@ -100,7 +125,7 @@ export function JointPanel(props: PanelProps) {
 
   if (!panel) return null;
   const { form } = panel;
-  const dofs = JOINT_KINDS[form.kind].dofs;
+  const dofs = formDofs(form);
   const asm = assemblyOf(services.editor.document, panel.assembly);
   const next = form.editing
     ? asm
@@ -117,6 +142,14 @@ export function JointPanel(props: PanelProps) {
         options={KIND_OPTIONS}
         onChange={(kind) => panel.update({ kind, limits: {} })}
       />
+      {form.kind === 'slider' && (
+        <Select
+          label="Slide"
+          value={form.slide}
+          options={SLIDE_OPTIONS}
+          onChange={(slide) => panel.update({ slide, limits: {} })}
+        />
+      )}
       <PickList
         label="Component 1"
         single
@@ -147,7 +180,21 @@ export function JointPanel(props: PanelProps) {
             onChange={(flip) => panel.update({ flip })}
           />
           <ExprField
-            label="Offset"
+            label="Offset X"
+            value={form.offsetX}
+            unit="mm"
+            onChange={(offsetX) => panel.update({ offsetX })}
+            onEnter={panel.confirm}
+          />
+          <ExprField
+            label="Offset Y"
+            value={form.offsetY}
+            unit="mm"
+            onChange={(offsetY) => panel.update({ offsetY })}
+            onEnter={panel.confirm}
+          />
+          <ExprField
+            label="Offset Z"
             value={form.offset}
             unit="mm"
             onChange={(offset) => panel.update({ offset })}

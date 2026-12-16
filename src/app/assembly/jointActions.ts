@@ -15,7 +15,7 @@ import type { Doc, Json } from '@tweakcad/editor';
 import type { Display, Drive } from '@tweakcad/worker/src/v2/service/types';
 import { flagReader, type FeatureRow } from '../features';
 import type { AppServices } from '../services';
-import { JOINT_KINDS, assemblyOf, isTranslation, jointLabel, jointLocked, rowsOf, type JointKind } from './assembly';
+import { assemblyOf, dofsOf, isTranslation, jointLabel, jointLocked, rowsOf } from './assembly';
 import { candidateOf } from './commit';
 import { removeJoint, setJointLocked, setJointSuppressed, startAssemblyPanel } from './commands';
 import { assemblyDisplay } from './focus';
@@ -222,7 +222,7 @@ export async function animateJoint(services: AppServices, assembly: string, join
   const asm = assemblyOf(editor.document, assembly);
   const row = rowsOf(asm, 'joints').find((j) => j.id === joint);
   if (!row || jointLocked(editor.document, asm, joint)) return;
-  const dofs = JOINT_KINDS[row.kind as JointKind]?.dofs ?? [];
+  const dofs = dofsOf(row);
   if (dofs.length === 0) return;
   const at = assemblyDisplay(display.getState().display, assembly)?.joints[joint] ?? {};
   const limits = limitsOf(editor.document, row);

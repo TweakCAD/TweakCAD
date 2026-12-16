@@ -412,6 +412,18 @@ describe('assemblies and captured contexts', () => {
     expect(codes(unknown, 'pause')).toEqual(['unknown-variant /assemblies/0/joints/0/kind']);
   });
 
+  it("reads a slider's slide axis, its degree of freedom named after it", () => {
+    const along = (slide: unknown, state: Json, kind = 'slider') =>
+      read(doc({ assemblies: [assembly({ joints: [joint(kind, { slide, state })] })] }));
+    expect(codes(along('x', { tx: 4 }), 'refuse')).toEqual([]);
+    expect(codes(along('y', { ty: 4 }), 'refuse')).toEqual([]);
+    expect(codes(along('z', { tz: 4 }), 'refuse')).toEqual([]);
+    expect(codes(along('x', { tz: 4 }), 'refuse')).toEqual(['bad-value /assemblies/0/joints/0/state/tz']);
+    expect(codes(along('w', {}), 'refuse')).toEqual(['bad-value /assemblies/0/joints/0/slide']);
+    expect(codes(along(1, {}), 'refuse')).toEqual(['wrong-type /assemblies/0/joints/0/slide']);
+    expect(codes(along('x', {}, 'revolute'), 'refuse')).toEqual(['bad-value /assemblies/0/joints/0/slide']);
+  });
+
   it('refuses an assembly that contains itself and a non-canonical rotation', () => {
     const self = assembly({ instances: [inst(1, { assembly: { id: ASM } })] });
     expect(codes(read(doc({ assemblies: [self] })), 'refuse')).toEqual(['cycle /assemblies']);

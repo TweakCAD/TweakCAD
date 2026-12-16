@@ -15,6 +15,7 @@ import { ValueSlots, newTarget } from '../app/modeling/feature';
 import { planarFrame } from '../app/modeling/picks';
 import {
   JOINT_KINDS,
+  dofsOf,
   RELATION_KINDS,
   assemblyOf,
   assembliesOf,
@@ -39,13 +40,14 @@ import {
   rowsOf,
   storedPlacement,
   type JointKind,
+  type SlideAxis,
   type RelationKind,
 } from '../app/assembly/assembly';
 import { commitSolved } from '../app/assembly/commit';
 import { outOfDate, updateContext } from '../app/assembly/contexts';
 import { buildDerive, newDeriveForm, type DeriveForm } from '../app/assembly/derive';
 import { assemblyDisplay, shownAssembly } from '../app/assembly/focus';
-import { jointCommands, jointEnd, newJointForm, type JointEnd } from '../app/assembly/joints';
+import { formDofs, jointCommands, jointEnd, newJointForm, type JointEnd } from '../app/assembly/joints';
 import { writeMultiHole } from '../app/assembly/multiHole';
 import {
   asmTimelineRows,
@@ -302,13 +304,17 @@ export async function assemblyJoint(ctx: AiContext, args: Args): Promise<Json> {
   const assembly = assemblyArg(ctx, args.assembly);
   const kind = str(args, 'kind') as JointKind;
   if (!(kind in JOINT_KINDS)) throw invalid(`\`kind\` is one of ${Object.keys(JOINT_KINDS).join(', ')}`);
+  const slide = (args.slide === undefined ? 'z' : str(args, 'slide')) as SlideAxis;
+  if (!['x', 'y', 'z'].includes(slide)) throw invalid('`slide` is x, y or z');
+  if (slide !== 'z' && kind !== 'slider') throw invalid('only a slider has `slide`');
+  const dofs = formDofs({ kind, slide });
   const a = await endArg(ctx, assembly, args.a, 'a');
   const b = await endArg(ctx, assembly, args.b, 'b');
   const limits: Record<string, { min: string; max: string }> = {};
   if (args.limits !== undefined) {
     if (!isPlainObject(args.limits)) throw invalid('`limits` maps a degree of freedom to [min, max]');
     for (const [dof, range] of Object.entries(args.limits)) {
-      if (!(JOINT_KINDS[kind].dofs as readonly string[]).includes(dof)) throw invalid(`a ${kind} joint has no ${dof}`);
+      if (!dofs.includes(dof)) throw invalid(`a ${kind} joint has no ${dof}`);
       const [min, max] = vec2(range, `limits.${dof}`);
       limits[dof] = { min: String(min), max: String(max) };
     }
@@ -319,8 +325,11 @@ export async function assemblyJoint(ctx: AiContext, args: Args): Promise<Json> {
     a,
     b,
     flip: optBool(args, 'faceToFace') ?? true,
+    offsetX: String(numberArg(args.offsetX, 'offsetX')),
+    offsetY: String(numberArg(args.offsetY, 'offsetY')),
     offset: String(numberArg(args.offset, 'offset')),
     angle: String(numberArg(args.angle, 'angle')),
+    slide,
     limits,
   };
   const built = jointCommands(ctx.services.editor, assembly, form);
@@ -339,7 +348,7 @@ export async function assemblyDrive(ctx: AiContext, args: Args): Promise<Json> {
   ) {
     throw new ToolError('REFUSED', `${String(joint.id)} is locked; unlock it with assembly_set_joint first`);
   }
-  const dofs = JOINT_KINDS[joint.kind as JointKind]?.dofs ?? [];
+  const dofs = dofsOf(joint);
   const solved = assemblyDisplay(await settledDisplay(ctx), assembly)?.joints[joint.id as string] ?? {};
   const state: Record<string, number> = {};
   for (const d of dofs) state[d] = solved[d] ?? 0;
