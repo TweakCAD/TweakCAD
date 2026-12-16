@@ -139,7 +139,7 @@ describe('looking at a sketch plane', () => {
   it('centres the view on the plane, so zooming in on a plane high above the model nears it and never passes it', () => {
     // A model 80 mm tall about the y axis, and a sketch plane 115 mm up facing +y.
     const box = new THREE.Box3(new THREE.Vector3(-30, 0, -30), new THREE.Vector3(30, 80, 30));
-    const framing = onPlane(homeFraming(box, 45), [0, 115, 0], [0, 1, 0]);
+    const framing = onPlane(homeFraming(box, { fov: 45, aspect: 1.5, theta: 0, phi: 0.001 }), [0, 115, 0], [0, 1, 0]);
     expect(framing.target.toArray()).toEqual([0, 115, 0]);
     // Zoom In clicks shrink the distance to the centre; the camera stays above the plane, looking at it.
     let radius = framing.radius;
