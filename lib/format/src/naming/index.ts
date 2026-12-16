@@ -14,6 +14,7 @@ export {
   writeRecord,
   containsInOrder,
   namesDirectly,
+  namesAlias,
   type EntityRecord,
   type RecordBranchEntry,
   type Resolution,

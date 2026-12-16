@@ -1,6 +1,6 @@
 import { canonicalize, type JsonValue } from '../canonical';
 import type { KernelFacts, ShapeKey } from './facts';
-import { finest, type BranchEntry, type SideEntry } from './names';
+import { finest, type BranchEntry, type EntityKey, type SideEntry } from './names';
 import { describeEntity, tightMatcher } from './snapshot';
 import type { NamedEntity, NamedState } from './state';
 
@@ -132,6 +132,15 @@ export function namesDirectly(record: EntityRecord, entity: NamedEntity, state: 
     record.id.length > 0 &&
     entity.ladder.includes(finest(record.id)) &&
     containsInOrder(entity.branch, wantedBranch(record, state))
+  );
+}
+
+/** Whether `record` names the identity `alias`, one merged into an entity (9.4): its name and its branch. */
+export function namesAlias(record: EntityRecord, alias: EntityKey, state: NamedState): boolean {
+  return (
+    record.id.length > 0 &&
+    alias.hash === finest(record.id) &&
+    containsInOrder(alias.branch, wantedBranch(record, state))
   );
 }
 

@@ -17,6 +17,8 @@ import type { SelectionItem } from './selection';
 export interface PickedReference {
   reference: Json;
   names: Json;
+  /** Asked for with `merged`: for a body a join made, the identities merged into it. */
+  merged?: readonly PickedReference[];
 }
 
 export type PickResult = PickedReference | PickedRegion;
@@ -49,7 +51,16 @@ export async function pickReference(
   const picked = await client.pick(target, Object.keys(given).length > 0 ? given : undefined);
   if (!picked) return null;
   if ('region' in picked) return picked;
-  return { reference: picked.reference as unknown as Json, names: picked.names as unknown as Json };
+  const out: PickedReference = {
+    reference: picked.reference as unknown as Json,
+    names: picked.names as unknown as Json,
+  };
+  if (picked.merged)
+    out.merged = picked.merged.map((m) => ({
+      reference: m.reference as unknown as Json,
+      names: m.names as unknown as Json,
+    }));
+  return out;
 }
 
 /** The reference to a sketch's region row, with its names (as the editor writes a pick of it). */

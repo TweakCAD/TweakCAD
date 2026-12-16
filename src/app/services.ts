@@ -129,7 +129,7 @@ export interface AppServices {
    * newest display is shown; null when the item's display is no longer the
    * one shown.
    */
-  pick(item: SelectionItem, options?: { before?: string }): Promise<PickResult | null>;
+  pick(item: SelectionItem, options?: { before?: string; merged?: boolean }): Promise<PickResult | null>;
   /** Resolves once the newest document is shown: a change made while waiting is waited for too. */
   whenShown(): Promise<void>;
   /**
