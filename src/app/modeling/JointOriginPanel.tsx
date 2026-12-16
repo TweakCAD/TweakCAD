@@ -26,7 +26,7 @@ import {
   type JointOriginForm,
 } from './jointOrigin';
 import { Actions, Check, ErrorLine, ExprField, PanelCard, PickList, ToggleRow } from './panelKit';
-import { placeOn } from './picks';
+import { placeOn, shownConstruction } from './picks';
 import { usePlaneFrame } from './PrimitivePanel';
 import { useClicks, usePicking, useShownPicks, useTreeClicks } from './usePanel';
 import { usePlacementGizmo, type GizmoMode } from './usePlacementGizmo';
@@ -130,7 +130,8 @@ export function JointOriginPanel({ services, request, viewport, close }: PanelPr
     }),
   );
   useClicks(services, viewport, onClick, dragging);
-  useTreeClicks(services, (item) => onClick(item));
+  // A construction feature's row is the plane, axis or point it shows, taken as a click on it in the view.
+  useTreeClicks(services, (item) => onClick(shownConstruction(services.display.getState().display, item)));
 
   if (!setup || !form) return null;
   const problem = jointOriginProblem(form);

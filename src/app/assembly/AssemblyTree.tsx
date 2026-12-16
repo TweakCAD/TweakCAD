@@ -49,7 +49,15 @@ import { editFeature } from '../modeling/commands';
 import { asmTimelineRows, copiesOf } from './asmFeatures';
 import { commitSolved } from './commit';
 import { animateJoint, editJoint } from './jointActions';
-import { DOF_LABELS, assemblyView, assembliesOf, isTranslation, type AssemblyView } from './assembly';
+import {
+  DOF_LABELS,
+  assemblyView,
+  assembliesOf,
+  isTranslation,
+  subInstances,
+  type AssemblyView,
+  type SubInstance,
+} from './assembly';
 import {
   activatePosition,
   editInPlace,
@@ -191,6 +199,25 @@ export function AssemblyTree({
       </div>
     );
 
+  /** The instances a placed assembly holds, under its row: each a row, or a node of its own instances. */
+  const subRows = (subs: readonly SubInstance[], parent: string, rowDepth: number): React.ReactNode =>
+    subs.map((s) => {
+      const node = `${parent}/${s.id}`;
+      if (s.children.length === 0) return row(node, rowDepth, <Box size={12} color={H.tangerine} />, s.label);
+      return (
+        <TreeNode
+          key={node}
+          label={s.label}
+          icon={<Layers size={12} color={H.tangerine} />}
+          expanded={isOpen(node)}
+          onToggle={() => toggle(node)}
+          depth={rowDepth + base}
+        >
+          {subRows(s.children, node, rowDepth + 1)}
+        </TreeNode>
+      );
+    });
+
   const menuAt = (assembly: string, kind: Menu['row']['kind'], id: string) => (e: React.MouseEvent) =>
     setMenu({ x: e.clientX, y: e.clientY, assembly, row: { kind, id } });
 
@@ -227,8 +254,39 @@ export function AssemblyTree({
           {a.instances.length === 0 && (
             <span style={{ ...styles.emptyText, paddingLeft: rowIndent(3 + base) + 6 }}>No instances</span>
           )}
-          {a.instances.map((i) =>
-            row(i.id, 3, <Box size={12} color={H.tangerine} />, i.label, {
+          {a.instances.map((i) => {
+            // An instance of an assembly opens on the instances it holds.
+            const subs = subInstances(doc, i.of);
+            if (subs.length > 0) {
+              const node = `${a.id}/inst/${i.id}`;
+              return (
+                <TreeNode
+                  key={i.id}
+                  label={i.label}
+                  icon={<Layers size={12} color={H.tangerine} />}
+                  expanded={isOpen(node)}
+                  onToggle={() => toggle(node)}
+                  depth={3 + base}
+                  dim={i.suppressed}
+                  {...(readOnly
+                    ? {}
+                    : {
+                        onContextMenu: (e: React.MouseEvent) => {
+                          e.preventDefault();
+                          menuAt(a.id, 'instance', i.id)(e);
+                        },
+                      })}
+                  {...(i.status === 'failed'
+                    ? { mark: { icon: <FeatureWarningIcon size={12} />, label: i.message ?? 'Failed' } }
+                    : i.grounded
+                      ? { mark: { icon: <Lock size={10} color={T.textTertiary} />, label: 'Grounded' } }
+                      : {})}
+                >
+                  {subRows(subs, node, 4)}
+                </TreeNode>
+              );
+            }
+            return row(i.id, 3, <Box size={12} color={H.tangerine} />, i.label, {
               status: i.status,
               ...(i.message ? { message: i.message } : {}),
               dim: i.suppressed,
@@ -241,8 +299,8 @@ export function AssemblyTree({
                   <Lock size={10} color={T.textTertiary} />
                 </span>
               ) : undefined,
-            }),
-          )}
+            });
+          })}
         </TreeNode>
         <TreeNode
           label="Joints"

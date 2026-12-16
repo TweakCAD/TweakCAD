@@ -124,6 +124,42 @@ export function instanceLabel(doc: Doc, assembly: Json, instance: string): strin
   return `${name}:${same.indexOf(row) + 1}`;
 }
 
+/** An instance a placed assembly holds, as that assembly names it, with what it places in turn. */
+export interface SubInstance {
+  id: string;
+  label: string;
+  children: SubInstance[];
+}
+
+/**
+ * The instances of the assembly `of` places, a local assembly or a library
+ * component whose root is one, each named as that assembly names it and with
+ * its own instances under it; none for a part. Read in the document that
+ * holds the assembly, so a component's rows name its own parts.
+ */
+export function subInstances(doc: Doc, of: unknown, depth = 0): SubInstance[] {
+  if (depth > 8 || !isPlainObject(of)) return [];
+  let holder: Doc = doc;
+  let assembly: Json | undefined;
+  if (isPlainObject(of.assembly)) assembly = assemblyOf(doc, String(of.assembly.id));
+  else if (isPlainObject(of.component)) {
+    const definition = (
+      (libraryEntryOf(doc, of.component.value)?.content as Json | undefined)?.inline as Json | undefined
+    )?.definition;
+    const root = isPlainObject(definition) && isPlainObject(definition.root) ? definition.root.assembly : undefined;
+    if (!isPlainObject(definition) || !isPlainObject(root)) return [];
+    holder = definition as Doc;
+    assembly = assemblyOf(holder, String(root.id));
+  }
+  if (!assembly) return [];
+  const row = assembly;
+  return rowsOf(row, 'instances').map((r) => ({
+    id: String(r.id),
+    label: instanceLabel(holder, row, String(r.id)),
+    children: subInstances(holder, r.of, depth + 1),
+  }));
+}
+
 /** A joint's name; without one, "Revolute 2": the joint kind and the joint's number among the assembly's joints of that kind. */
 export function jointLabel(assembly: Json, joint: string): string {
   const rows = rowsOf(assembly, 'joints');
