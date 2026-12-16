@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  GroupButtons,
   nextOpenGroup,
   opensToolbox,
   ribbonFit,
@@ -100,5 +101,14 @@ describe('the toolbox', () => {
     expect(opensToolbox(key({ ctrlKey: true }))).toBe(false);
     expect(opensToolbox(key({ target: { tagName: 'INPUT' } as unknown as EventTarget }))).toBe(false);
     expect(opensToolbox(key({ key: 'e' }))).toBe(false);
+  });
+});
+
+describe('a group dropdown of its own buttons', () => {
+  it('closes as a click on a button bubbles up, after the button has run its tool, never on the way down', () => {
+    const onClose = () => undefined;
+    const props = GroupButtons({ children: null, onClose }).props as Record<string, unknown>;
+    expect(props.onClick).toBe(onClose);
+    expect(props.onClickCapture).toBeUndefined();
   });
 });

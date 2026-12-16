@@ -21,6 +21,7 @@ import { TransformGizmo } from '@tweakcad/viewport/src/TransformGizmo';
 import {
   fitFraming,
   homeFraming,
+  type FramingView,
   lerpFraming,
   HOME_PHI,
   HOME_THETA,
@@ -481,9 +482,17 @@ export class Viewport {
     return box;
   }
 
+  /** The view a framing from orbit angles is for: this camera's field, aspect and up. */
+  private framingView(theta: number, phi: number): FramingView {
+    return { fov: this.camera.fov, aspect: this.camera.aspect, theta, phi, up: this.camera.up.clone() };
+  }
+
   /** Frames what is drawn. */
   fitToView(): void {
-    const framing = fitFraming(this.withFramedToo(this.model.shownBox()), this.camera.fov);
+    const framing = fitFraming(
+      this.withFramedToo(this.model.shownBox()),
+      this.framingView(this.spherical.theta, this.spherical.phi),
+    );
     if (!framing) return;
     this.animFraming = null;
     this.target.copy(framing.target);
@@ -493,7 +502,11 @@ export class Viewport {
 
   /** Animates to the home angles, framing what is drawn (the standard planes when nothing is). */
   resetView(): void {
-    this.animateToView(HOME_THETA, HOME_PHI, homeFraming(this.withFramedToo(this.model.framingBox()), this.camera.fov));
+    this.animateToView(
+      HOME_THETA,
+      HOME_PHI,
+      homeFraming(this.withFramedToo(this.model.framingBox()), this.framingView(HOME_THETA, HOME_PHI)),
+    );
   }
 
   setStandardView(view: 'front' | 'back' | 'top' | 'bottom' | 'left' | 'right' | 'home'): void {
@@ -513,12 +526,16 @@ export class Viewport {
 
   /** Animates to orbit angles; `framed` also frames the model as Home does. */
   goToView(theta: number, phi: number, framed = false): void {
-    this.animateToView(theta, phi, framed ? homeFraming(this.model.framingBox(), this.camera.fov) : undefined);
+    this.animateToView(
+      theta,
+      phi,
+      framed ? homeFraming(this.model.framingBox(), this.framingView(theta, phi)) : undefined,
+    );
   }
 
   /** Animates to orbit angles looking at a sketch plane, framing the model about a centre on the plane. */
   goToPlane(theta: number, phi: number, plane: FrameDisplay): void {
-    const framing = homeFraming(this.model.framingBox(), this.camera.fov);
+    const framing = homeFraming(this.model.framingBox(), this.framingView(theta, phi));
     this.animateToView(theta, phi, onPlane(framing, plane.origin, plane.normal));
   }
 
