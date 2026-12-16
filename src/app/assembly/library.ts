@@ -5,7 +5,7 @@
  * values its public parameters take (6.4 insertion overrides): as an
  * instance in an assembly, or derived into a part (11.1).
  */
-import { GRAMMAR, isPlainObject, makeSet, nameHash, textLiteral } from '@tweakcad/format';
+import { GRAMMAR, compileExpression, isPlainObject, makeSet, nameHash, textLiteral } from '@tweakcad/format';
 import type { PickedEntity } from '@tweakcad/worker/src/v2/service/types';
 import {
   withDefaultUnit,
@@ -75,6 +75,16 @@ export function publicParameters(doc: Doc): PublicParameter[] {
   );
 }
 
+/** Whether expression text uses no names (a literal value, units and functions only). */
+function namesNothing(text: string): boolean {
+  try {
+    compileExpression({ text, grammar: GRAMMAR, refs: {} });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Field text as the expression an override writes: a bare number takes the parameter's unit. */
 const written = (p: PublicParameter, text: string): string => (p.unit ? withDefaultUnit(text, p.unit) : text.trim());
 
@@ -93,7 +103,9 @@ export function overridesFrom(
     const text = values[p.id];
     if (text === undefined || text.trim() === '') return [];
     const base = (baseline[p.id] ?? p.text).trim();
-    if (text.trim() === base || written(p, text) === base) return [];
+    // Equal text means an equal value only where it names nothing: a name in a field is the host's, one in the
+    // component's own value the component's.
+    if ((text.trim() === base || written(p, text) === base) && namesNothing(base)) return [];
     return [
       {
         value: {
