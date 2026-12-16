@@ -179,23 +179,41 @@ function limitsOf(doc: Doc, joint: Json): Record<string, { min: number; max: num
 }
 
 /**
+ * Where a joint stands, for a drive to start from: its values as `display`
+ * shows them (the closed pose, where a parameter change moved it off its
+ * stored state, or the active position's), else its stored state.
+ */
+export function driveFrom(
+  display: Display | null,
+  doc: Doc,
+  assembly: string,
+  joint: string,
+): Record<string, number> | undefined {
+  const shown = assemblyDisplay(display, assembly)?.joints[joint];
+  if (shown && Object.keys(shown).length > 0) return { ...shown };
+  const row = rowsOf(assemblyOf(doc, assembly), 'joints').find((j) => j.id === joint);
+  return isPlainObject(row?.state) ? { ...(row.state as Record<string, number>) } : undefined;
+}
+
+/**
  * One frame of an animation as Drive Joint solves it: the document with the
  * joint at the frame's values, and the drive that holds it there, stepped
- * from where the joint stands in the document so a closed loop closes
- * around it at each step and stays on its branch. Null when the frame
- * cannot be written.
+ * from `from` (the last frame reached; by default where the joint stands in
+ * the document) so a closed loop closes around it at each step and stays on
+ * its branch. Null when the frame cannot be written.
  */
 export function animationStep(
   doc: Doc,
   assembly: string,
   joint: string,
   frame: Record<string, number>,
+  from?: Record<string, number>,
 ): { doc: Doc; drive: Drive } | null {
   const row = rowsOf(assemblyOf(doc, assembly), 'joints').find((j) => j.id === joint);
   const candidate = candidateOf(doc, [{ type: 'editAssemblyRow', row: joint, set: { state: frame } }]);
   if (!row || !candidate.ok) return null;
-  const from = isPlainObject(row.state) ? (row.state as Record<string, number>) : undefined;
-  return { doc: candidate.doc, drive: { assembly, joint, ...(from ? { from } : {}) } };
+  const start = from ?? (isPlainObject(row.state) ? (row.state as Record<string, number>) : undefined);
+  return { doc: candidate.doc, drive: { assembly, joint, ...(start ? { from: start } : {}) } };
 }
 
 /** Plays a joint through its range in the view, writing nothing; a locked joint does not move. */
@@ -208,11 +226,14 @@ export async function animateJoint(services: AppServices, assembly: string, join
   if (dofs.length === 0) return;
   const at = assemblyDisplay(display.getState().display, assembly)?.joints[joint] ?? {};
   const limits = limitsOf(editor.document, row);
+  // Each frame steps on from the last one reached: a frame the loop cannot close at does not hold back the rest.
+  let from = driveFrom(display.getState().display, editor.document, assembly, joint);
   for (const frame of animationFrames(dofs, at, limits)) {
-    const step = animationStep(editor.document, assembly, joint, frame);
+    const step = animationStep(editor.document, assembly, joint, frame, from);
     if (!step) break;
     scheduler.setPreview(step.doc, { drive: step.drive });
     await scheduler.whenIdle();
+    if (assemblyDisplay(display.getState().display, assembly)?.drive?.closed !== false) from = frame;
   }
   scheduler.setPreview(null);
 }

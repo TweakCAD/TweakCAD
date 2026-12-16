@@ -409,15 +409,33 @@ export function solvePose(input: SolveInput): SolveOutput {
       ? [{ joint, from: j.dofs.map((_, k) => within(joint, k, j.from?.[k] ?? 0)), to: [...(q[joint] as number[])] }]
       : [],
   );
-  const steps = Math.max(
-    0,
-    ...driven.flatMap(({ joint, from, to }) =>
-      from.map((f, k) => {
-        const kind = ((joints[joint] as SolveJoint).dofs[k] as string).startsWith('t') ? 't' : 'r';
-        return Math.ceil(Math.abs((to[k] as number) - f) / DRIVE_STEP[kind]);
-      }),
-    ),
-  );
+  type Path = typeof driven;
+  // A turn free of limits and links reaches the same pose the other way round: a path a whole turn off the value typed.
+  const linked = (joint: number, dof: number) =>
+    relations.some((r) => (r.a.joint === joint && r.a.dof === dof) || (r.b.joint === joint && r.b.dof === dof));
+  const roundabout: Path = driven.map(({ joint, from, to }) => ({
+    joint,
+    from,
+    to: to.map((t, k) => {
+      const f = from[k] as number;
+      const other = t - 360 * Math.sign(t - f);
+      const free =
+        ((joints[joint] as SolveJoint).dofs[k] as string).startsWith('r') &&
+        !linked(joint, k) &&
+        within(joint, k, other) === other;
+      return free ? other : t;
+    }),
+  }));
+  const stepsOf = (path: Path) =>
+    Math.max(
+      0,
+      ...path.flatMap(({ joint, from, to }) =>
+        from.map((f, k) => {
+          const kind = ((joints[joint] as SolveJoint).dofs[k] as string).startsWith('t') ? 't' : 'r';
+          return Math.ceil(Math.abs((to[k] as number) - f) / DRIVE_STEP[kind]);
+        }),
+      ),
+    );
   /**
    * The loop's free direction at `q` (closed there): the motion of the joints
    * not held that the closing's Jacobian cannot see, as at a dead centre,
@@ -436,46 +454,70 @@ export function solvePose(input: SolveInput): SolveOutput {
     const first = v.find((x) => Math.abs(x) > 1e-6 * size) ?? 1;
     return v.map((x) => (Math.sign(first) * NUDGE * x) / size);
   };
-  const setDriven = (step: number) => {
-    for (const { joint, from, to } of driven) {
+  const setDriven = (path: Path, steps: number, step: number) => {
+    for (const { joint, from, to } of path) {
       const row = q[joint] as number[];
       from.forEach((f, k) => (row[k] = steps === 0 ? (to[k] as number) : f + (((to[k] as number) - f) * step) / steps));
     }
   };
-  let closed: number[][] | null = null;
-  for (let step = 0; step <= steps; step++) {
-    setDriven(step);
-    current = residuals(q);
-    close();
-    if (norm(current.r) <= TOLERANCE) {
-      closed = q.map((row) => [...row]);
-      continue;
-    }
-    // A step the closing cannot make from a dead centre: nudged along the free direction, the positive way first.
-    // With no free direction to nudge along, the step cannot be made: the drive fails there, it does not stop short.
-    const last = closed;
-    if (!last) break;
-    const failed = current;
-    q.forEach((row, i) => row.splice(0, row.length, ...(last[i] as number[])));
-    current = residuals(q);
-    const free = freeDirection();
-    if (!free) {
-      current = failed;
-      break;
-    }
-    for (const sign of [1, -1]) {
-      q.forEach((row, i) => row.splice(0, row.length, ...(last[i] as number[])));
-      vars.forEach(({ joint, dof }, k) => {
-        const row = q[joint] as number[];
-        row[dof] = within(joint, dof, (row[dof] as number) + sign * ((free as number[])[k] as number));
-      });
-      setDriven(step);
+  const restore = (seed: readonly number[][]) =>
+    q.forEach((row, i) => row.splice(0, row.length, ...(seed[i] as number[])));
+  /** Steps along `path` from the pose before the drive, closing at each step; the last pose closed, or null. */
+  const walk = (path: Path): number[][] | null => {
+    restore(initial);
+    const steps = stepsOf(path);
+    let closed: number[][] | null = null;
+    for (let step = 0; step <= steps; step++) {
+      setDriven(path, steps, step);
       current = residuals(q);
       close();
-      if (norm(current.r) <= TOLERANCE) break;
+      if (norm(current.r) <= TOLERANCE) {
+        closed = q.map((row) => [...row]);
+        continue;
+      }
+      // A step the closing cannot make from a dead centre: nudged along the free direction, the positive way first.
+      // With no free direction to nudge along, the step cannot be made: the drive fails there, it does not stop short.
+      const last = closed;
+      if (!last) break;
+      const failed = current;
+      q.forEach((row, i) => row.splice(0, row.length, ...(last[i] as number[])));
+      current = residuals(q);
+      const free = freeDirection();
+      if (!free) {
+        current = failed;
+        break;
+      }
+      for (const sign of [1, -1]) {
+        q.forEach((row, i) => row.splice(0, row.length, ...(last[i] as number[])));
+        vars.forEach(({ joint, dof }, k) => {
+          const row = q[joint] as number[];
+          row[dof] = within(joint, dof, (row[dof] as number) + sign * ((free as number[])[k] as number));
+        });
+        setDriven(path, steps, step);
+        current = residuals(q);
+        close();
+        if (norm(current.r) <= TOLERANCE) break;
+      }
+      if (norm(current.r) > TOLERANCE) break;
+      closed = q.map((row) => [...row]);
     }
-    if (norm(current.r) > TOLERANCE) break;
-    closed = q.map((row) => [...row]);
+    return closed;
+  };
+  const closedAlong = walk(driven);
+  // A path that crosses poses the loop cannot close (a crank's dead zone, or a start inside it) does not decide the
+  // drive: a free turn goes the other way round, keeping the branch, and is written as typed; else the pose driven
+  // to is solved directly, from the pose before the drive, then from the last one the path reached.
+  if (driven.length > 0 && norm(current.r) > TOLERANCE) {
+    const turnsRound = roundabout.some((p, i) => p.to.some((t, k) => t !== driven[i]?.to[k]));
+    if (turnsRound && walk(roundabout) && norm(current.r) <= TOLERANCE)
+      for (const { joint, to } of driven) q[joint] = [...to];
+    for (const seed of [initial, closedAlong]) {
+      if (norm(current.r) <= TOLERANCE || !seed) break;
+      restore(seed);
+      setDriven(driven, 0, 0);
+      current = residuals(q);
+      close();
+    }
   }
 
   const unsatisfied = [
