@@ -13,6 +13,20 @@ import { applyOperation, type Tool } from '../operation';
 import { pointOf } from '../places';
 import { buildProfiles, edgeRoot, segmentOf } from '../profiles';
 import { entitiesOf } from '../references';
+import { matchLoops, type Loop, type V2 } from './loftMatch';
+
+type V3 = readonly [number, number, number];
+const v3 = (p: { x: number; y: number; z: number }): V3 => [p.x, p.y, p.z];
+const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+/** A section's plane: a point on it and two unit directions across it. */
+interface SectionFrame {
+  origin: V3;
+  x: V3;
+  y: V3;
+}
 
 /** Below this volume (mm³) a loft made no solid. */
 const NO_VOLUME = 1e-9;
@@ -22,6 +36,8 @@ interface Section {
   id: string;
   /** Null for a point. */
   wire: { ref: string; handle: ShapeHandle } | null;
+  /** The frame the section is drawn in: its sketch's, or a face's own plane's; absent for a point or a curved face. */
+  frame?: SectionFrame;
   vertex?: ShapeHandle;
   /** The `src` items of what an edge of the wire stands for. */
   segment: (edge: ShapeKey) => readonly SrcFact[];
@@ -38,6 +54,7 @@ function profileSection(ctx: BuildContext, id: string, profiles: Json): Section 
   return {
     id,
     wire: { ref: adapter.addShape(handle, `section:${id}`), handle },
+    frame: { origin: profile.sketch.frame.origin, x: profile.sketch.frame.x, y: profile.sketch.frame.y },
     segment: (edge) => {
       const point = adapter.samplePoint(edge);
       if (!point) throw new FeaturePause('a section edge has no sample point');
@@ -54,9 +71,19 @@ function faceSection(ctx: BuildContext, id: string, ref: Json): Section {
   if (found.length !== 1 || face?.kind !== 'face')
     throw new FeaturePause('a loft section names something that is not a face');
   const handle = k.outerWire(adapter.handleOf(face.key));
+  const plane = k.surfaceData(adapter.handleOf(face.key));
   return {
     id,
     wire: { ref: adapter.addShape(handle, `section:${id}`), handle },
+    ...(plane.kind === 'plane'
+      ? {
+          frame: {
+            origin: v3(plane.location),
+            x: v3(plane.xDirection),
+            y: cross(v3(plane.normal), v3(plane.xDirection)),
+          },
+        }
+      : {}),
     segment: (edge) => [{ entity: adapter.keyIn(face.body, adapter.handleOf(edge)) }],
     source: [{ entity: face.key }],
   };
@@ -107,6 +134,84 @@ export function touching(
   return list.flatMap((face, i) => (near.has(Math.floor(i / size)) ? [{ face, ordinal: i % size }] : []));
 }
 
+/** Within this, of a unit normal's length, section planes are parallel. */
+const PARALLEL = 1e-9;
+/** Within this (mm), two edge ends meet. */
+const MEET = 1e-6;
+
+/** A wire's edges in order round it, each turned to run the way the loop does, with its start and a point partway along. */
+function chained(ctx: BuildContext, wire: ShapeHandle): { edge: ShapeHandle; from: V3; middle: V3 }[] | null {
+  const { kernel: k } = ctx.ev;
+  const edges = k.getSubShapes(wire, 'edge').map((edge) => {
+    const { first, last } = k.curveParameters(edge);
+    const [a, b] = [v3(k.curvePointAtParam(edge, first)), v3(k.curvePointAtParam(edge, last))];
+    const middle = v3(k.curvePointAtParam(edge, (first + last) / 2));
+    return k.shapeOrientation(edge) === 'reversed'
+      ? { edge, from: b, to: a, middle }
+      : { edge, from: a, to: b, middle };
+  });
+  const near = (p: V3, q: V3) => Math.hypot(...sub(p, q)) <= MEET;
+  const order: { edge: ShapeHandle; from: V3; middle: V3 }[] = [];
+  const left = [...edges];
+  let end: V3 | undefined;
+  while (left.length > 0) {
+    const i = end === undefined ? 0 : left.findIndex((e) => near(e.from, end as V3) || near(e.to, end as V3));
+    if (i < 0) return null;
+    const e = left.splice(i, 1)[0] as (typeof edges)[number];
+    if (end === undefined || near(e.from, end)) {
+      order.push(e);
+      end = e.to;
+    } else {
+      order.push({ edge: k.reverseShape(e.edge), from: e.to, middle: e.middle });
+      end = e.from;
+    }
+  }
+  return order;
+}
+
+/**
+ * The wires of open-loft sections on parallel planes, each rebuilt to start at the corner
+ * that pairs with the one before it as `matchLoops` matches them in their planes' own
+ * frames; null where the sections are not all such loops with the same number of edges,
+ * which the kernel pairs itself.
+ */
+function matchedWires(ctx: BuildContext, sections: readonly Section[]): ShapeHandle[] | null {
+  const { kernel: k } = ctx.ev;
+  const wired = sections.filter((s) => s.wire);
+  if (wired.length < 2) return null;
+  const loops: { edges: { edge: ShapeHandle; from: V3; middle: V3 }[]; loop: Loop }[] = [];
+  let reference: V3 | undefined;
+  for (const s of wired) {
+    if (!s.frame) return null;
+    const { origin, x } = s.frame;
+    let { y } = s.frame;
+    const normal = cross(x, y);
+    reference ??= normal;
+    const along = dot(normal, reference);
+    if (Math.abs(along) < 1 - PARALLEL) return null;
+    // A plane facing the other way reads the section mirrored; its frame is turned to face the first one's way.
+    if (along < 0) y = [-y[0], -y[1], -y[2]];
+    const flat = (p: V3): V2 => [dot(sub(p, origin), x), dot(sub(p, origin), y)];
+    const edges = chained(ctx, (s.wire as { handle: ShapeHandle }).handle);
+    if (!edges || (loops.length > 0 && edges.length !== (loops[0] as (typeof loops)[number]).edges.length)) return null;
+    loops.push({ edges, loop: { corners: edges.map((e) => flat(e.from)), between: edges.map((e) => flat(e.middle)) } });
+  }
+  const starts = matchLoops(loops.map((l) => l.loop));
+  return loops.map(({ edges }, i) => {
+    const { offset, reversed } = starts[i] as (typeof starts)[number];
+    const n = edges.length;
+    const ordered: ShapeHandle[] = [];
+    for (let j = 0; j < n; j++) {
+      ordered.push(
+        reversed
+          ? k.reverseShape((edges[(((offset - 1 - j) % n) + n) % n] as (typeof edges)[number]).edge)
+          : (edges[(offset + j) % n] as (typeof edges)[number]).edge,
+      );
+    }
+    return k.makeWire(ordered);
+  });
+}
+
 registerBuilder('core.loft', (ctx) => {
   const { inputs, id, ordinal } = ctx;
   const { kernel: k, adapter, names, values } = ctx.ev;
@@ -118,8 +223,18 @@ registerBuilder('core.loft', (ctx) => {
   if (sections.some((s, i) => !s.wire && ((i > 0 && i < sections.length - 1) || closed))) {
     throw new FeaturePause('a point only starts or ends a loft');
   }
+  if (!sections.some((s) => s.wire)) throw new FeaturePause('a loft has a section that is not a point');
+  // An open loft between loops of as many edges on parallel planes pairs them as each plane's frame reads them.
+  const matched = closed ? null : matchedWires(ctx, sections);
+  if (matched) {
+    let i = 0;
+    for (const s of sections) {
+      if (!s.wire) continue;
+      const handle = matched[i++] as ShapeHandle;
+      s.wire = { ref: adapter.addShape(handle, `section:${s.id}:matched`), handle };
+    }
+  }
   const wires = sections.flatMap((s) => (s.wire ? [s.wire] : []));
-  if (wires.length === 0) throw new FeaturePause('a loft has a section that is not a point');
   const handles = wires.map((w) => w.handle);
   // The kernel lines up a closed loft's sections edge by edge, and without that they can twist into a smaller solid.
   if (closed && new Set(handles.map((h) => k.getSubShapes(h, 'edge').length)).size > 1) {
@@ -139,6 +254,7 @@ registerBuilder('core.loft', (ctx) => {
       {
         ...(first.vertex === undefined ? {} : { start: first.vertex }),
         ...(last.vertex === undefined ? {} : { end: last.vertex }),
+        ...(matched ? { matched: true } : {}),
       },
     );
   } catch (e) {
