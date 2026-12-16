@@ -1560,7 +1560,10 @@ export class EvaluationService {
       }
       const points: number[] = [];
       const vertexKeys: number[] = [];
+      // A vertex only seams and degenerate edges meet (a sphere's pole) is no corner to draw or pick.
+      const edgesAt = new Map(adapter.topology(ref).vertices.map((v) => [v.vertex, v.edges]));
       for (const v of vertices) {
+        if (!(edgesAt.get(v) ?? []).some((e) => drawn.get(e) === true)) continue;
         const entity = state.get(v);
         if (!entity) plan.unnamedVertices.push(v);
         const at = entity ? adapter.measures(v).point : undefined;

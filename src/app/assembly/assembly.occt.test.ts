@@ -33,7 +33,7 @@ import { commitSolved } from './commit';
 import { addParameter, parametersOf, setParameterText } from '../parameters';
 import { followContextUpdates, inContextPick, contextsOf } from './contexts';
 import { buildDerive, newDeriveForm } from './derive';
-import { asBuiltOffset, jointCommands, jointEnd, newJointForm, jointsOf, readJoint } from './joints';
+import { asBuiltOffset, endFrame, jointCommands, jointEnd, newJointForm, jointsOf, readJoint } from './joints';
 import { writeMultiHole } from './multiHole';
 import { jointValues } from './pose';
 import { jointTimelineRows } from './jointActions';
@@ -708,6 +708,30 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
       a: { mode: 'axis', index: 0 },
       b: { mode: 'face', index: 1 },
     });
+
+    // A click on the modelled thread itself, a flank face or a helical edge, gives the thread's axis.
+    const nutDefinition = shown.parts[nut.id] as number;
+    const threadPick = async (kind: 'face' | 'edge') => {
+      for (const e of shown.entities) {
+        if (e?.kind !== kind || !('definition' in e.scope) || e.scope.definition !== nutDefinition) continue;
+        const m = (await s.client.properties(e.key))?.measures;
+        if ((kind === 'face' ? m?.surface : m?.curve) === 'freeform') return e.key;
+      }
+      throw new Error(`no freeform ${kind} on the nut`);
+    };
+    for (const kind of ['face', 'edge'] as const) {
+      const end = await jointEnd(s, { key: await threadPick(kind), instance: { assembly, index: 1 } }, 'Nut:1');
+      if ('problem' in end) throw new Error(end.problem);
+      expect(end).toMatchObject({ mode: 'axis', label: 'Axis of Nut:1' });
+      const [frame] = (await s.client.assemblyFrames?.(assembly, [endFrame(s.editor, end)])) ?? [];
+      if (!frame) throw new Error('the end does not resolve');
+      // On the nut's axis, which the joint above put on the block's: x = y = 0, along z.
+      expect(frame.position[0]).toBeCloseTo(0, 6);
+      expect(frame.position[1]).toBeCloseTo(0, 6);
+      // Its z along the axis, either way: the z component of the frame's z is ±1.
+      const [x, y] = frame.rotation as number[];
+      expect(Math.abs(1 - 2 * ((x as number) ** 2 + (y as number) ** 2))).toBeCloseTo(1, 6);
+    }
     s.dispose();
   });
 
@@ -873,6 +897,19 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     const shown = await settled(s);
     const top = faceOf(shown, plate.id, [10, 5, 50], [0, 0, -1]);
     const ball = faceOf(shown, head.id, [0, 0, 50], [0, 0, -1]);
+    // A sphere's poles, where only its seam meets, are no vertices to draw or pick.
+    const headDefinition = shown.definitions[shown.parts[head.id] as number];
+    expect(headDefinition?.bodies.flatMap((body) => [...body.mesh.vertices])).toEqual([]);
+    // A pick the build could not find on its own is refused in the panel, not left to fail when the joint builds.
+    const resolve = s.client.resolve.bind(s.client);
+    s.client.resolve = async (record, scope) => {
+      const found = await resolve(record, scope);
+      return found.outcome === 'same' ? { outcome: 'same', keys: [...found.keys, ...found.keys] } : found;
+    };
+    expect(await jointEnd(s, { key: ball, instance: { assembly, index: 1 } }, 'Head:1')).toEqual({
+      problem: 'That pick cannot be told apart from others; click another face, edge or vertex',
+    });
+    s.client.resolve = resolve;
     const a = await jointEnd(s, { key: top, instance: { assembly, index: 0 } }, 'Plate:1');
     const b = await jointEnd(s, { key: ball, instance: { assembly, index: 1 } }, 'Head:1');
     if ('problem' in a) throw new Error(a.problem);

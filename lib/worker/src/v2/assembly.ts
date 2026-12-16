@@ -451,9 +451,8 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
       const state = { ...(row.state as Record<string, number>), ...(own ? {} : (activeState?.[jid] ?? {})) };
       const rest = row.rest as Json;
       const target = (dof: string) => (dof.startsWith('r') ? ANGLE : LENGTH);
-      const start = dofs.map(
-        (dof) => state[dof] ?? (rest[dof] !== undefined ? values.number(rest[dof], target(dof)) : 0),
-      );
+      const atRest = (dof: string) => (rest[dof] !== undefined ? values.number(rest[dof], target(dof)) : 0);
+      const start = dofs.map((dof) => state[dof] ?? atRest(dof));
       const limits = dofs.map((dof): [number, number] | null => {
         const limit = (row.limits as Json)[dof] as Json | undefined;
         if (!limit || !('between' in limit)) return null;
@@ -474,7 +473,8 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
         start,
         limits,
         ...(held ? { held: true } : {}),
-        ...(from ? { from: dofs.map((dof, k) => from[dof] ?? (start[k] as number)) } : {}),
+        // A value the joint had none of before stood at rest.
+        ...(from ? { from: dofs.map((dof) => from[dof] ?? atRest(dof)) } : {}),
       });
       jointRows.push(row);
     } catch (e) {

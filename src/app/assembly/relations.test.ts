@@ -4,10 +4,12 @@ import { Docs } from '@tweakcad/worker/src/v2/assemblyDocs';
 import { assemblyOf, rowsOf } from './assembly';
 import { exprText } from '../modeling/feature';
 import {
+  followLink,
   linkOf,
   motionsOf,
   negatedRatio,
   newRelationForm,
+  ownLink,
   readRelation,
   relationCommands,
   reversed,
@@ -41,6 +43,27 @@ function written(editor: Editor, assembly: string, form: RelationForm): Json {
 }
 
 describe('Motion Link form', () => {
+  it('drives a screw by its turn or its slide, the other following through the link (Drive Joint)', () => {
+    const { editor, assembly, joints } = assemblyWith(['cylindrical', 'revolute']);
+    const [screw, hinge] = joints as [string, string];
+    expect(ownLink(editor.document, assembly, screw)).toBeNull();
+    written(editor, assembly, { first: turn(screw), second: slide(screw), ratio: '1.5 [mm/deg] / 360' });
+    const link = ownLink(editor.document, assembly, screw);
+    expect(link?.turn).toBe('rz');
+    expect(link?.slide).toBe('tz');
+    expect(link?.ratio).toBeCloseTo(1.5 / 360, 12);
+    expect(ownLink(editor.document, assembly, hinge)).toBeNull();
+    const at = { tz: '0', rz: '0' };
+    // A turn typed: the slide follows, and is the derived one.
+    expect(followLink(at, link, 'rz', '360')).toEqual({ values: { tz: '1.5', rz: '360' }, derived: 'tz' });
+    // A slide typed: the turn follows.
+    expect(followLink(at, link, 'tz', '-20')).toEqual({ values: { tz: '-20', rz: '-4800' }, derived: 'rz' });
+    // Text that is no number leaves the other where it is.
+    expect(followLink(at, link, 'rz', '1x')).toEqual({ values: { tz: '0', rz: '1x' }, derived: 'tz' });
+    // No link: the value alone changes.
+    expect(followLink({ rz: '0' }, null, 'rz', '90')).toEqual({ values: { rz: '90' }, derived: null });
+  });
+
   it("lists each joint's single turn and single slide as motions", () => {
     const { editor, assembly, joints } = assemblyWith(['rigid', 'revolute', 'slider', 'cylindrical', 'ball', 'planar']);
     const [, r, s, c, , p] = joints as [string, string, string, string, string, string];

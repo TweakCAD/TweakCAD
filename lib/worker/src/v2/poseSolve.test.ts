@@ -128,6 +128,61 @@ describe('the pose solve', () => {
     expect(stuck.values).toEqual([[0], [5]]);
   });
 
+  it('drives a held screw by either of its values, the link setting the other, and refuses a drive nothing can make', () => {
+    const drive = (start: number[], from: number[]) =>
+      solvePose({
+        bodies: [{ stored: IDENTITY, grounded: false }],
+        nodes: [{ body: 0, offset: IDENTITY }],
+        joints: [
+          {
+            id: 's',
+            dofs: ['tz', 'rz'],
+            a: { node: null, frame: IDENTITY },
+            b: { node: 0, frame: IDENTITY },
+            start,
+            limits: [null, null],
+            held: true,
+            from,
+          },
+        ],
+        relations: [{ id: 'lead', a: { joint: 0, dof: 1 }, b: { joint: 0, dof: 0 }, ratio: 1.5 / 360 }],
+      });
+    // The turn moved: the slide follows it.
+    let out = drive([0, 360], [0, 0]);
+    expect(out.unsatisfied).toEqual([]);
+    expect(out.values[0]?.[0]).toBeCloseTo(1.5, 12);
+    expect(out.values[0]?.[1]).toBeCloseTo(360, 12);
+    // The slide moved: the turn follows it.
+    out = drive([-20, 0], [0, 0]);
+    expect(out.unsatisfied).toEqual([]);
+    expect(out.values[0]?.[0]).toBeCloseTo(-20, 12);
+    expect(out.values[0]?.[1]).toBeCloseTo(-4800, 9);
+    // Both moved, against the link: no pose holds both, and the solve says so rather than staying put.
+    out = drive([-20, 360], [0, 0]);
+    expect(out.unsatisfied).toEqual(['lead']);
+    expect(out.values).toEqual([[-20, 360]]);
+
+    // A held joint geared to a locked one cannot move at all: reported, not left where it was as if driven.
+    const locked = solvePose({
+      bodies: [
+        { stored: IDENTITY, grounded: true },
+        { stored: IDENTITY, grounded: false },
+        { stored: IDENTITY, grounded: false },
+      ],
+      nodes: [0, 1, 2].map((body) => ({ body, offset: IDENTITY })),
+      joints: [
+        {
+          ...revolute('driven', { node: 0, frame: IDENTITY }, { node: 1, frame: IDENTITY }, 90),
+          held: true,
+          from: [0],
+        },
+        { ...revolute('locked', { node: 0, frame: IDENTITY }, { node: 2, frame: IDENTITY }, 0), held: true },
+      ],
+      relations: [{ id: 'gear', a: { joint: 0, dof: 0 }, b: { joint: 1, dof: 0 }, ratio: 2 }],
+    });
+    expect(locked.unsatisfied).toEqual(['gear']);
+  });
+
   it('drives a joint of a closed loop to the value held, the loop closing around it (a Scotch yoke)', () => {
     const r = Math.SQRT1_2;
     // z along the world's x, and x along the world's y.
