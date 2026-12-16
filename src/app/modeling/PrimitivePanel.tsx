@@ -50,6 +50,12 @@ import { H } from '../theme/hues';
 
 const SHAPES = Object.keys(SHAPE_FIELDS) as PrimitiveShape[];
 
+/** The position field a refusal names, by its index in the row (X, Y, Offset); null for another field. */
+function refusedAxis(field: string | null): number | null {
+  const i = field === null ? -1 : ['x', 'y', 'z'].indexOf(field);
+  return i < 0 ? null : i;
+}
+
 /** The panel kind of each shape's ribbon tool. */
 export const shapeOfKind = (kind: string): PrimitiveShape => SHAPES.find((s) => kind === `primitive.${s}`) ?? 'box';
 
@@ -297,6 +303,7 @@ export function PrimitivePanel(props: PanelProps) {
           unit="mm"
           onChange={(text) => set({ dims: { ...form.dims, [f.field]: text } })}
           onEnter={panel.confirm}
+          invalid={panel.errorField === f.field}
           autoFocus={i === 0 && !form.drawing}
         />
       ))}
@@ -308,6 +315,7 @@ export function PrimitivePanel(props: PanelProps) {
         <XyzRow
           {...POSITION_ROW}
           values={[form.x, form.y, form.z]}
+          invalid={refusedAxis(panel.errorField)}
           onChange={(i, text) => set(i === 0 ? { x: text } : i === 1 ? { y: text } : { z: text })}
           onEnter={panel.confirm}
         />
