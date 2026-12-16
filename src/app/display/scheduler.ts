@@ -45,8 +45,11 @@
  * A preview build stops being wanted when the panel's feature, as it
  * builds, is no longer in the document to show: the form changed (a newer
  * preview, or one that cannot build), or the panel was let go without
- * writing it (Cancel). A kernel call cannot be interrupted, so when such a
- * build has not ended `stopAfter` ms later the worker is restarted
+ * writing it (Cancel). It ends at its next feature boundary, keeping what it
+ * built. A kernel call cannot be interrupted, so when such a build has not
+ * ended a while later (`patience`: about as long as the feature building
+ * should still take, by the document's last build times, and no longer than
+ * a build afresh; `stopAfter` ms without times) the worker is restarted
  * (`Evaluator.restart`) and the newest document is built on the fresh one.
  * A panel whose OK wrote the feature as previewed waits for the build, which
  * the committed document takes over.
@@ -280,6 +283,8 @@ export class RebuildScheduler {
   private requested: Doc | null = null;
   /** The document the worker's kept evaluation is of, and the generation of its display; null when unknown. */
   private kept: { document: Doc; generation: number } | null = null;
+  /** The document the `committed` display was built from; null before the first. */
+  private committedDoc: Doc | null = null;
   /** Counts listings asked for; only the newest one is published. */
   private listings = 0;
   /** Listings in flight. */
@@ -297,6 +302,8 @@ export class RebuildScheduler {
   private current: Request | null = null;
   /** The feature the build in the worker reports it is building, while it builds features. */
   private building: StoppedAt | null = null;
+  /** When the feature `building` names started (`Date.now()`). */
+  private buildingSince = 0;
   /** Cancels the restart due once a build asked to stop has run on for `stopAfter`. */
   private stopTimer: (() => void) | null = null;
 
@@ -315,8 +322,10 @@ export class RebuildScheduler {
     private readonly after: After = pageTimer,
   ) {
     this.offProgress = evaluator.onProgress?.((p) => {
-      if (p.phase === 'building') this.building = { part: p.part, feature: p.feature, name: p.name };
-      else if (p.phase === 'placing' || p.phase === 'meshing') this.building = null;
+      if (p.phase === 'building') {
+        this.building = { part: p.part, feature: p.feature, name: p.name };
+        this.buildingSince = Date.now();
+      } else if (p.phase === 'placing' || p.phase === 'meshing') this.building = null;
       this.followStoppable();
       if (p.phase === 'built') this.built(p.part, p.bodies);
       else {
@@ -539,7 +548,32 @@ export class RebuildScheduler {
     this.requested = request.document;
     this.pending = request;
     this.startBusy();
+    this.showCommitted(request);
     if (!this.running) void this.drain();
+  }
+
+  /**
+   * Shows the `committed` display at once when `request` asks for the very
+   * document it was built from (a panel cancelled), rather than once a
+   * build still running, such as an abandoned preview, has ended. The
+   * request still builds, so the display's keys come to name the worker's
+   * evaluation; until then the scheduler is busy, as during any build.
+   */
+  private showCommitted(request: Request): void {
+    const state = this.store.getState();
+    const { document, revision, preview, candidate, stopped } = request;
+    if (preview || candidate || stopped || document !== this.committedDoc || !state.committed) return;
+    if (state.display === state.committed) return;
+    this.store.setState({
+      display: state.committed,
+      document,
+      revision,
+      error: null,
+      preview: false,
+      candidate: false,
+      stopped: null,
+      early: null,
+    });
   }
 
   private async drain(): Promise<void> {
@@ -594,6 +628,7 @@ export class RebuildScheduler {
           stopped: request.stopped ?? null,
         };
         this.store.setState(preview ? { ...shown, early: null } : { ...shown, committed: display, early: null });
+        if (!preview) this.committedDoc = document;
       } catch (e) {
         if (this.disposed || this.pending) continue;
         // A build stopped at a feature boundary failed at nothing; what comes next shows.
@@ -714,25 +749,47 @@ export class RebuildScheduler {
   /** Stops an abandoned preview build (`halt`). */
   private stopIfAbandoned(): void {
     if (this.stopTimer || !this.abandoned()) return;
-    this.halt(this.current, () => this.abandoned());
+    this.halt(this.current, () => this.abandoned(), false, this.patience(this.current));
+  }
+
+  /**
+   * How long an abandoned build may run on before the worker is restarted.
+   * A restart loses every evaluation the worker keeps, the committed one a
+   * Cancel or the next preview resumes from, so the next build starts
+   * afresh. By the document's last build times (`times`), the build is
+   * waited for: up to twice what it should have left (the feature running,
+   * and placing and meshing, which follow the last feature with no boundary
+   * to stop at), and no longer than that and a build afresh together, past
+   * which a restart costs less. Without times for the feature, `stopAfter`.
+   */
+  private patience(running: Request | null): number {
+    const id = running?.document.id;
+    const times = typeof id === 'string' ? this.times.get(id) : undefined;
+    const at = this.building;
+    const took = at ? times?.features[`${at.part}/${at.feature}`] : undefined;
+    if (!times || took === undefined) return this.stopAfter;
+    const afresh =
+      Object.values(times.features).reduce((sum, ms) => sum + ms, 0) + (times.placing ?? 0) + (times.meshing ?? 0);
+    const left = Math.max(0, took - (Date.now() - this.buildingSince)) + (times.placing ?? 0) + (times.meshing ?? 0);
+    return Math.max(this.stopAfter, Math.min(2 * left, left + afresh) + this.stopAfter);
   }
 
   /**
    * Ends the build `running`: the worker stops it at its next feature
-   * boundary and keeps what it built; if it is still running `stopAfter` ms
+   * boundary and keeps what it built; if it is still running `wait` ms
    * from now and `still` holds (a single long feature), the worker is
    * restarted. A worker that cannot stop a build is restarted at once when
    * `now` (Stop), and after the same wait otherwise, so a preview about to
    * end is not lost.
    */
-  private halt(running: Request | null, still: () => boolean, now = false): void {
+  private halt(running: Request | null, still: () => boolean, now = false, wait = this.stopAfter): void {
     if (!this.evaluator.stopBuild && now) {
       this.restartWorker();
       return;
     }
     this.evaluator.stopBuild?.();
     if (!this.evaluator.restart || this.stopTimer) return;
-    this.stopTimer = this.after(this.stopAfter, () => {
+    this.stopTimer = this.after(wait, () => {
       this.stopTimer = null;
       if (this.disposed || this.current !== running || !still()) return;
       this.restartWorker();

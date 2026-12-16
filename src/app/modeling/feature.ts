@@ -574,14 +574,44 @@ export function picksOf(set: unknown, label: string): PickedRef[] {
   return members.map((reference, i) => ({ reference, names: {}, label: `${label} ${i + 1}` }));
 }
 
+/** Whether two `side` lists agree: equal, or one of them empty (a pick that needed none). */
+function agree(a: unknown, b: unknown): boolean {
+  const empty = (v: unknown) => !Array.isArray(v) || v.length === 0;
+  return empty(a) || empty(b) || JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** The side of each split a `branch` list records, by the split's id. */
+function branchSides(branch: unknown): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!Array.isArray(branch)) return out;
+  for (const b of branch as { split?: { id?: unknown }; side?: unknown }[]) {
+    if (typeof b?.split?.id === 'string') out.set(b.split.id, JSON.stringify(b.side ?? []));
+  }
+  return out;
+}
+
+/** Whether two `branch` lists put the entity on the same side of every split both record. */
+function sameBranch(a: unknown, b: unknown): boolean {
+  const sb = branchSides(b);
+  for (const [split, side] of branchSides(a)) if (sb.has(split) && sb.get(split) !== side) return false;
+  return true;
+}
+
 /**
  * Whether two references name the same thing: entity records by their
  * finest name (two picks of one edge agree there even when written from
- * different evaluations), anything else by its JSON.
+ * different evaluations) and, for the pieces of a split, which share it,
+ * the side of each split and the sides each lies on, where both record
+ * them; anything else by its JSON.
  */
 export function sameReference(a: Json, b: Json): boolean {
   const fa = (at(a, 'entity', 'id') as unknown[] | undefined)?.at(-1);
   const fb = (at(b, 'entity', 'id') as unknown[] | undefined)?.at(-1);
-  if (typeof fa === 'string' || typeof fb === 'string') return fa === fb;
+  if (typeof fa === 'string' || typeof fb === 'string')
+    return (
+      fa === fb &&
+      sameBranch(at(a, 'entity', 'branch'), at(b, 'entity', 'branch')) &&
+      agree(at(a, 'entity', 'side'), at(b, 'entity', 'side'))
+    );
   return JSON.stringify(a) === JSON.stringify(b);
 }

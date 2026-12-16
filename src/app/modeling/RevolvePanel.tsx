@@ -24,6 +24,7 @@ import { panelStart, profileReferences, profilesSketch, toggleProfile } from './
 import { useProfileSketches } from './profileSketches';
 import { TARGET_PICKING, TargetBodies, toggleTarget } from './TargetBodies';
 import { useClicks, useFeaturePanel, usePicking, useShownPicks, useTreeClicks, type PanelSpec } from './usePanel';
+import type { SelectionItem } from '../selection';
 import { H } from '../theme/hues';
 
 const SPEC: PanelSpec<RevolveForm> = {
@@ -96,7 +97,7 @@ export function RevolvePanel(props: PanelProps) {
   usePicking(
     services,
     armed === 'axis'
-      ? { kinds: ['sketchCurve', 'edge', 'construction'], standardPlanes: false }
+      ? { kinds: ['sketchCurve', 'edge', 'constructionAxis'], standardPlanes: false }
       : armed === 'targets'
         ? TARGET_PICKING
         : { kinds: ['region'], standardPlanes: false },
@@ -105,19 +106,24 @@ export function RevolvePanel(props: PanelProps) {
   const targetRefs = form && form.operation !== 'new' ? form.targets.map((t) => t.reference) : [];
   useShownPicks(services, part, [...profileReferences(form?.profiles ?? []).refs, ...axisRef, ...targetRefs]);
 
+  /** The body a click or a browser row lands on, toggled in the targets (only added with `add`). */
+  const pickTarget = (item: SelectionItem, add = false) => {
+    if (!panel) return;
+    void toggleTarget(services, panel.target, item, add).then((r) => {
+      if ('hint' in r) setHint(r.hint);
+      else {
+        setHint(null);
+        panel.update((f) => ({ targets: r.toggle(f.targets) }));
+      }
+    });
+  };
   useClicks(
     services,
     viewport,
     (item) => {
       if (!panel || !part || !item || !('key' in item)) return;
       if (armed === 'targets') {
-        void toggleTarget(services, panel.target, item).then((r) => {
-          if ('hint' in r) setHint(r.hint);
-          else {
-            setHint(null);
-            panel.update((f) => ({ targets: r.toggle(f.targets) }));
-          }
-        });
+        pickTarget(item);
         return;
       }
       if (armed === 'profiles') {
@@ -147,8 +153,12 @@ export function RevolvePanel(props: PanelProps) {
     () => armed === 'profiles',
   );
 
-  // A standard axis clicked in the browser is the axis.
-  useTreeClicks(services, (item) => {
+  // A standard axis clicked in the browser is the axis; a body row is a target.
+  useTreeClicks(services, (item, add) => {
+    if (armed === 'targets' && 'key' in item) {
+      pickTarget(item, add);
+      return;
+    }
     if (!panel || !('datum' in item) || item.datum === 'origin') return;
     setHint(null);
     chooseAxis({ standard: item.datum });

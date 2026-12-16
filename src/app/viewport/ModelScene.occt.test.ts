@@ -12,6 +12,7 @@ import { OcctKernel } from 'occt-wasm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Docs } from '@tweakcad/worker/src/v2/assemblyDocs';
 import { DocBuilder } from '@tweakcad/worker/src/v2/docBuilder';
+import { fixedFrame } from '@tweakcad/worker/src/v2/primitivesDocs';
 import { EvaluationService } from '@tweakcad/worker/src/v2/service/service';
 import type { Display, PickTarget } from '@tweakcad/worker/src/v2/service/types';
 import { pickReference } from '../picking';
@@ -433,6 +434,34 @@ describe('ModelScene', { timeout: 60_000 }, () => {
 });
 
 describe('ModelScene framing a part with no bodies', { timeout: 60_000 }, () => {
+  it('picks through a construction plane to the profile behind it when only construction points are wanted', () => {
+    const d = new DocBuilder();
+    d.sketch('xy', (x) => x.rect(0, 0, 20, 20));
+    d.feature('core.constructionPlane', { frame: fixedFrame(d, [0, 0, 10]) });
+    d.feature('core.constructionPoint', { frame: fixedFrame(d, [5, 5, 20]) });
+    d.feature('core.constructionAxis', { frame: fixedFrame(d, [15, 5, 0]) });
+    const shown = service.evaluate(d.document());
+    expect(shown.pauses).toEqual([]);
+    const scene = new ModelScene();
+    scene.setDisplay(shown, { part: d.partId });
+    const kind = (x: number, y: number) => {
+      const item = scene.pick(ray([x, y, 100], [0, 0, -1]), 0.2);
+      return item && 'key' in item ? shown.entities[item.key]?.kind : null;
+    };
+    // Any construction output: the plane in front wins.
+    scene.setPickFilter(new Set(['region', 'construction']));
+    expect(kind(15, 15)).toBe('plane');
+    // Construction points only: the profile behind the plane, and the point itself.
+    scene.setPickFilter(new Set(['region', 'sketchPoint', 'vertex', 'constructionPoint']));
+    expect(kind(15, 15)).toBe('region');
+    expect(kind(5, 5)).toBe('point');
+    expect(kind(15, 5)).toBe('region');
+    // Construction axes only: the axis, and nothing for the plane.
+    scene.setPickFilter(new Set(['sketchCurve', 'edge', 'constructionAxis']));
+    expect(kind(15, 5)).toBe('axis');
+    expect(kind(15, 15)).toBe(null);
+  });
+
   it('draws construction and standard planes over a face they lie in, never fighting it for depth', () => {
     const d = new DocBuilder();
     const base = d.sketch('xy', (x) => x.rect(0, 0, 20, 20));
