@@ -294,6 +294,8 @@ interface Site {
   suppressed?: boolean | undefined;
   /** A table parameter's value or range bound. */
   table?: boolean | undefined;
+  /** An insertion override, which sees the table parameters of every part and assembly (6.4). */
+  insertion?: boolean | undefined;
 }
 
 /**
@@ -302,7 +304,8 @@ interface Site {
  * feature's value sees its own feature's values and earlier features', never
  * its own feature's measures; a `suppressed` flag sees none of its own
  * feature's values. A configuration override is judged in its target's
- * scope, an insertion or `vary` override where it is written. No cycle among
+ * scope, an insertion or `vary` override where it is written, an insertion
+ * override seeing the table parameters of every part and assembly too. No cycle among
  * one feature's values.
  */
 function checkVisibility(r: Reader, index: DocumentIndex): void {
@@ -324,7 +327,7 @@ function checkVisibility(r: Reader, index: DocumentIndex): void {
     }
     for (const id of refs.parameters) {
       const p = params.get(id);
-      if (p && p.scope.owner !== site.owner && p.scope.owner !== index.docId) {
+      if (p && !site.insertion && p.scope.owner !== site.owner && p.scope.owner !== index.docId) {
         r.diagnostics.refuse('bad-value', path, `${id} is not in scope`);
       }
     }

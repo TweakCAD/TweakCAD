@@ -143,7 +143,8 @@ export function boundOverrides(
     const value = o.value as Json | undefined;
     const text = ((value?.def as Json | undefined)?.expr as Json | undefined)?.text;
     if (!value || typeof text !== 'string') return o;
-    return { ...o, value: { ...value, def: namesBound(doc, scope, text) } };
+    // An override names the host's parameters, its parts' and assemblies' among them (6.4).
+    return { ...o, value: { ...value, def: namesBound(doc, { ...scope, everyParameter: true }, text) } };
   });
 }
 

@@ -82,6 +82,44 @@ function host(designation?: string) {
 }
 
 describe('Edit Component', () => {
+  it("takes the host's parts' parameters in an override, as one list, a name two of them share refused", () => {
+    const { editor, part, embedded, width } = host();
+    // The host's Part 1 has pd 30 mm; a second part has pd and pe, so pd is two parts' and pe one's.
+    ok(addParameter(editor, { part }, 'pd', 'length', '30'));
+    const made = newAssemblyCommands(editor, 'Assembly 1', [part]);
+    run(editor, made.commands);
+    run(editor, insertComponentCommands(editor, embedded, { assembly: made.assembly }, []));
+    const instance = String((rowsOf(assemblyOf(editor.document, made.assembly), 'instances')[1] as Json).id);
+    const site: ComponentSite = { assembly: made.assembly, instance };
+    const edit = readComponentEdit(editor.document, site)!;
+    const resolved = (text: string) =>
+      resolvedValues(editor.document, site, { ...edit, values: { [width]: text } })[width];
+    expect(resolved('pd + 5')).toEqual({ ok: true, text: '35 mm' });
+    // The panel's check takes what the fields resolve, and still refuses a name the host lacks.
+    expect(editProblem(editor.document, site, { ...edit, values: { [width]: 'pd + 1' } })).toBeNull();
+    expect(editProblem(editor.document, site, { ...edit, values: { [width]: 'zz' } })).toBe(
+      'width: zz is not a parameter or named value here',
+    );
+    run(editor, componentEditCommands(editor.document, site, { ...edit, values: { [width]: 'pd + 5' } }));
+    const row = rowsOf(assemblyOf(editor.document, made.assembly), 'instances')[1] as Json;
+    const pd = parametersOf(editor.document, { part }).find((q) => q.name === 'pd')!;
+    expect(((row.overrides as Json[])[0] as Json).value).toMatchObject({
+      def: { expr: { text: 'pd + 5 mm', refs: { pd: { parameter: { id: pd.id } } } } },
+    });
+    expect(readDocument(editor.document).refused).toBe(false);
+
+    const other = newDocument({ ids: seededIds(57), name: 'Other' });
+    const second = structuredClone((other.parts as Json[])[0] as Json);
+    second.id = editor.newId('part');
+    second.name = 'Part 2';
+    editor.store.replace({ ...editor.document, parts: [...(editor.document.parts as Json[]), second] } as Json);
+    ok(addParameter(editor, { part: second.id as string }, 'pd', 'length', '1'));
+    ok(addParameter(editor, { part: second.id as string }, 'pe', 'length', '7'));
+    expect(resolved('pe')).toEqual({ ok: true, text: '7 mm' });
+    expect(resolved('pd')).toMatchObject({ ok: false });
+    expect(editProblem(editor.document, site, { ...edit, values: { [width]: 'pd' } })).toMatch(/^width: /);
+  });
+
   it('reads and writes an instance placement as translation and rotation angles', () => {
     const { editor, part, embedded } = host();
     const made = newAssemblyCommands(editor, 'Assembly 1', [part]);

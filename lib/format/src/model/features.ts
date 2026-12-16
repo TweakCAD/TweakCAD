@@ -207,7 +207,8 @@ export function readOverride(
       // Evaluated where it is written: at the holding feature, or in the owner (6.4).
       const feature = holder.startsWith('feat_') ? holder : undefined;
       const target = typeof tp.id === 'string' ? tp.id : undefined;
-      values.hostDefs.push({ def: o.def, path: child(u.path, 'def'), scope: { owner, feature }, vary, target });
+      const scope = { owner, feature, ...(vary ? {} : { insertion: true }) };
+      values.hostDefs.push({ def: o.def, path: child(u.path, 'def'), scope, vary, target });
     }
     if (!r.idShape(tp.id, child(t.path, 'id'), kind === 'parameter' ? 'par' : 'val')) return null;
     return {

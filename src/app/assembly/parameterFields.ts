@@ -83,7 +83,8 @@ export type Resolved = { ok: true; text: string } | { ok: false; message: string
 
 /**
  * The first override whose text does not bind in the host, read in `scope`
- * as the overrides are written, led by its parameter's name and with the
+ * as the overrides are written (every part's and assembly's parameters
+ * seen, as `resolvedFields` sees them), led by its parameter's name and with the
  * cause in words ("width: zz is not a parameter or named value here"); null
  * when every one binds.
  */
@@ -94,7 +95,12 @@ export function overrideProblem(doc: Doc, edit: ParameterFields, scope: Expressi
     const id = String(((value.target as Json).parameter as Json).id);
     const p = pub.find((x) => x.id === id);
     if (!p) continue;
-    const bound = bindExpression(doc, scope, exprText(value), kindTarget(p.kind, p.options) as never);
+    const bound = bindExpression(
+      doc,
+      { ...scope, everyParameter: true },
+      exprText(value),
+      kindTarget(p.kind, p.options) as never,
+    );
     if (!bound.ok) return `${p.name}: ${bound.message.replace(/ at offset \d+$/, '')}`;
   }
   return null;
@@ -124,7 +130,7 @@ export function resolvedFields(
     if (!p) continue;
     const target = kindTarget(p.kind, p.options) as never;
     // Names are the host's, bound as the written override binds them; one the host does not have is said in words.
-    const bound = bindExpression(doc, scope, exprText(value), target);
+    const bound = bindExpression(doc, { ...scope, everyParameter: true }, exprText(value), target);
     if (!bound.ok) {
       out[id] = { ok: false, message: bound.message };
       continue;
