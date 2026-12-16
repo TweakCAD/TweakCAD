@@ -209,6 +209,10 @@ const api = {
     return (await service()).neighbours(key);
   },
 
+  async outerEdges(key: Key) {
+    return (await service()).outerEdges(key);
+  },
+
   async assemblyFrames(assembly: string, frames: Json[]) {
     return (await service()).assemblyFrames(assembly, frames);
   },

@@ -123,10 +123,7 @@ async function threadAxis(services: AppServices, item: SelectionItem, label: str
   if (!('key' in item) || !item.instance) return null;
   const picked = await services.pick(item);
   if (!picked || 'region' in picked) return null;
-  const onThread = Object.values(isPlainObject(picked.names) ? picked.names : {}).some(
-    (n) => isPlainObject(n) && THREAD_ROLES.has(String(n.role)),
-  );
-  if (!onThread) return null;
+  if (!threadNamed(picked.names)) return null;
   const display = services.display.getState().display;
   const info = display?.entities[item.key];
   if (!display || !info) return null;
@@ -152,6 +149,47 @@ async function threadAxis(services: AppServices, item: SelectionItem, label: str
     label: `Axis of ${label}`,
   };
 }
+
+/**
+ * The end a flat face gives where a modelled thread runs out through it (a
+ * threaded shaft's tip): its outer loop runs along the thread, which notches
+ * it, so its area's centre is off the thread's axis. The end is on the face
+ * at the centre of the largest round edge of that loop centred in its plane
+ * (the crest's or the root's arc), which is on the axis. Null for any other
+ * flat face.
+ */
+async function threadTip(services: AppServices, item: SelectionItem, label: string): Promise<JointEnd | null> {
+  if (!('key' in item) || !item.instance || !services.client.outerEdges || !services.client.neighbours) return null;
+  const plane = (await services.client.properties(item.key))?.measures;
+  if (!plane?.normal || !plane.centroid) return null;
+  let onThread = false;
+  let round: { key: number; radius: number } | null = null;
+  for (const edge of await services.client.outerEdges(item.key)) {
+    const circle = (await services.client.properties(edge))?.circle;
+    if (circle?.center && Math.abs(dot(sub(circle.center, plane.centroid), plane.normal)) < 1e-6)
+      if (!round || circle.radius > round.radius) round = { key: edge, radius: circle.radius };
+    for (const face of onThread ? [] : await services.client.neighbours(edge)) {
+      if (face === item.key) continue;
+      const other = await services.pick({ key: face, instance: item.instance });
+      if (other && !('region' in other) && threadNamed(other.names)) onThread = true;
+    }
+  }
+  if (!onThread || !round) return null;
+  const face = await services.pick(item);
+  const edge = await services.pick({ key: round.key, instance: item.instance });
+  if (!face || 'region' in face || !edge || 'region' in edge) return null;
+  return {
+    mode: 'circle',
+    supports: [face.reference, edge.reference],
+    names: { ...face.names, ...edge.names },
+    index: item.instance.index,
+    label: `Axis of ${label}`,
+  };
+}
+
+/** Whether a pick's names carry a modelled thread's role (9.4). */
+const threadNamed = (names: unknown): boolean =>
+  Object.values(isPlainObject(names) ? names : {}).some((n) => isPlainObject(n) && THREAD_ROLES.has(String(n.role)));
 
 /** A point on a face or edge, in its part's frame: a face's centre of mass, an edge's middle. */
 async function pointOf(services: AppServices, key: number): Promise<readonly number[] | null> {
@@ -207,6 +245,8 @@ async function pickedEnd(
     }
     const picked = await services.pick(item);
     if (!picked || 'region' in picked) return { problem: 'That face is no longer shown; click it again' };
+    const tip = await threadTip(services, item, label);
+    if (tip) return tip;
     // Attached to the face's centre, which the build finds again wherever the face goes.
     return { mode: 'face', supports: [picked.reference], names: picked.names, index, label: `Face of ${label}` };
   }
