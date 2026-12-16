@@ -18,6 +18,7 @@ import {
   defaults,
   isOverridden,
   ORIGIN,
+  editProblem,
   readComponentEdit,
   resolvedValues,
   type ComponentSite,
@@ -478,5 +479,26 @@ describe('Edit Component', () => {
     });
     run(editor, [{ type: 'replaceInput', feature: String(derive().id), pointer: '', with: built.inputs }]);
     expect(readDocument(editor.document).refused).toBe(false);
+  });
+
+  it('says in words, by the parameter, an override naming what the host does not have', () => {
+    const { editor, part, embedded, width } = host();
+    run(editor, insertComponentCommands(editor, embedded, { part }, []));
+    const derive = () => (((editor.document.parts as Json[])[0] as Json).timeline as Json[]).at(-1) as Json;
+    const site: ComponentSite = { feature: String(derive().id) };
+    const edit = readComponentEdit(editor.document, site)!;
+    expect(editProblem(editor.document, site, edit)).toBeNull();
+    const unknown = { ...edit, values: { ...edit.values, [width]: 'zz * 2' } };
+    expect(editProblem(editor.document, site, unknown)).toBe('width: zz is not a parameter or named value here');
+
+    // The Derive panel refuses it the same way, naming no offset.
+    const form = readDerive(editor.document, part, derive().inputs as Json)!;
+    const built = buildDerive(
+      editor.document,
+      { part, feature: String(derive().id), base: derive().inputs as Json },
+      { ...form, values: { ...form.values, [width]: 'zz * 2' } },
+      new ValueSlots(() => editor.newId('val'), derive().inputs as Json),
+    );
+    expect(built).toMatchObject({ ok: false, message: 'width: zz is not a parameter or named value here' });
   });
 });

@@ -19,6 +19,7 @@ import { candidateOf, writeSolved } from './commit';
 import {
   componentEditCommands,
   ORIGIN,
+  editProblem,
   readComponentEdit,
   resolvedValues,
   type ComponentEdit,
@@ -184,9 +185,22 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
   // A construction feature's row is the plane, axis or point it shows, taken as a click on it in the view.
   useTreeClicks(services, (item) => onClick(shownConstruction(services.display.getState().display, item)));
 
+  // An override naming what the host does not have, said in words; OK waits on it.
+  const problem = useMemo(
+    () => (site && edit ? editProblem(editor.document, site, edit) : null),
+    // `doc` reads it again when the host's parameters change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [editor, site, edit, doc],
+  );
+
   // The preview follows the fields, and the document, a moment after they change.
   useEffect(() => {
     if (!site || !edit) return;
+    // The footer says the problem over any earlier refusal.
+    if (problem) {
+      scheduler.setPreview(null);
+      return;
+    }
     const timer = setTimeout(() => {
       if (committing.current) return;
       const candidate = candidateOf(
@@ -197,7 +211,7 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
       scheduler.setPreview(candidate.ok ? candidate.doc : null);
     }, PREVIEW_DELAY);
     return () => clearTimeout(timer);
-  }, [site, edit, editor, scheduler, doc]);
+  }, [site, edit, editor, scheduler, doc, problem]);
   useEffect(() => () => scheduler.setPreview(null), [scheduler]);
 
   const resolved = useMemo(
@@ -208,7 +222,7 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
   if (!site || !edit) return null;
   const update = (patch: Partial<ComponentEdit>) => setEdit({ ...edit, ...patch });
   const confirm = () => {
-    if (committing.current) return;
+    if (committing.current || problem) return;
     const written = writeSolved(
       services,
       `Edit ${edit.label}`,
@@ -310,8 +324,8 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
         <div style={styles.empty}>This component has no public parameters.</div>
       )}
       <ComponentParameters fields={edit} resolved={resolved} autoFocus onChange={update} onEnter={confirm} />
-      <ErrorLine message={hint ?? error} />
-      <Actions onCancel={close} onOk={confirm} />
+      <ErrorLine message={hint ?? problem ?? error} />
+      <Actions onCancel={close} onOk={confirm} blocked={problem} />
     </PanelCard>
   );
 }
