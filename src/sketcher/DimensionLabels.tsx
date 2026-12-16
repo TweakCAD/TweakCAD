@@ -60,7 +60,7 @@ export function DimensionLabels({ session, project, onWheel }: DimensionLabelsPr
   }, []);
 
   return (
-    <div style={styles.overlay}>
+    <div style={styles.overlay} data-dimension-labels>
       {labels.map((label) => (
         <div
           key={label.id}
@@ -104,10 +104,41 @@ export function DimensionLabels({ session, project, onWheel }: DimensionLabelsPr
   );
 }
 
+/** A box's left and right edges on screen. */
+export interface Span {
+  left: number;
+  right: number;
+}
+
+/**
+ * How far to move a dimension's error box sideways so it lies within the
+ * view and clear of the palette beside it, the palette given when it is level
+ * with the box: left, never past the view's left edge, when the box runs
+ * under the palette or off the view's right edge.
+ */
+export function errorShift(box: Span, view: Span, palette: Span | null): number {
+  const right = Math.min(view.right, palette ? palette.left : Infinity) - 4;
+  return box.right > right ? Math.max(view.left - box.left, right - box.right) : 0;
+}
+
 function LabelEditor({ label, session, onClose }: { label: SketchLabel; session: SketchSession; onClose: () => void }) {
   const [text, setText] = useState(() => fieldText(label.expression, label.unit));
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const errorBox = useRef<HTMLDivElement>(null);
+
+  // The error box stays readable: moved left out from under the palette and back inside the view.
+  useLayoutEffect(() => {
+    const box = errorBox.current;
+    if (!box) return;
+    box.style.transform = '';
+    const at = box.getBoundingClientRect();
+    const view = box.closest('[data-dimension-labels]')?.getBoundingClientRect();
+    const palette = document.querySelector('[data-sketch-palette]')?.getBoundingClientRect();
+    const level = palette && palette.top < at.bottom && palette.bottom > at.top ? palette : null;
+    const shift = errorShift(at, view ?? { left: 0, right: window.innerWidth }, level);
+    if (shift !== 0) box.style.transform = `translateX(${shift}px)`;
+  }, [error]);
 
   useEffect(() => {
     input.current?.focus();
@@ -121,13 +152,18 @@ function LabelEditor({ label, session, onClose }: { label: SketchLabel; session:
   };
 
   return (
-    <div style={styles.inputWrap} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+    <div
+      style={{ ...styles.inputWrap, ...(error ? styles.inputWrapRefused : {}) }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+    >
       <input
         ref={input}
         type="text"
         value={text}
         spellCheck={false}
         aria-label="Dimension value"
+        aria-invalid={error !== null}
         onChange={(e) => {
           setText(e.target.value);
           setError(null);
@@ -142,7 +178,7 @@ function LabelEditor({ label, session, onClose }: { label: SketchLabel; session:
       />
       <span style={styles.unit}>{label.unit}</span>
       {error && (
-        <div style={styles.error} role="alert">
+        <div ref={errorBox} style={styles.error} role="alert">
           {error}
         </div>
       )}
@@ -179,8 +215,8 @@ const styles: Record<string, CSSProperties> = {
   labelHovered: { borderColor: H.red },
   labelSelected: { borderColor: T.warning, background: T.warningSoft },
   inputWrap: {
+    position: 'relative',
     display: 'flex',
-    flexWrap: 'wrap',
     alignItems: 'center',
     background: T.surface,
     border: `1.5px solid ${T.accentBright}`,
@@ -198,13 +234,21 @@ const styles: Record<string, CSSProperties> = {
     background: 'transparent',
     color: T.textStrong,
   },
+  inputWrapRefused: { border: `1.5px solid ${T.danger}` },
   unit: { fontSize: 10, color: T.textTertiary, paddingRight: 4 },
+  // Below the field, out of its row, so it never covers what was typed.
   error: {
-    flexBasis: '100%',
+    position: 'absolute',
+    top: 'calc(100% + 3px)',
+    left: 0,
+    width: 180,
     fontSize: 10,
     color: T.dangerStrong,
-    padding: '2px 4px',
-    maxWidth: 180,
+    background: T.surface,
+    border: `1px solid ${T.danger}`,
+    borderRadius: 4,
+    boxShadow: `0 4px 12px ${T.shadow}`,
+    padding: '3px 6px',
     whiteSpace: 'normal',
   },
 };
