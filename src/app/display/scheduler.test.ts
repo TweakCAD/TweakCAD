@@ -868,6 +868,129 @@ describe('Stop at a feature boundary', () => {
   });
 });
 
+describe('a preview abandoned inside a long feature', () => {
+  /** A worker whose build is inside one long feature: a stop is heard only when `boundary` ends it there. */
+  class LongFeature extends ReportingEvaluator {
+    stops = 0;
+    stopBuild(): void {
+      this.stops++;
+    }
+    boundary(): void {
+      this.calls.at(-1)?.reject(new BuildStopped());
+    }
+  }
+  const STOP_AFTER = 20;
+  /** Thread 1 (feat_b) took 4 s of a 5 s build, by the document's last build times. */
+  const timesFor = (doc: Doc) => {
+    const known = { features: { 'part_1/feat_a': 500, 'part_1/feat_b': 4000, 'part_1/feat_c': 100 }, meshing: 400 };
+    return { get: (id: string) => (id === doc.id ? known : undefined), set: () => undefined };
+  };
+  const edited = (doc: Doc): Doc => {
+    const part = (doc.parts as Json[])[0] as Json;
+    const timeline = (part.timeline as Json[]).map((f) => (f.id === 'feat_b' ? { ...f, inputs: { hand: 'left' } } : f));
+    return { ...doc, parts: [{ ...part, timeline }] } as Doc;
+  };
+  /** Shows `doc`, edits Thread 1 in its panel, and cancels while its preview is inside it. */
+  const cancelInside = async (scheduler: RebuildScheduler, evaluator: LongFeature, doc: Doc) => {
+    scheduler.attach(fixedSource(doc));
+    await evaluator.finish();
+    scheduler.setBefore({ part: 'part_1', feature: 'feat_b' });
+    scheduler.setPreview(edited(doc));
+    // The state before Thread 1 is shown first; then its preview builds.
+    await evaluator.finish();
+    expect(evaluator.calls.at(-1)?.options?.preview).toBe(true);
+    evaluator.building('feat_b', 'Thread 1');
+    scheduler.setBefore(null);
+    scheduler.setPreview(null);
+  };
+
+  it('Cancel waits for the feature rather than restart the worker, so the committed build is resumed, not built afresh', async () => {
+    const evaluator = new LongFeature();
+    const doc = threeFeatures();
+    const deadlines: { ms: number; fn: () => void }[] = [];
+    const after = (ms: number, fn: () => void) => {
+      deadlines.push({ ms, fn });
+      return () => undefined;
+    };
+    const scheduler = new RebuildScheduler(evaluator, undefined, {}, timesFor(doc), STOP_AFTER, after);
+    await cancelInside(scheduler, evaluator, doc);
+    expect(evaluator.stops).toBe(1);
+    // The restart is due only after twice what the build has left, Thread 1 and meshing (4.4 s), not after STOP_AFTER.
+    expect(deadlines).toHaveLength(1);
+    expect(deadlines[0]!.ms).toBeGreaterThan(8000);
+    expect(deadlines[0]!.ms).toBeLessThanOrEqual(2 * 4400 + STOP_AFTER);
+    // The feature ends, the build stops there, and the document as it was is asked of the same worker.
+    evaluator.boundary();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(evaluator.restarts).toBe(0);
+    expect(evaluator.calls.at(-1)?.doc).toBe(doc);
+    await evaluator.finish();
+    expect(scheduler.store.getState()).toMatchObject({ evaluating: false, preview: false, error: null });
+  });
+
+  it('Cancel shows the committed display at once, while the abandoned build runs on', async () => {
+    const evaluator = new LongFeature();
+    const doc = threeFeatures();
+    const scheduler = new RebuildScheduler(evaluator, undefined, {}, timesFor(doc), STOP_AFTER, () => () => undefined);
+    scheduler.attach(fixedSource(doc));
+    await evaluator.finish();
+    const committed = scheduler.store.getState().display;
+    scheduler.setBefore({ part: 'part_1', feature: 'feat_b' });
+    await evaluator.finish();
+    // The panel shows the state before Thread 1, not the committed model; then its preview builds.
+    expect(scheduler.store.getState()).toMatchObject({ preview: true });
+    expect(scheduler.store.getState().display).not.toBe(committed);
+    scheduler.setPreview(edited(doc));
+    expect(evaluator.calls.at(-1)?.options?.preview).toBe(true);
+    evaluator.building('feat_b', 'Thread 1');
+    scheduler.setBefore(null);
+    scheduler.setPreview(null);
+    expect(scheduler.store.getState()).toMatchObject({
+      display: committed,
+      document: doc,
+      preview: false,
+      evaluating: true,
+    });
+    // Once the feature ends, the committed document builds, and its display replaces the one kept.
+    evaluator.boundary();
+    await new Promise((r) => setTimeout(r, 0));
+    await evaluator.finish();
+    expect(scheduler.store.getState()).toMatchObject({ document: doc, preview: false, evaluating: false });
+    expect(scheduler.store.getState().committed).toBe(scheduler.store.getState().display);
+  });
+
+  it('a preview shows nothing early: only a document a committed display was built from does', async () => {
+    const evaluator = new LongFeature();
+    const doc = threeFeatures();
+    const scheduler = new RebuildScheduler(evaluator, undefined, {}, timesFor(doc), STOP_AFTER, () => () => undefined);
+    scheduler.attach(fixedSource(doc));
+    await evaluator.finish();
+    const committed = scheduler.store.getState().display;
+    scheduler.setPreview(edited(doc));
+    expect(scheduler.store.getState().display).toBe(committed);
+    await evaluator.finish();
+    const preview = scheduler.store.getState().display;
+    expect(preview).not.toBe(committed);
+    // Another preview keeps the one shown until it is built.
+    scheduler.setPreview(edited(edited(doc)));
+    expect(scheduler.store.getState().display).toBe(preview);
+  });
+
+  it('without build times, the worker is restarted after STOP_AFTER as before', async () => {
+    const evaluator = new LongFeature();
+    const doc = threeFeatures();
+    const deadlines: number[] = [];
+    const after = (ms: number) => {
+      deadlines.push(ms);
+      return () => undefined;
+    };
+    const none = { get: () => undefined, set: () => undefined };
+    const scheduler = new RebuildScheduler(evaluator, undefined, {}, none, STOP_AFTER, after);
+    await cancelInside(scheduler, evaluator, doc);
+    expect(deadlines).toEqual([STOP_AFTER]);
+  });
+});
+
 describe('Stop on a build of the document', () => {
   /** A scheduler that has shown `doc` once and is building `edited` now. */
   const building = async (evaluator: ReportingEvaluator) => {
