@@ -135,9 +135,10 @@ export interface AppServices {
   /**
    * The shown part or assembly as a file; empty when it shows nothing. An
    * assembly's purchased and reference parts go in as `include` says, by
-   * default as `defaultIncludes` gives for the format.
+   * default as `defaultIncludes` gives for the format. `bodies` (keys of
+   * the shown display) writes only those; all shown bodies by default.
    */
-  exportShown(format: ExportFormat, include?: ExportIncludes): Promise<Uint8Array>;
+  exportShown(format: ExportFormat, include?: ExportIncludes, bodies?: readonly Key[]): Promise<Uint8Array>;
   /** What an export of the shown part or assembly could leave out, once evaluation has settled. */
   exportChoices(): Promise<ExportChoices | null>;
   /** The document's bill of materials, once evaluation has settled. */
@@ -289,7 +290,7 @@ export async function bootApp(o: BootAppOptions): Promise<BootedApp> {
       // While a part is edited in an assembly's context, a pick on another instance goes through the part's context.
       return inContextPick(services, item, options);
     },
-    async exportShown(format, include = defaultIncludes(format)) {
+    async exportShown(format, include = defaultIncludes(format), bodies) {
       await settled();
       const doc = editor.document;
       const focus = app.getState().focus;
@@ -303,6 +304,7 @@ export async function bootApp(o: BootAppOptions): Promise<BootedApp> {
       return o.client.exportFile(format, scope, {
         name: typeof docName === 'string' ? docName : 'model',
         ...(leaveOut.length > 0 ? { leaveOut } : {}),
+        ...(bodies ? { bodies: [...bodies] } : {}),
       });
     },
     async exportChoices() {
