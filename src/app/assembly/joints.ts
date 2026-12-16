@@ -87,8 +87,82 @@ const sub = (a: readonly number[], b: readonly number[]): V3 => [
 const dot = (a: readonly number[], b: readonly number[]) =>
   (a[0] as number) * (b[0] as number) + (a[1] as number) * (b[1] as number) + (a[2] as number) * (b[2] as number);
 
-/** The joint end a click gives, or why it gives none. */
+/** The roles of a modelled thread's faces (9.4): a pick named by one lies on a thread, whose axis it gives. */
+const THREAD_ROLES = new Set(['flankLow', 'flankHigh', 'root', 'cover']);
+
+/**
+ * The joint end a click gives, or why it gives none. Every support it
+ * writes must name one entity of the assembly, as the build will look it
+ * up: a pick that names none or several (a sphere's pole, where seam edges
+ * meet) is refused here, not left to fail when the joint builds.
+ */
 export async function jointEnd(
+  services: AppServices,
+  item: SelectionItem,
+  label: string,
+): Promise<JointEnd | { problem: string }> {
+  const end = await pickedEnd(services, item, label);
+  if ('problem' in end || !('key' in item) || !item.instance) return end;
+  for (const support of end.supports) {
+    const record = isPlainObject(support) && isPlainObject(support.entity) ? support.entity : null;
+    if (!record) continue;
+    const found = await services.client.resolve(record as never, { assembly: item.instance.assembly });
+    if (found.outcome !== 'same' || found.keys.length !== 1)
+      return { problem: 'That pick cannot be told apart from others; click another face, edge or vertex' };
+  }
+  return end;
+}
+
+/**
+ * The axis of the modelled thread a face or edge lies on (a flank, a crest,
+ * a helical edge, the mouth's rim), as a plain hole gives its bore's axis:
+ * the axis of the thread's round patch nearest the click, so the end sits
+ * where it was clicked. Null for a pick not on a modelled thread.
+ */
+async function threadAxis(services: AppServices, item: SelectionItem, label: string): Promise<JointEnd | null> {
+  if (!('key' in item) || !item.instance) return null;
+  const picked = await services.pick(item);
+  if (!picked || 'region' in picked) return null;
+  const onThread = Object.values(isPlainObject(picked.names) ? picked.names : {}).some(
+    (n) => isPlainObject(n) && THREAD_ROLES.has(String(n.role)),
+  );
+  if (!onThread) return null;
+  const display = services.display.getState().display;
+  const info = display?.entities[item.key];
+  if (!display || !info) return null;
+  const at = await pointOf(services, item.key);
+  if (!at) return null;
+  let best: { key: number; d: number } | null = null;
+  for (const e of display.entities) {
+    if (e?.kind !== 'face' || e.feature !== info.feature || e.body !== info.body) continue;
+    if (JSON.stringify(e.scope) !== JSON.stringify(info.scope)) continue;
+    const m = (await services.client.properties(e.key))?.measures;
+    if (m?.surface !== 'cylinder' || !m.centroid) continue;
+    const d = Math.hypot(...sub(m.centroid, at));
+    if (!best || d < best.d) best = { key: e.key, d };
+  }
+  if (!best) return null;
+  const face = await services.pick({ key: best.key, instance: item.instance });
+  if (!face || 'region' in face) return null;
+  return {
+    mode: 'axis',
+    supports: [face.reference],
+    names: face.names,
+    index: item.instance.index,
+    label: `Axis of ${label}`,
+  };
+}
+
+/** A point on a face or edge, in its part's frame: a face's centre of mass, an edge's middle. */
+async function pointOf(services: AppServices, key: number): Promise<readonly number[] | null> {
+  // An edge's measures (9.7) carry its middle, or a closed one's centre; a face's its centre of mass.
+  const m = (await services.client.properties(key))?.measures as
+    { centroid?: number[]; midpoint?: number[]; center?: number[]; quarter?: number[] } | undefined;
+  return m?.centroid ?? m?.midpoint ?? m?.center ?? m?.quarter ?? null;
+}
+
+/** The joint end a click names, before it is checked to resolve. */
+async function pickedEnd(
   services: AppServices,
   item: SelectionItem,
   label: string,
@@ -124,10 +198,13 @@ export async function jointEnd(
       if (!picked || 'region' in picked) return { problem: 'That face is no longer shown; click it again' };
       return { mode: 'sphere', supports: [picked.reference], names: picked.names, index, label: `Centre of ${label}` };
     }
-    if (surface !== 'plane')
+    if (surface !== 'plane') {
+      const thread = await threadAxis(services, item, label);
+      if (thread) return thread;
       return {
         problem: 'This face is not flat, cylindrical, conical or spherical; click one that is, an edge or a vertex',
       };
+    }
     const picked = await services.pick(item);
     if (!picked || 'region' in picked) return { problem: 'That face is no longer shown; click it again' };
     // Attached to the face's centre, which the build finds again wherever the face goes.
@@ -147,8 +224,11 @@ export async function jointEnd(
     }
     // An arc's centre too, which its measures leave out.
     const centre = properties?.circle?.center;
-    if (!centre)
+    if (!centre) {
+      const thread = await threadAxis(services, item, label);
+      if (thread) return thread;
       return { problem: 'This edge is neither straight nor round; click a straight or round edge, or a face' };
+    }
     const faces = (await services.client.neighbours?.(item.key)) ?? [];
     let flat: number | null = null;
     for (const f of faces) {

@@ -1247,13 +1247,8 @@ function RibbonGroupView({
           {!menu ? (
             // Auto-collapse case (no explicit menu): show the group's real
             // ribbon buttons so the dropdown is always functional — never a
-            // dead/"disabled" menu. Clicking any tool closes the popover.
-            <div
-              style={{ display: 'flex', flexWrap: 'wrap', gap: 4, padding: 4, maxWidth: 232 }}
-              onClickCapture={onClose}
-            >
-              {children}
-            </div>
+            // dead/"disabled" menu.
+            <GroupButtons onClose={onClose}>{children}</GroupButtons>
           ) : (
             menu.map((item) => (
               <button
@@ -1288,6 +1283,18 @@ function RibbonGroupView({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * A group's own ribbon buttons in its dropdown. A click on one runs its tool, then closes the dropdown as it
+ * bubbles here: closed on the way down (capture), the dropdown would be gone before the button had its click.
+ */
+export function GroupButtons({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, padding: 4, maxWidth: 232 }} onClick={onClose}>
+      {children}
     </div>
   );
 }

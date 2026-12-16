@@ -12,6 +12,7 @@ import { negateExpression } from '@tweakcad/format';
 import { linkConflicts, type LinkTie } from '@tweakcad/worker/src/v2/linkChains';
 import { exprText } from '../modeling/feature';
 import { flagReader } from '../features';
+import { numberOf } from './joints';
 import {
   DOF_LABELS,
   JOINT_KINDS,
@@ -179,6 +180,42 @@ function linkTies(doc: Doc, assembly: string, except?: string): LinkTie[] {
     const { bound } = boundRatio(doc, assembly, link.kind, form);
     return bound.ok && typeof bound.stored === 'number' ? [tieOf(id, link, bound.stored)] : [];
   });
+}
+
+/** A link between a joint's own turn and slide (a screw), its ratio as it evaluates now (`slide = ratio × turn`). */
+export interface OwnLink {
+  turn: string;
+  slide: string;
+  ratio: number;
+}
+
+/** The link that ties `joint`'s own turn to its slide, if one does; null otherwise. */
+export function ownLink(doc: Doc, assembly: string, joint: string): OwnLink | null {
+  const tie = linkTies(doc, assembly).find((t) => t.a === `${joint}:r` && t.b === `${joint}:t`);
+  const row = rowsOf(assemblyOf(doc, assembly), 'joints').find((j) => j.id === joint);
+  const turn = dofOf(row?.kind, 'r');
+  const slide = dofOf(row?.kind, 't');
+  return tie && turn && slide ? { turn, slide, ratio: tie.ratio } : null;
+}
+
+/**
+ * Drive values with `dof` typed as `text`: the value the link ties it to
+ * follows, written as a number, and is the one `derived`. A text that is
+ * no number, or a slide on a link of ratio 0, leaves the other as it is.
+ */
+export function followLink(
+  values: Record<string, string>,
+  link: OwnLink | null,
+  dof: string,
+  text: string,
+): { values: Record<string, string>; derived: string | null } {
+  const next = { ...values, [dof]: text };
+  if (!link || (dof !== link.turn && dof !== link.slide)) return { values: next, derived: null };
+  const other = dof === link.turn ? link.slide : link.turn;
+  const n = numberOf(text);
+  if (n === null || (dof === link.slide && link.ratio === 0)) return { values: next, derived: other };
+  const follows = dof === link.turn ? link.ratio * n : n / link.ratio;
+  return { values: { ...next, [other]: String(Math.round(follows * 1e6) / 1e6 + 0) }, derived: other };
 }
 
 const number = (n: number) => String(Number(n.toPrecision(6)));

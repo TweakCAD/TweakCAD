@@ -30,7 +30,7 @@ import {
   type SweepOrientation,
 } from './sweep';
 import { TARGET_PICKING, TargetBodies, toggleTarget } from './TargetBodies';
-import { useClicks, useFeaturePanel, usePicking, useShownPicks, type PanelSpec } from './usePanel';
+import { useClicks, useFeaturePanel, usePicking, useShownPicks, useTreeClicks, type PanelSpec } from './usePanel';
 import { T } from '../theme/tokens';
 import { H } from '../theme/hues';
 
@@ -127,19 +127,29 @@ export function SweepPanel(props: PanelProps) {
     ...targetRefs,
   ]);
 
+  /** The body a click or a browser row lands on, toggled in the targets (only added with `add`). */
+  const pickTarget = (item: SelectionItem, add = false) => {
+    if (!panel) return;
+    void toggleTarget(services, panel.target, item, add).then((r) => {
+      if ('hint' in r) setHint(r.hint);
+      else {
+        setHint(null);
+        panel.update((f) => ({ targets: r.toggle(f.targets) }));
+      }
+    });
+  };
+  // A body row of the browser is a target.
+  useTreeClicks(services, (item, add) => {
+    if (armed === 'targets' && 'key' in item) pickTarget(item, add);
+  });
+
   useClicks(
     services,
     viewport,
     (item) => {
       if (!panel || !part || !item || !('key' in item)) return;
       if (armed === 'targets') {
-        void toggleTarget(services, panel.target, item).then((r) => {
-          if ('hint' in r) setHint(r.hint);
-          else {
-            setHint(null);
-            panel.update((f) => ({ targets: r.toggle(f.targets) }));
-          }
-        });
+        pickTarget(item);
         return;
       }
       if (armed === 'profiles') {

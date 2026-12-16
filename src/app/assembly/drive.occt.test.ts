@@ -3,7 +3,9 @@
  * driven joint, so a closed loop (a Scotch yoke) turns to each angle typed
  * and the rest follows; a value the loop cannot reach is refused in words
  * and nothing is written; a screw driven past the limit its motion link
- * carries over from the jaw stops there, and the panel says where.
+ * carries over from the jaw stops there, and the panel says where; a
+ * cylindrical joint a screw link ties drives by its turn or its slide, and
+ * a drive against the link is refused, naming it.
  */
 import { readFileSync } from 'node:fs';
 import { dirname, resolve as resolvePath } from 'node:path';
@@ -21,6 +23,7 @@ import { animationFrames, animationStep } from './jointActions';
 import { assemblyDisplay } from './focus';
 import { candidateOf, commitSolved, shownDisplay } from './commit';
 import { parametersOf, setParameterText } from '../parameters';
+import { Docs } from '@tweakcad/worker/src/v2/assemblyDocs';
 
 const FIXTURES = resolvePath(dirname(fileURLToPath(import.meta.url)), '../../../lib/testing/fixtures');
 let k: OcctKernel;
@@ -54,6 +57,11 @@ function client(): AppServiceClient {
 
 /** The app with a fixture document open, and its assembly's joints by kind and number ("slider 1"). */
 async function opened(file: string) {
+  return openedWith(JSON.parse(readFileSync(resolvePath(FIXTURES, file), 'utf8')) as Json);
+}
+
+/** The app with `doc` open, and its assembly's joints by kind and number. */
+async function openedWith(doc: Json) {
   const { services: s } = await bootApp({
     client: client(),
     workingCopy: new MemoryWorkingCopy(),
@@ -61,7 +69,7 @@ async function opened(file: string) {
     ids: seededIds(5),
     name: () => 'drive',
   });
-  s.editor.store.replace(JSON.parse(readFileSync(resolvePath(FIXTURES, file), 'utf8')) as Json);
+  s.editor.store.replace(doc);
   await shownDisplay(s);
   const assembly = ((s.editor.document.assemblies as Json[])[0] as Json).id as string;
   const joints = rowsOf(assemblyOf(s.editor.document, assembly), 'joints');
@@ -275,6 +283,43 @@ describe('Drive Joint', { timeout: 180_000 }, () => {
     expect(active()).toEqual({ current: {} });
     await shownDisplay(s);
     expect(shownOf(crank).rz).toBeCloseTo(100, 6);
+  });
+
+  it('drives a screw-linked cylindrical joint by its turn or its slide, and refuses a drive against the link', async () => {
+    const d = new Docs(7);
+    const frame = d.part('Frame');
+    const plate = frame.box('40 mm', '40 mm', '10 mm');
+    const bolt = d.part('Bolt');
+    const shank = bolt.box('6 mm', '6 mm', '40 mm');
+    const a = d.assembly('Screw');
+    const base = a.instance({ part: { id: frame.id } }, { grounded: true });
+    const screw = a.instance({ part: { id: bolt.id } }, { at: [50, 0, 0] });
+    const top = a.origin(d.planeFrame(d.faceThrough(base, plate, '+z')));
+    const foot = a.origin(d.planeFrame(d.faceThrough(screw, shank, '-z'), { flip: true }));
+    const cylindrical = a.joint('cylindrical', top, foot);
+    a.relation('screw', [cylindrical], '1.5 [mm/deg] / 360');
+    const { s, assembly } = await openedWith(d.document({ assembly: { id: a.id } }));
+    const drive = () => driveOf(s, assembly, cylindrical);
+    // A turn typed: the slide follows the link.
+    expect(
+      await commitSolved(s, 'Drive', driveCommands(cylindrical, { tz: 0, rz: 360 }), () => true, { drive: drive() }),
+    ).toEqual({ ok: true });
+    expect(stateOf(s, assembly, cylindrical).rz).toBeCloseTo(360, 6);
+    expect(stateOf(s, assembly, cylindrical).tz).toBeCloseTo(1.5, 6);
+    // A slide typed: the turn follows.
+    expect(
+      await commitSolved(s, 'Drive', driveCommands(cylindrical, { tz: -20, rz: 360 }), () => true, { drive: drive() }),
+    ).toEqual({ ok: true });
+    expect(stateOf(s, assembly, cylindrical).tz).toBeCloseTo(-20, 6);
+    expect(stateOf(s, assembly, cylindrical).rz).toBeCloseTo(-4800, 6);
+    // Both typed against the link: refused, naming it, and nothing is written.
+    expect(
+      await commitSolved(s, 'Drive', driveCommands(cylindrical, { tz: 0, rz: 90 }), () => true, { drive: drive() }),
+    ).toEqual({
+      ok: false,
+      message: 'Cylindrical 1 cannot reach 0 mm, 90°: Screw 1 ties its slide to its turn another way',
+    });
+    expect(stateOf(s, assembly, cylindrical).tz).toBeCloseTo(-20, 6);
   });
 
   it("stops the vise's screw where the jaw reaches its limit, and says so", async () => {

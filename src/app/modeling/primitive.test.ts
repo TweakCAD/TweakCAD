@@ -225,6 +225,32 @@ describe('a position field with a square root', () => {
     expect(built.message).toMatch(/^Y: sqrt cannot take a scalar of length: only an even power/);
     expect(built.message).not.toContain('vector');
     expect(built.message).not.toContain('offset');
-    expect(built.field).toBe('position');
+    expect(built.field).toBe('y');
+  });
+});
+
+describe('a size field that does not evaluate', () => {
+  const refusal = (shape: PrimitiveShape, dims: Record<string, string>) => {
+    const built = build(shape, dims);
+    if (built.ok) throw new Error('built');
+    return built;
+  };
+
+  it('names the field and marks it, as the position fields do', () => {
+    // width and height are lengths: their product is an area, and so is its square.
+    const height = refusal('cylinder', { height: 'sqrt(width^2 * height^2)' });
+    expect(height.message).toMatch(/^Height: /);
+    expect(height.message).not.toContain('offset');
+    expect(height.field).toBe('height');
+    const radius = refusal('cylinder', { radius: 'width * height' });
+    expect(radius.message).toMatch(/^Radius: /);
+    expect(radius.message).not.toContain('offset');
+    expect(radius.field).toBe('radius');
+    expect(refusal('torus', { minorRadius: 'nothing' })).toMatchObject({ field: 'minorRadius' });
+    expect(refusal('torus', { minorRadius: 'nothing' }).message).toMatch(/^Tube R: /);
+  });
+
+  it('says a field out of range once, by its name', () => {
+    expect(refusal('box', { width: '0' }).message).toBe('Width must be positive');
   });
 });

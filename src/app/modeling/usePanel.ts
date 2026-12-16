@@ -68,6 +68,8 @@ export interface FeaturePanel<F> {
   latest: React.RefObject<F>;
   update(patch: Partial<F> | ((f: F) => Partial<F>)): void;
   error: string | null;
+  /** The field the error is about, as the build names it, for the panel to mark; null when it names none. */
+  errorField: string | null;
   /** What the previewed feature built with that the user should know (a join that met no body), or null. */
   warning: string | null;
   setError(message: string | null): void;
@@ -114,7 +116,11 @@ export function useFeaturePanel<F>(
   }, []);
 
   const [form, setForm] = useState<F | null>(() => setup?.form ?? null);
-  const [error, setError] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<{ message: string; field: string | null } | null>(null);
+  const setError = useCallback(
+    (message: string | null) => setRefusal(message === null ? null : { message, field: null }),
+    [],
+  );
   // Read against the document the panel opened on, as the form was.
   const values = useMemo(
     () => new ValueSlots(() => editor.newId('val'), setup?.target.base, editor.document),
@@ -137,7 +143,7 @@ export function useFeaturePanel<F>(
     if (!built.ok) scheduler.setPreview(null);
     const timer = setTimeout(() => {
       if (!built.ok) {
-        setError(built.quiet ? null : built.message);
+        setRefusal(built.quiet ? null : { message: built.message, field: built.field ?? null });
         return;
       }
       const candidate = candidateFeature(editor.document, setup.target, spec.type, built, (kind) => editor.newId(kind));
@@ -161,7 +167,7 @@ export function useFeaturePanel<F>(
 
   const update = useCallback((patch: Partial<F> | ((f: F) => Partial<F>)) => {
     setForm((f) => (f === null ? f : { ...f, ...(typeof patch === 'function' ? patch(f) : patch) }));
-    setError(null);
+    setRefusal(null);
   }, []);
 
   // Whether the panel is still open when a reading OK waits for comes in.
@@ -182,7 +188,7 @@ export function useFeaturePanel<F>(
         hidden,
       );
       if (!built.ok) {
-        setError(built.message);
+        setRefusal({ message: built.message, field: built.field ?? null });
         return;
       }
       const result = writeFeature(editor, setup.target, spec.type, built, spec.baseName);
@@ -220,9 +226,10 @@ export function useFeaturePanel<F>(
     latest,
     update,
     warning: warningLine(warned),
-    error: error ?? pausedLine(paused),
+    error: refusal?.message ?? pausedLine(paused),
+    errorField: refusal?.field ?? null,
     setError,
-    blocked: check ?? error,
+    blocked: check ?? refusal?.message ?? null,
     confirm,
     values,
   };

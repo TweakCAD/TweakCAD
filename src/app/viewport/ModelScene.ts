@@ -96,7 +96,18 @@ const FADED_OPACITY = 0.3;
 
 /** What a pick can land on. */
 export type PickKind =
-  'face' | 'edge' | 'vertex' | 'sketchCurve' | 'sketchPoint' | 'region' | 'construction' | 'standard';
+  | 'face'
+  | 'edge'
+  | 'vertex'
+  | 'sketchCurve'
+  | 'sketchPoint'
+  | 'region'
+  | 'construction'
+  | 'standard'
+  /** Construction points alone: construction planes and axes neither pick nor stand in the way. */
+  | 'constructionPoint'
+  /** Construction axes alone. */
+  | 'constructionAxis';
 
 /** What picks land on when no panel narrows them: everything but body vertices, which a panel asks for. */
 export const ALL_PICKS: ReadonlySet<PickKind> = new Set<PickKind>([
@@ -137,7 +148,8 @@ type PickTag =
   | { kind: 'face'; mesh: BodyMesh; instance?: InstanceRef }
   | { kind: 'edge'; mesh: BodyMesh; instance?: InstanceRef }
   | { kind: 'vertex'; mesh: BodyMesh; instance?: InstanceRef }
-  | { kind: 'sketchCurve' | 'region' | 'construction'; key: Key; instance?: InstanceRef }
+  | { kind: 'sketchCurve' | 'region'; key: Key; instance?: InstanceRef }
+  | { kind: 'construction'; key: Key; shape: ConstructionDisplay['kind']; instance?: InstanceRef }
   | { kind: 'sketchPoint'; keys: Key[]; instance?: InstanceRef }
   | { kind: 'standard'; name: StandardPlane };
 
@@ -160,7 +172,7 @@ interface SketchEntry {
   points: THREE.PointsMaterial | null;
 }
 
-const PICK_ORDER: Record<PickKind, number> = {
+const PICK_ORDER: Record<PickTag['kind'], number> = {
   vertex: 0,
   sketchPoint: 0,
   sketchCurve: 1,
@@ -527,7 +539,7 @@ export class ModelScene {
 
   private buildConstruction(parent: THREE.Group, c: ConstructionDisplay, instance: InstanceRef | undefined): void {
     const matrix = frameMatrix(c.frame);
-    const tag = withInstance({ kind: 'construction', key: c.key }, instance) satisfies PickTag;
+    const tag = withInstance({ kind: 'construction', key: c.key, shape: c.kind }, instance) satisfies PickTag;
     const add = (object: THREE.Object3D, drawn: Drawn, pickable = true) => {
       object.applyMatrix4(matrix);
       object.visible = c.visible;
@@ -914,7 +926,7 @@ export class ModelScene {
     raycaster.params.Points = { threshold };
     const targets = [...this.pickables, ...this.standardMeshes.values()].filter((o) => {
       const tag = o.userData.pick as PickTag;
-      return this.filter.has(tag.kind) && shown(o);
+      return takes(this.filter, tag) && shown(o);
     });
     const clipping = this.clipping;
     const unclipped = (h: THREE.Intersection): boolean => {
@@ -984,7 +996,7 @@ export class ModelScene {
     raycaster.params.Points = { threshold };
     const targets = [...this.pickables, ...this.standardMeshes.values()].filter((o) => {
       const tag = o.userData.pick as PickTag;
-      return this.filter.has(tag.kind) && shown(o);
+      return takes(this.filter, tag) && shown(o);
     });
     const clipping = this.clipping;
     // A face turned away from the eye (the far side of a body) is under the ray too.
@@ -1421,6 +1433,16 @@ function sightPoint(h: THREE.Intersection): THREE.Vector3 {
   if (!(h.object instanceof THREE.Points) || typeof h.index !== 'number') return h.point;
   const position = h.object.geometry.getAttribute('position');
   return new THREE.Vector3().fromBufferAttribute(position, h.index).applyMatrix4(h.object.matrixWorld);
+}
+
+/** Whether a pick filter takes what a tag marks: its kind, or a construction output of the one shape it asks for. */
+function takes(filter: ReadonlySet<PickKind>, tag: PickTag): boolean {
+  if (filter.has(tag.kind)) return true;
+  if (tag.kind !== 'construction') return false;
+  return (
+    (tag.shape === 'point' && filter.has('constructionPoint')) ||
+    (tag.shape === 'axis' && filter.has('constructionAxis'))
+  );
 }
 
 function itemOf(tag: PickTag, h: THREE.Intersection): SelectionItem | null {

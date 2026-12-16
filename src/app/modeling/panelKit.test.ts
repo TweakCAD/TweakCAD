@@ -47,6 +47,18 @@ describe('panel layout', () => {
     expect(html).toContain('plane&#x27;s own axes');
   });
 
+  it('marks the one field a refusal names', () => {
+    const inputs = (invalid: number | null) =>
+      renderToStaticMarkup(
+        createElement(XyzRow, { ...POSITION_ROW, values: ['0', 'sqrt(w)', '0'], onChange: noop, invalid }),
+      )
+        .split('<input')
+        .slice(1);
+    const marked = inputs(1);
+    expect(marked.map((i) => i.includes('danger'))).toEqual([false, true, false]);
+    expect(inputs(null).some((i) => i.includes('danger'))).toBe(false);
+  });
+
   it('lets a dropdown take the row rather than truncating at a fixed width', () => {
     const html = renderToStaticMarkup(
       createElement(Select, {

@@ -4,7 +4,9 @@
  * it. The preview moves the instances as the solve places them, and OK
  * writes the joint's state and the pose. A value past a limit, the joint's
  * own or one a motion link carries over, stops at it, and the panel says
- * so; one the joints cannot all hold at is refused.
+ * so; one the joints cannot all hold at is refused. A joint whose turn and
+ * slide a screw link ties drives by either: the other follows as it is
+ * typed and shows as the linked one.
  */
 import { Gauge } from 'lucide-react';
 import type { PanelProps } from '../AppShell';
@@ -22,6 +24,7 @@ import {
 } from './assembly';
 import { assemblyDisplay } from './focus';
 import { numberOf } from './joints';
+import { followLink, ownLink, type OwnLink } from './relations';
 import { useAssemblyPanel, type AssemblyPanelSpec } from './usePanel';
 import { useSlice } from '../hooks';
 import { T } from '../theme/tokens';
@@ -30,6 +33,10 @@ import { H } from '../theme/hues';
 interface DriveForm {
   joint: string;
   values: Record<string, string>;
+  /** The screw link tying the joint's own turn and slide, if any. */
+  link: OwnLink | null;
+  /** The value the link sets from the other one typed. */
+  derived: string | null;
 }
 
 const SPEC: AssemblyPanelSpec<DriveForm> = {
@@ -42,9 +49,12 @@ const SPEC: AssemblyPanelSpec<DriveForm> = {
     if (!joint || jointLocked(services.editor.document, asm, joint.id as string)) return null;
     const solved = assemblyDisplay(services.display.getState().display, assembly)?.joints[joint.id as string] ?? {};
     const dofs = JOINT_KINDS[joint.kind as JointKind]?.dofs ?? [];
+    const link = ownLink(services.editor.document, assembly, joint.id as string);
     return {
       joint: joint.id as string,
       values: Object.fromEntries(dofs.map((d) => [d, String(Math.round((solved[d] ?? 0) * 1e6) / 1e6)])),
+      link,
+      derived: link?.slide ?? null,
     };
   },
   build(editor, assembly, form) {
@@ -94,11 +104,11 @@ export function DrivePanel(props: PanelProps) {
       {Object.entries(panel.form.values).map(([dof, text], i) => (
         <ExprField
           key={dof}
-          label={DOF_LABELS[dof] ?? dof}
+          label={`${DOF_LABELS[dof] ?? dof}${dof === panel.form.derived ? ' (linked)' : ''}`}
           value={text}
           unit={isTranslation(dof) ? 'mm' : '°'}
           autoFocus={i === 0}
-          onChange={(v) => panel.update((f) => ({ values: { ...f.values, [dof]: v } }))}
+          onChange={(v) => panel.update((f) => followLink(f.values, f.link, dof, v))}
           onEnter={panel.confirm}
         />
       ))}
