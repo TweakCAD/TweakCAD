@@ -13,6 +13,7 @@ export {
   resolve,
   writeRecord,
   containsInOrder,
+  namesDirectly,
   type EntityRecord,
   type RecordBranchEntry,
   type Resolution,

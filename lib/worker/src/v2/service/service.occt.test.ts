@@ -443,6 +443,43 @@ describe('a feature that leaves several solids in one shape', { timeout: 60_000 
     expect(hide(kept).visible).toBe(false);
   });
 
+  it("keeps a join's body shown when a split piece hidden before it merges in as an alias", () => {
+    // A bar cut through its middle: two pieces with one name, told apart by their side of the cut.
+    const d = new DocBuilder();
+    const bar = d.sketch('xy', (x) => x.rect(0, 0, 30, 10));
+    d.extrude({ sketch: bar.feature, profiles: [bar.region([1, 1])], sides: [{ distance: '10 mm' }] });
+    const slot = d.sketch('xy', (x) => x.rect(12, -5, 6, 20));
+    d.extrude({ sketch: slot.feature, profiles: [slot.region([15, 0])], sides: [{ distance: '10 mm' }], op: 'cut' });
+    const pieces = service.evaluate(d.document()).definitions[0]!.bodies;
+    expect(pieces).toHaveLength(2);
+    const left = pieces.find((b) => minX(b.mesh.positions) < 1)!;
+    const right = pieces.find((b) => b !== left)!;
+    const [hidden, shown] = [left, right].map((b) => service.pick({ key: b.key }) as PickedEntity);
+    // A plate across both joins them, the shown piece picked first.
+    const plate = d.sketch('xy', (x) => x.rect(5, 2, 20, 6));
+    d.extrude({ sketch: plate.feature, profiles: [plate.region([6, 3])], sides: [{ distance: '10 mm' }], op: 'join' });
+    const doc = d.document();
+    const part = (doc.parts as Json[])[0]!;
+    const timeline = part.timeline as Json[];
+    ((timeline[timeline.length - 1]!.inputs as Json).operation as Json).targets = {
+      bodies: { set: [shown!.reference, hidden!.reference] },
+    };
+    (part.attributes as Json[]).push({
+      id: d.id('attr'),
+      target: hidden!.reference,
+      properties: { visible: d.val('false') },
+    });
+    Object.assign(doc.names as Json, shown!.names, hidden!.names);
+    readsClean(doc);
+    const display = service.evaluate(doc);
+    expect(display.pauses).toEqual([]);
+    const [body, ...rest] = display.definitions[0]!.bodies;
+    expect(rest).toEqual([]);
+    // The join kept the shown piece's identity; the hidden piece's setting went with it.
+    expect(body!.id).toBe(right.id);
+    expect(body!.visible).toBe(true);
+  });
+
   it('joins all bodies but those it leaves out, and every body when none is', () => {
     const { d, doc } = twoSquares();
     const before = service.evaluate(doc).definitions[0]!.bodies;

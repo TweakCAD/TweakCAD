@@ -13,6 +13,7 @@
 import {
   ValuePause,
   finest,
+  namesDirectly,
   resolve,
   type EntityRecord,
   type NamedEntity,
@@ -139,7 +140,7 @@ export class PartStyles {
     if (found.outcome !== 'same') return;
     const hash = finest(record.id);
     for (const e of found.entities) {
-      if (e.ladder.includes(hash)) {
+      if (namesDirectly(record, e, this.state)) {
         this.direct.set(e.key, { ...this.direct.get(e.key), ...props });
         continue;
       }
