@@ -81,6 +81,25 @@ export function defaults(fields: ParameterFields): Pick<ParameterFields, 'values
 
 export type Resolved = { ok: true; text: string } | { ok: false; message: string };
 
+/**
+ * The first override whose text does not bind in the host, read in `scope`
+ * as the overrides are written, led by its parameter's name and with the
+ * cause in words ("width: zz is not a parameter or named value here"); null
+ * when every one binds.
+ */
+export function overrideProblem(doc: Doc, edit: ParameterFields, scope: ExpressionScope): string | null {
+  const pub = [...edit.params, ...edit.configurations.map((c) => c.input)];
+  for (const o of editOverrides(edit)) {
+    const value = o.value as Json;
+    const id = String(((value.target as Json).parameter as Json).id);
+    const p = pub.find((x) => x.id === id);
+    if (!p) continue;
+    const bound = bindExpression(doc, scope, exprText(value), kindTarget(p.kind, p.options) as never);
+    if (!bound.ok) return `${p.name}: ${bound.message.replace(/ at offset \d+$/, '')}`;
+  }
+  return null;
+}
+
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**

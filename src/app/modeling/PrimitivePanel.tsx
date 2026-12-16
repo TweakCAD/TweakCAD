@@ -21,7 +21,7 @@ import { STANDARD_FRAMES } from '../viewport/ModelScene';
 import { useArrowHandle } from './arrowHandle';
 import { OutlineLoop } from './outlineLoop';
 import { Actions, ErrorLine, ExprField, Note, PanelCard, PickList, Row, ToggleRow, XyzRow } from './panelKit';
-import { kindOf, pickFor, planeFrameOf } from './picks';
+import { kindOf, pickFor, planeFrameOf, shownConstruction } from './picks';
 import { TARGET_PICKING, TargetBodies, toggleTarget } from './TargetBodies';
 import {
   buildPrimitive,
@@ -257,7 +257,8 @@ export function PrimitivePanel(props: PanelProps) {
       : null;
   const dragging = useArrowHandle(viewport, arrow, (height) => panel?.update((f) => ({ dims: { ...f.dims, height } })));
   useClicks(services, viewport, onClick, dragging, onMove);
-  useTreeClicks(services, (item) => onClick(item));
+  // A construction feature's row is the plane, axis or point it shows, taken as a click on it in the view.
+  useTreeClicks(services, (item) => onClick(shownConstruction(services.display.getState().display, item)));
   if (!panel) return null;
   const { form } = panel;
   /** A field typed in: the base is placed from the fields, centred on a first click if there was one. */

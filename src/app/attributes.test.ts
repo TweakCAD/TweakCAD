@@ -4,10 +4,12 @@ import { Editor, seededIds, type Json } from '@tweakcad/editor';
 import { emptyPart, newDocument } from './document';
 import {
   ORIGIN_ITEMS,
+  attributeFor,
   bomOf,
   originShown,
   partHidden,
   setBom,
+  setColor,
   setOriginShown,
   setPartsVisible,
   setVisible,
@@ -147,5 +149,49 @@ describe('part visibility', () => {
     const before = editor.save();
     expect(setPartsVisible(editor, [part, 'part_none'], false).ok).toBe(false);
     expect(editor.save()).toBe(before);
+  });
+});
+
+describe('colours of split pieces', () => {
+  // Two pieces of one split body: the same names, either side of the split.
+  const [a, b, p, q] = [
+    '2zvpucxbvnzwyr6so47winlagm',
+    'dzbvbxw2of7nzwtcwvhl2gzhba',
+    'murcezws2xy6vo77zo5yzqusii',
+    'jv3ycuuuxnzucbm7l7gz3nynem',
+  ];
+  const piece = (sign: number): Json => ({
+    entity: {
+      id: [a, b],
+      branch: [
+        {
+          split: { id: 'feat_idipxwspelcgginyjm52ozj2jm' },
+          side: [
+            { of: p, sign: -1 },
+            { of: q, sign },
+          ],
+        },
+      ],
+      side: [],
+      nb: { set: [] },
+      n: 1,
+      snapshot: {},
+    },
+  });
+  const colorOf = (editor: Editor, part: string, reference: Json) => {
+    const v = (attributeFor(editor.document, part, { reference, names: {} })?.properties as Json | undefined)?.color as
+      Json | undefined;
+    return ((v?.def as Json | undefined)?.expr as Json | undefined)?.text;
+  };
+
+  it('keeps one colour for each piece, and recolours only the piece picked', () => {
+    const { editor, part } = setup();
+    expect(setColor(editor, part, { reference: piece(-1), names: {} }, '#FAFAFA').ok).toBe(true);
+    expect(setColor(editor, part, { reference: piece(1), names: {} }, '#43a047').ok).toBe(true);
+    expect(colorOf(editor, part, piece(-1))).toBe('"#fafafa"');
+    expect(colorOf(editor, part, piece(1))).toBe('"#43a047"');
+    expect(setColor(editor, part, { reference: piece(1), names: {} }, '#e53935').ok).toBe(true);
+    expect(colorOf(editor, part, piece(-1))).toBe('"#fafafa"');
+    expect(colorOf(editor, part, piece(1))).toBe('"#e53935"');
   });
 });

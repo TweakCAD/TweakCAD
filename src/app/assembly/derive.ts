@@ -26,7 +26,7 @@ import {
 import { vectorText } from '../modeling/hole';
 import { assembliesOf, libraryOf } from './assembly';
 import { boundOverrides, type DeriveOperation } from './library';
-import { editOverrides, parameterFields, type ParameterFields } from './parameterFields';
+import { editOverrides, overrideProblem, parameterFields, type ParameterFields } from './parameterFields';
 import { anglesOfRotationText, parseTriple, readPlacementText, rotationText, tidy } from './placement';
 import { componentDesignation } from './designation';
 
@@ -151,6 +151,9 @@ export function buildDerive(doc: Doc, target: FeatureTarget, form: DeriveForm, v
     if (!angles) return { ok: false, message: 'The rotation is three angles in degrees', field: 'angles' };
     if (angles.some((a) => a !== 0)) rotation = rotationText(angles);
   }
+  // An override naming what the part does not have is refused in words, by its parameter.
+  const problem = overrideProblem(doc, formParameters(doc, form), { part: target.part, feature: target.feature });
+  if (problem) return { ok: false, message: problem, field: 'values' };
   // Names in the fields are the part's parameters and named values.
   const path = form.place ? ['frame', 'attach', 'offset'] : ['frame', 'fixed', 'placement'];
   const offset = bindValue(
