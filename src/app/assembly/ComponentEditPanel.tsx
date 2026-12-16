@@ -38,7 +38,7 @@ import { usePlacementGizmo, type GizmoMode } from '../modeling/usePlacementGizmo
 import { anglesOf, parseTriple, placementOf, quaternionFromAngles, tidy } from './placement';
 import { clickedOffset, offsetOf, worldOf } from './facePlacement';
 import { usePlaneFrame } from '../modeling/PrimitivePanel';
-import { placeOn } from '../modeling/picks';
+import { placeOn, shownConstruction } from '../modeling/picks';
 import type { ViewportPointer } from '../viewport/Viewport';
 
 /** A gizmo's drag written to a field: to 0.01 mm or 0.01°. */
@@ -181,7 +181,8 @@ export function ComponentEditPanel({ services, request, close, viewport }: Panel
     }),
   );
   useClicks(services, viewport, onClick, dragging);
-  useTreeClicks(services, (item) => onClick(item));
+  // A construction feature's row is the plane, axis or point it shows, taken as a click on it in the view.
+  useTreeClicks(services, (item) => onClick(shownConstruction(services.display.getState().display, item)));
 
   // The preview follows the fields, and the document, a moment after they change.
   useEffect(() => {
