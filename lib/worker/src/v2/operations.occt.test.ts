@@ -3,8 +3,9 @@
  * build: an extrude, a revolve and a primitive intersecting the body they
  * meet, which keeps its identity; a cut or intersect from a sketch on the
  * block's top face, which pauses when it runs away from the block; a
- * symmetric extrude measured by its half; and extrudes along a vector and a
- * standard axis instead of the sketch normal.
+ * symmetric extrude measured by its half; extrudes along a vector and a
+ * standard axis instead of the sketch normal; and a join of a tool inside the
+ * body, or around it.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { OcctKernel } from 'occt-wasm';
@@ -278,5 +279,54 @@ describe('an extrude off the sketch normal', () => {
     expect(volume(ev, body)).toBeCloseTo(1000, 6);
     closeVec(bounds(ev, body).min, [0, 0, -10]);
     closeVec(bounds(ev, body).max, [10, 10, 0]);
+  });
+});
+
+describe('a join of a tool and a body one inside the other', () => {
+  /** A round extrude about the plane's normal, `length` long, centred on the origin. */
+  const rod = (d: DocBuilder, plane: 'xy' | 'yz', r: number, length: number, op: 'new' | 'join') => {
+    const s = d.sketch(plane, (x) => x.circle(0, 0, r));
+    d.extrude({
+      sketch: s.feature,
+      profiles: [s.region([0, 0])],
+      symmetric: { d: `${length} mm`, measure: 'total' },
+      op,
+    });
+  };
+  /** A screw about z: a Ø10 × 40 shaft joined to a Ø16 × 12 head, one body made by a join. */
+  const screw = (d: DocBuilder) => {
+    rod(d, 'xy', 5, 40, 'new');
+    rod(d, 'xy', 8, 12, 'join');
+  };
+  const screwVolume = Math.PI * (8 * 8 * 12 + 5 * 5 * 28);
+  /** A Ø6 bar across the head along x. */
+  const bar = (d: DocBuilder, length: number, op: 'new' | 'join') => rod(d, 'yz', 3, length, op);
+
+  it('joins a bar that lies inside the body, with no warning', () => {
+    const d = new DocBuilder();
+    screw(d);
+    bar(d, 10, 'join');
+    const ev = build(d);
+    expect(volume(ev, only(ev, d))).toBeCloseTo(screwVolume, 3);
+    expect(ev.warnings).toEqual([]);
+  });
+
+  it('joins a tool that holds the body inside it', () => {
+    const d = new DocBuilder();
+    bar(d, 4, 'new');
+    rod(d, 'xy', 1, 4, 'join');
+    rod(d, 'xy', 8, 12, 'join');
+    const ev = build(d);
+    expect(volume(ev, only(ev, d))).toBeCloseTo(Math.PI * 8 * 8 * 12, 3);
+    expect(ev.warnings).toEqual([]);
+  });
+
+  it('joins a bar that runs out of the body', () => {
+    const d = new DocBuilder();
+    screw(d);
+    bar(d, 60, 'join');
+    const ev = build(d);
+    expect(volume(ev, only(ev, d))).toBeGreaterThan(screwVolume);
+    expect(ev.warnings).toEqual([]);
   });
 });
