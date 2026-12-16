@@ -172,6 +172,7 @@ export function XyzRow({
   unit,
   title,
   axes = ['X', 'Y', 'Z'],
+  invalid = null,
 }: {
   label: string;
   values: readonly [string, string, string];
@@ -181,6 +182,8 @@ export function XyzRow({
   title?: string;
   /** What each field is named beside it and to a screen reader. */
   axes?: readonly [string, string, string];
+  /** The field marked as refused, by its index; null for none. */
+  invalid?: number | null;
 }) {
   return (
     <div style={styles.section}>
@@ -202,7 +205,13 @@ export function XyzRow({
                   onEnter();
                 }
               }}
-              style={{ ...styles.input, width: '100%', padding: '0 5px', fontSize: 12 }}
+              style={{
+                ...styles.input,
+                width: '100%',
+                padding: '0 5px',
+                fontSize: 12,
+                ...(invalid === i ? { borderColor: T.danger } : {}),
+              }}
             />
           </span>
         ))}

@@ -35,7 +35,7 @@ import { bodiesOf, findFeature, partOf, partOfFeature } from '../features';
 import { useDocument, useSlice } from '../hooks';
 import { standsBefore } from './BodyPanels';
 import { leaveHiddenOut, useHiddenBodies } from './hiddenBodies';
-import { keysOf, pausedLine, useBeforeState, warningLine } from './usePanel';
+import { keysOf, pausedLine, useBeforeState, useTreeClicks, warningLine } from './usePanel';
 import { isPickedRegion } from '../picking';
 import type { SelectionItem } from '../selection';
 import type { Viewport } from '../viewport/Viewport';
@@ -373,9 +373,9 @@ export function ExtrudePanel({ services, request, viewport, close }: PanelProps)
   );
 
   const pickTarget = useCallback(
-    async (item: SelectionItem | null) => {
+    async (item: SelectionItem | null, add = false) => {
       if (!setup || !item) return;
-      const r = await toggleTarget(services, setup.target, item);
+      const r = await toggleTarget(services, setup.target, item, add);
       if ('hint' in r) setHint(r.hint);
       else {
         setHint(null);
@@ -384,6 +384,11 @@ export function ExtrudePanel({ services, request, viewport, close }: PanelProps)
     },
     [setup, services],
   );
+
+  // A body row of the browser is a target.
+  useTreeClicks(services, (item, add) => {
+    if (latest.current.armed === 'targets' && 'key' in item) void pickTarget(item, add);
+  });
 
   // The arrow that drags the first side's distance.
   const handle = useDistanceHandle(viewport, display, part, form, profiles, (distance) => {
