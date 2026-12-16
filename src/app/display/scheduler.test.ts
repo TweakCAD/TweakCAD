@@ -950,13 +950,72 @@ describe('a preview abandoned inside a long feature', () => {
       document: doc,
       preview: false,
       evaluating: true,
+      background: true,
     });
     // Once the feature ends, the committed document builds, and its display replaces the one kept.
     evaluator.boundary();
     await new Promise((r) => setTimeout(r, 0));
     await evaluator.finish();
-    expect(scheduler.store.getState()).toMatchObject({ document: doc, preview: false, evaluating: false });
+    expect(scheduler.store.getState()).toMatchObject({
+      document: doc,
+      preview: false,
+      evaluating: false,
+      background: false,
+    });
     expect(scheduler.store.getState().committed).toBe(scheduler.store.getState().display);
+  });
+
+  it('a newer form of the feature restarts the worker at once: it builds the feature again, and takes over only what is before it', async () => {
+    const evaluator = new LongFeature();
+    const doc = threeFeatures();
+    const deadlines: { ms: number; fn: () => void }[] = [];
+    const after = (ms: number, fn: () => void) => {
+      deadlines.push({ ms, fn });
+      return () => undefined;
+    };
+    const scheduler = new RebuildScheduler(evaluator, undefined, {}, timesFor(doc), STOP_AFTER, after);
+    scheduler.attach(fixedSource(doc));
+    await evaluator.finish();
+    scheduler.setBefore({ part: 'part_1', feature: 'feat_b' });
+    scheduler.setPreview(edited(doc));
+    await evaluator.finish();
+    evaluator.building('feat_b', 'Thread 1');
+    const newer = edited(doc);
+    const part = (newer.parts as Json[])[0] as Json;
+    (part.timeline as Json[])[1] = { ...((part.timeline as Json[])[1] as Json), inputs: { hand: 'left', size: 2 } };
+    scheduler.setPreview(newer);
+    expect(evaluator.stops).toBe(1);
+    // Thread 1 and meshing have 4.4 s left; a restart costs only feat_a, 0.5 s.
+    expect(deadlines.map((d) => d.ms)).toEqual([0]);
+    deadlines[0]!.fn();
+    expect(evaluator.restarts).toBe(1);
+  });
+
+  it('while Cancel waits for the feature, opening another panel restarts the worker at once', async () => {
+    const evaluator = new LongFeature();
+    const doc = threeFeatures();
+    const deadlines: { ms: number; fn: () => void; cleared: boolean }[] = [];
+    const after = (ms: number, fn: () => void) => {
+      const d = { ms, fn, cleared: false };
+      deadlines.push(d);
+      return () => {
+        d.cleared = true;
+      };
+    };
+    const scheduler = new RebuildScheduler(evaluator, undefined, {}, timesFor(doc), STOP_AFTER, after);
+    await cancelInside(scheduler, evaluator, doc);
+    expect(deadlines.map((d) => d.ms > 8000)).toEqual([true]);
+    expect(scheduler.store.getState().background).toBe(true);
+    // The panel of feat_a shows the part before it: nothing of the kept evaluation is taken over.
+    scheduler.setBefore({ part: 'part_1', feature: 'feat_a' });
+    expect(scheduler.store.getState().background).toBe(false);
+    expect(evaluator.stops).toBe(1);
+    expect(deadlines.map((d) => [d.ms > 8000 ? 'long' : d.ms, d.cleared])).toEqual([
+      ['long', true],
+      [0, false],
+    ]);
+    deadlines[1]!.fn();
+    expect(evaluator.restarts).toBe(1);
   });
 
   it('a preview shows nothing early: only a document a committed display was built from does', async () => {
