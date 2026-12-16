@@ -11,6 +11,7 @@
 import { isPlainObject } from '@tweakcad/format';
 import type { CommandResult, Doc, Editor, Json } from '@tweakcad/editor';
 import { partOf } from './features';
+import { sameReference } from './references';
 import type { StandardDatum, StandardPlane } from './selection';
 
 /** The swatches the body menu offers. */
@@ -54,8 +55,8 @@ export function attributeFor(doc: Doc, part: string, target: AttributeTarget): J
         ? target.reference.standard.name
         : undefined;
     if (standard !== undefined) return isPlainObject(t?.standard) && t.standard.name === standard;
-    const finest = finestOf(target.reference);
-    return finest !== undefined && finestOf(t) === finest;
+    // The pieces of a split share their names: a piece's attribute is told apart by the side of the split it lies on.
+    return finestOf(target.reference) !== undefined && t !== undefined && sameReference(t, target.reference);
   });
 }
 
