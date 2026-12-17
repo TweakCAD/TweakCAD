@@ -195,6 +195,26 @@ describe('parameters and placements', { timeout: 120_000 }, () => {
     });
   });
 
+  it('hides a Body that FreeCAD hides after another Body cut with it', async () => {
+    const imported = importFcstd(new Uint8Array(readFileSync(join(FIXTURES, 'boolean_bodies.FCStd'))), opts('cut'));
+    if (!imported.ok) throw new Error(imported.error);
+    const { document, steps, checks, styles } = imported.value;
+    await complete(document, steps, client, checks, styles);
+    expect((document.parts as Json[]).map((p) => p.name)).toEqual(['Tool', 'Body']);
+    const [tool, body] = (document.parts as Json[]).map((p) => p.id as string);
+    expect(document.root).toEqual({ part: { id: body } });
+    const shown = service
+      .evaluate(document)
+      .definitions.map((d) => [
+        d.part,
+        d.bodies.filter((b) => b.visible).map((b) => service.measure('volume', [b.key])),
+      ]);
+    expect(shown).toEqual([
+      [tool, []],
+      [body, [expect.objectContaining({ value: expect.closeTo(5000, 6) as number })]],
+    ]);
+  });
+
   it('places a Body by its containers, and again for a link to it', async () => {
     const imported = importFcstd(
       new Uint8Array(readFileSync(join(FIXTURES, 'part_container.FCStd'))),
@@ -268,7 +288,10 @@ describe('FreeCAD fixtures', { timeout: 120_000 }, () => {
       if (steps.some((s) => s.kind === 'locate'))
         expect(display.timing.resumed, JSON.stringify(display.timing.misses)).toBeGreaterThan(0);
       const want = freecad(bytes);
-      const got = measured(display);
+      // Every Body is measured, one the import hides too: with no attributes each part draws its bodies.
+      const drawn = structuredClone(document);
+      for (const p of drawn.parts as Json[]) p.attributes = [];
+      const got = measured(service.evaluate(drawn));
       expect(got).toHaveLength(want.length);
       want.forEach((w, i) => {
         const g = got[i] as (typeof got)[number];

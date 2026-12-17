@@ -1887,6 +1887,12 @@ export function convertDocument(doc: FcDocument, o: ConvertOptions): Conversion 
       message: `${joints.length === 1 ? 'a joint was' : `${joints.length} joints were`} left out: the parts come in where the assembly solved them`,
     });
   if (placed.length === 0) placed.push(...hidden);
+  // A document whose root is a part draws each of its parts: a Body nothing places is hidden there, as in FreeCAD.
+  const shownParts = new Set(placed.map((p) => p.part));
+  for (const body of bodies) {
+    const part = w.parts.find((p) => p.id === partOfBody.get(body.name));
+    if (part && !shownParts.has(part.id)) part.hidden = true;
+  }
   if (placed.length === 0)
     notes.push({
       severity: 'warning',
