@@ -36,7 +36,7 @@ import { buildDerive, newDeriveForm } from './derive';
 import { asBuiltOffset, endFrame, jointCommands, jointEnd, newJointForm, jointsOf, readJoint } from './joints';
 import { writeMultiHole } from './multiHole';
 import { jointValues } from './pose';
-import { jointTimelineRows } from './jointActions';
+import { editJoint, jointTimelineRows } from './jointActions';
 import { activePartOf, assemblyDisplay, inContextOf, instanceIndex, openedPartOf, partsBeside, shownOf } from './focus';
 import { activatePart, newPart, open } from './commands';
 import { planeProblem, sketchOn } from '../modeling/commands';
@@ -790,6 +790,55 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     expect(frame.position[0]).toBeCloseTo(0, 6);
     expect(frame.position[1]).toBeCloseTo(0, 6);
     expect(frame.position[2]).toBeCloseTo(10, 6);
+    s.dispose();
+  });
+
+  it('opens Edit Joint on a document just opened once its parts are placed, the joint read back', async () => {
+    const { s, base, arm, doc: plain } = await boot();
+    const made = newAssemblyCommands(s.editor, 'Assembly 1', [base]);
+    expect(await commitSolved(s, 'New Assembly', made.commands)).toEqual({ ok: true });
+    const assembly = made.assembly;
+    const row = instanceRow(
+      s.editor,
+      { part: { id: arm } },
+      { placement: { position: [100, 0, 0], rotation: [0, 0, 0, 1] } },
+    );
+    expect(
+      await commitSolved(s, 'Insert Arm', [{ type: 'addAssemblyRow', assembly, table: 'instances', row }]),
+    ).toEqual({ ok: true });
+    let d = await settled(s);
+    const a = await jointEnd(
+      s,
+      { key: faceOf(d, base, [10, 5, 50], [0, 0, -1]), instance: { assembly, index: 0 } },
+      'Base:1',
+    );
+    const b = await jointEnd(
+      s,
+      { key: faceOf(d, arm, [5, 2, -50], [0, 0, 1]), instance: { assembly, index: 1 } },
+      'Arm:1',
+    );
+    if ('problem' in a || 'problem' in b) throw new Error('no joint end');
+    const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'rigid', a, b });
+    if (!built.ok) throw new Error(built.message);
+    expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
+    const saved = structuredClone(s.editor.document);
+
+    // Another document shown, as after a fresh start; then the saved one opens and its parts are being placed.
+    s.editor.store.replace(plain);
+    await settled(s);
+    s.editor.store.replace(saved);
+    expect(s.scheduler.busy).toBe(true);
+    // Read now, the display shows no instance of the assembly to read the joint's ends against.
+    expect(readJoint(s.editor.document, s.display.getState().display, assembly, built.joint)).toBeNull();
+    editJoint(s, built.joint);
+    expect(s.app.getState().panel).toBeNull();
+    d = await settled(s);
+    expect(s.app.getState().panel).toMatchObject({ kind: 'assembly.joint', from: built.joint });
+    expect(readJoint(s.editor.document, d, assembly, built.joint)).toMatchObject({
+      kind: 'rigid',
+      a: { mode: 'face', index: 0 },
+      b: { mode: 'face', index: 1 },
+    });
     s.dispose();
   });
 
