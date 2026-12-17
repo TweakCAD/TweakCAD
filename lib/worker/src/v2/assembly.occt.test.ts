@@ -251,6 +251,30 @@ describe('insertion overrides', () => {
     expect(ev.parts.get(t.p.id)?.state.bodies.size).toBe(1);
   });
 
+  it("takes another part's parameter in an override only while no other part has its name, else pauses the instance", () => {
+    const t = plates();
+    // A second part whose pd sets the override; a third part gains a pd of its own.
+    const sizes = t.d.part('Sizes');
+    const pd = sizes.parameter('pd', '20 mm', false);
+    sizes.box('5 mm', '5 mm', '5 mm', [0, 0, 200]);
+    ((t.a.json.instances as Json[])[1] as Json).overrides = [t.d.override(t.width, 'pd', { pd })];
+    ((t.a.json.instances as Json[])[2] as Json).overrides = [];
+    const doc = () => t.d.document({ assembly: { id: t.a.id } });
+    let ev = evaluate(doc());
+    expect(ev.pauses).toEqual([]);
+    const asm = ev.assemblies.get(t.a.id) as AssemblyResult;
+    const body = (inst: string) =>
+      measures(ev, one(ev, asm, t.d.ref('body', t.box, 'body', [instanceStep(inst)], [indexItem(0) as Json]))).volume;
+    expect(body(t.wide)).toBeCloseTo(2000, 6);
+    const other = t.d.part('Other');
+    other.parameter('pd', '14 mm', false);
+    other.box('5 mm', '5 mm', '5 mm', [0, 0, 300]);
+    ev = evaluate(doc());
+    expect(ev.pauses).toEqual([
+      { feature: t.wide, message: 'an insertion override does not evaluate: pd is in Sizes and Other' },
+    ]);
+  });
+
   it('reports a feature that pauses in a variant on the host, through its instance, once per build', () => {
     const t = plates();
     // Both overriding instances share one build, in which a zero width pauses the box.

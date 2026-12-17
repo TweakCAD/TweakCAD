@@ -5,4 +5,11 @@ export { parseStrictJson, JsonSyntaxError, type ParsedJson } from './json';
 export { Reader, type Json } from './reader';
 export * as registries from './registries';
 export { jointDofs, SLIDE_AXES } from './registries';
+export {
+  parameterHolders,
+  sharedNameMessage,
+  sharedParameterProblem,
+  tableParameterOf,
+  type ParameterHolder,
+} from './hostParameters';
 export { manifestOf, manifestHash } from './manifest';

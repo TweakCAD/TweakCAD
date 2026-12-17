@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { OcctKernel } from 'occt-wasm';
-import { readDocument, writeRecord, type NamedEntity } from '@tweakcad/format';
+import { makeSet, readDocument, writeRecord, type NamedEntity } from '@tweakcad/format';
 import { DocBuilder } from './docBuilder';
 import { evaluateDocument, type Evaluation } from './evaluate';
 import type { Frame, Json } from './context';
@@ -326,6 +326,39 @@ describe('the midplane, faceAxis and center modes', () => {
     expect(wide?.normal).toEqual(close([1, 0, 0]));
     expect(ev.pauses).toEqual([{ feature: curved, message: expect.stringMatching(/not flat/) }]);
   });
+
+  it("puts a faceCenter frame on a threaded shaft's tip on the thread's axis, where the thread notches the tip", () => {
+    // A Ø10 × 20 shaft along z on (3, 4), its top at z 10, a modelled M10 thread over its whole length: the thread runs
+    // out through the top and notches it, so the area its outer loop bounds is centred off the axis.
+    const d = new DocBuilder();
+    cylinder(d, 5, 20, { at: [3, 4, 0] });
+    const wall = recordOf(d, (e, ev) => e.kind === 'face' && ev.adapter.measures(e.key).surface === 'cylinder');
+    d.feature('core.thread', {
+      faces: makeSet([wall]),
+      standard: d.val('"ISO metric"'),
+      designation: d.val('"M10"'),
+      class: d.val('"6g"'),
+      modelled: d.val('true'),
+      length: { full: {} },
+    });
+    const tip = recordOf(d, (e, ev) => {
+      if (e.kind !== 'face') return false;
+      const m = ev.adapter.measures(e.key);
+      return m.surface === 'plane' && Math.abs((m.centroid as number[])[2] - 10) < 1e-6;
+    });
+    const id = frameFeature(d, attach(d, 'faceCenter', [tip]));
+    const ev = run(d);
+    expect(ev.pauses).toEqual([]);
+    const part = ev.parts.get(d.partId);
+    const face = [...(part?.state.entities.values() ?? [])].find(
+      (e) => e.kind === 'face' && Math.abs((ev.adapter.measures(e.key).centroid as number[])[2] - 10) < 1e-6,
+    ) as NamedEntity;
+    const area = ev.adapter.outerCentroid(face.key);
+    expect(Math.hypot(area[0] - 3, area[1] - 4)).toBeGreaterThan(0.01);
+    const frame = part?.construction.get(id)?.frame;
+    expect(frame?.origin).toEqual(close([3, 4, 10]));
+    expect(frame?.normal).toEqual(close([0, 0, 1]));
+  }, 120_000);
 
   it('takes an arc as a point at its centre: a boss whose rim an arm joined over it cuts open', () => {
     const d = new DocBuilder();

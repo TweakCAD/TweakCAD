@@ -21,7 +21,7 @@ import { bootApp, type AppServiceClient, type AppServices } from '../services';
 import { MemoryWorkingCopy } from '../storage/workingCopy';
 import { assemblyOf, driveOutcome, positionRow, rowsOf } from './assembly';
 import { activatePosition } from './commands';
-import { animationFrames, animationStep, driveFrom } from './jointActions';
+import { animateJoint, animationFrames, animationStep, driveFrom } from './jointActions';
 import { assemblyDisplay } from './focus';
 import { candidateOf, commitSolved, shownDisplay } from './commit';
 import { parametersOf, setParameterText } from '../parameters';
@@ -377,6 +377,63 @@ describe('Drive Joint', { timeout: 180_000 }, () => {
     await shownDisplay(s);
     expect(missed.length).toBeGreaterThan(0);
     expect(missed.every((a) => Math.abs(a) < 34.7)).toBe(true);
+  });
+
+  it("animates a four-bar's crank through its limits on the branch it stands on, forward and back", async () => {
+    const { s, assembly, joint } = await opened('four-bar.cadjson');
+    const crank = joint('revolute', 1);
+    const rocker = joint('revolute', 3);
+    const p = parametersOf(s.editor.document, { document: true }).find((q) => q.name === 'b');
+    if (!p) throw new Error('no parameter b');
+    expect(setParameterText(s.editor, { document: true }, p, '95 mm').ok).toBe(true);
+    let shown = (await shownDisplay(s)) as Display;
+    const from = driveFrom(shown, s.editor.document, assembly, crank);
+    expect(
+      await commitSolved(s, 'Drive', driveCommands(crank, { rz: 90 }), () => true, {
+        drive: { assembly, joint: crank, from },
+      }),
+    ).toEqual({ ok: true });
+    // Limits 40°…320°, clear of the dead zone (within 34.62° of the ground line): every frame closes.
+    const ids = seededIds(41);
+    const value = (text: string) => ({ id: ids('val'), def: { expr: { grammar: 1, refs: {}, text } } });
+    const limits = { rz: { between: { min: value('40 deg'), max: value('320 deg') } } };
+    expect(
+      await commitSolved(s, 'Limits', [{ type: 'editAssemblyRow', row: crank, set: { limits } }], () => true),
+    ).toEqual({ ok: true });
+    shown = (await shownDisplay(s)) as Display;
+    const jointsOf = (d: Display | null) => assemblyDisplay(d, assembly)?.joints ?? {};
+    const start = jointsOf(shown)[rocker]?.rz as number;
+    // Each frame as the view shows it: the crank's angle and the rocker's.
+    const frames: { crank: number; rocker: number }[] = [];
+    const idle = s.scheduler.whenIdle.bind(s.scheduler);
+    s.scheduler.whenIdle = async () => {
+      await idle();
+      const d = s.display.getState().display;
+      const at = jointsOf(d);
+      if (assemblyDisplay(d, assembly)?.drive)
+        frames.push({ crank: at[crank]?.rz as number, rocker: at[rocker]?.rz as number });
+    };
+    await animateJoint(s, assembly, crank);
+    s.scheduler.whenIdle = idle;
+    expect(frames.length).toBeGreaterThan(20);
+    // One branch: from frame to frame (the crank steps 35° at most) the rocker moves at most about 40°, near the dead
+    // zone, never across to the mirrored pose about 180° away; it is back where it started at the end.
+    const turn = (a: number) => (((a % 360) + 540) % 360) - 180;
+    let last = start;
+    for (const f of frames) {
+      expect(Math.abs(turn(f.rocker - last))).toBeLessThan(60);
+      last = f.rocker;
+    }
+    expect(turn(last - start)).toBeCloseTo(0, 4);
+    // Going out and coming back, crank angles a few degrees apart put the rocker a few degrees apart.
+    let pairs = 0;
+    for (const [i, f] of frames.entries())
+      for (const g of frames.slice(i + 1))
+        if (Math.abs(f.crank - g.crank) < 5) {
+          pairs++;
+          expect(Math.abs(turn(f.rocker - g.rocker))).toBeLessThan(10);
+        }
+    expect(pairs).toBeGreaterThan(2);
   });
 
   it("stops the vise's screw where the jaw reaches its limit, and says so", async () => {

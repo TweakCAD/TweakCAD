@@ -11,7 +11,7 @@
  * once, a free slide 20 mm each way), then back to where it stood.
  */
 import { ValueEvaluator, isPlainObject } from '@tweakcad/format';
-import type { Doc, Json } from '@tweakcad/editor';
+import type { Doc, EditorCommand, Json } from '@tweakcad/editor';
 import type { Display, Drive } from '@tweakcad/worker/src/v2/service/types';
 import { flagReader, type FeatureRow } from '../features';
 import type { AppServices } from '../services';
@@ -200,7 +200,10 @@ export function driveFrom(
  * joint at the frame's values, and the drive that holds it there, stepped
  * from `from` (the last frame reached; by default where the joint stands in
  * the document) so a closed loop closes around it at each step and stays on
- * its branch. Null when the frame cannot be written.
+ * its branch. `pose`, the values every joint of the assembly showed at that
+ * frame, is where the other joints start from, so each frame closes from
+ * the last one's pose, not the document's. Null when the frame cannot be
+ * written.
  */
 export function animationStep(
   doc: Doc,
@@ -208,12 +211,26 @@ export function animationStep(
   joint: string,
   frame: Record<string, number>,
   from?: Record<string, number>,
+  pose?: Readonly<Record<string, Record<string, number>>>,
 ): { doc: Doc; drive: Drive } | null {
-  const row = rowsOf(assemblyOf(doc, assembly), 'joints').find((j) => j.id === joint);
-  const candidate = candidateOf(doc, [{ type: 'editAssemblyRow', row: joint, set: { state: frame } }]);
+  const rows = rowsOf(assemblyOf(doc, assembly), 'joints');
+  const row = rows.find((j) => j.id === joint);
+  const others: EditorCommand[] = rows.flatMap((j) => {
+    const state = pose?.[j.id as string];
+    return j.id === joint || !state || Object.keys(state).length === 0
+      ? []
+      : [{ type: 'editAssemblyRow' as const, row: j.id as string, set: { state: { ...state } } }];
+  });
+  const candidate = candidateOf(doc, [...others, { type: 'editAssemblyRow', row: joint, set: { state: frame } }]);
   if (!row || !candidate.ok) return null;
   const start = from ?? (isPlainObject(row.state) ? (row.state as Record<string, number>) : undefined);
   return { doc: candidate.doc, drive: { assembly, joint, ...(start ? { from: start } : {}) } };
+}
+
+/** The values every joint of `assembly` shows, by joint; undefined where nothing is shown. */
+function shownPose(display: Display | null, assembly: string): Record<string, Record<string, number>> | undefined {
+  const joints = assemblyDisplay(display, assembly)?.joints;
+  return joints ? Object.fromEntries(Object.entries(joints).map(([id, v]) => [id, { ...v }])) : undefined;
 }
 
 /** Plays a joint through its range in the view, writing nothing; a locked joint does not move. */
@@ -226,14 +243,20 @@ export async function animateJoint(services: AppServices, assembly: string, join
   if (dofs.length === 0) return;
   const at = assemblyDisplay(display.getState().display, assembly)?.joints[joint] ?? {};
   const limits = limitsOf(editor.document, row);
-  // Each frame steps on from the last one reached: a frame the loop cannot close at does not hold back the rest.
+  // Each frame steps on from the last one reached, every joint where that frame showed it, so the loop stays on its
+  // branch; a frame the loop cannot close at does not hold back the rest.
   let from = driveFrom(display.getState().display, editor.document, assembly, joint);
+  let pose = shownPose(display.getState().display, assembly);
   for (const frame of animationFrames(dofs, at, limits)) {
-    const step = animationStep(editor.document, assembly, joint, frame, from);
+    const step = animationStep(editor.document, assembly, joint, frame, from, pose);
     if (!step) break;
     scheduler.setPreview(step.doc, { drive: step.drive });
     await scheduler.whenIdle();
-    if (assemblyDisplay(display.getState().display, assembly)?.drive?.closed !== false) from = frame;
+    const shown = display.getState().display;
+    if (assemblyDisplay(shown, assembly)?.drive?.closed !== false) {
+      from = frame;
+      pose = shownPose(shown, assembly) ?? pose;
+    }
   }
   scheduler.setPreview(null);
 }
