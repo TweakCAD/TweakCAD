@@ -54,12 +54,13 @@
  * A panel whose OK wrote the feature as previewed waits for the build, which
  * the committed document takes over.
  *
- * A build of the editor's document can be stopped while it builds features
- * (`stop`, the build badge's Stop): the
- * worker is restarted and the document, kept as edited, is built only up to
- * the feature that was building. That feature and those after it in its
- * part pause as not computed (`stopped`), until the document is built again:
- * by an edit, an undo, or `recompute`.
+ * A build of the editor's document, or of the preview of a panel still
+ * open, can be stopped while it builds features (`stop`, the build badge's
+ * Stop): the worker is restarted and the document, kept as edited (the
+ * preview, its panel staying open), is built only up to the feature that was
+ * building. That feature and those after it in its part pause as not
+ * computed (`stopped`), until the document is built again: by an edit, an
+ * undo, a change of the panel's form, or `recompute`.
  */
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { canonicalize, type JsonValue } from '@tweakcad/format';
@@ -120,7 +121,7 @@ export interface DisplayState {
    * so far, to show until its display arrives (`earlyDisplay`); null otherwise.
    */
   early: EarlyParts | null;
-  /** True while a build of the editor's document is building its features, which `RebuildScheduler.stop` can end. */
+  /** True while a build of the editor's document, or of a panel's preview, is building its features, which `RebuildScheduler.stop` can end. */
   stoppable: boolean;
   /** The feature a stopped build was building, while the display shows the build stopped there; null otherwise. */
   stopped: StoppedAt | null;
@@ -694,9 +695,10 @@ export class RebuildScheduler {
   }
 
   /**
-   * Stops the build of the editor's document in the worker while it builds
-   * features (`stoppable`): the worker is restarted, and the document, as
-   * edited, is built up to the feature it was building, which with the
+   * Stops the build of the editor's document, or of an open panel's preview,
+   * in the worker while it builds features (`stoppable`): the worker is
+   * restarted, and the document, as edited (the preview, as the panel's form
+   * stands), is built up to the feature it was building, which with the
    * features after it in its part pauses as not computed. False when there
    * is no such build to stop.
    */
@@ -706,7 +708,7 @@ export class RebuildScheduler {
     if (!this.store.getState().stoppable || !running || !at || !this.evaluator.restart || !this.base) return false;
     // A build of the feature an open panel previews gives way to that preview, the form as it stands now.
     const scope = this.beforeScope;
-    if (this.previewDoc && scope && scope.part === at.part) {
+    if (!running.candidate && this.previewDoc && scope && scope.part === at.part) {
       const panelRow = rowOf(this.base.document, scope.part, scope.feature).index;
       if (panelRow >= 0 && panelRow === rowOf(this.base.document, at.part, at.feature).index) {
         const next = this.shown();
@@ -715,14 +717,15 @@ export class RebuildScheduler {
         return true;
       }
     }
+    // The preview of a panel still open stops as that preview, and the panel stays open on it.
+    const open = running.candidate && this.previewDoc !== null;
     // A preview OK has written is stopped as the editor's document it now is.
-    const source = running.candidate ? { ...this.base, preview: false } : { ...running };
+    const source = running.candidate && !open ? { ...this.base, preview: false } : { ...running };
     const { timeline, index } = rowOf(source.document, at.part, at.feature);
     if (index < 0) return false;
     this.enqueue({
+      ...source,
       document: withRollback(source.document, at.part, { before: { id: (timeline[index] as Json).id } }),
-      revision: source.revision,
-      preview: source.preview,
       stopped: at,
     });
     this.halt(running, () => true, true);
@@ -746,10 +749,9 @@ export class RebuildScheduler {
   /** Publishes whether Stop can end the build running now. */
   private followStoppable(): void {
     const running = this.current;
-    // A preview counts once OK has written it: the panel let go, and the editor's document holds it as it builds.
-    const committed =
-      running !== null && (!running.candidate || (!this.previewDoc && !this.beforeScope && !this.abandoned()));
-    const stoppable = this.evaluatingNow && committed && this.building !== null && this.evaluator.restart !== undefined;
+    // A preview counts while it is the one wanted: the panel's form as it stands, or what OK wrote.
+    const wanted = running !== null && (!running.candidate || !this.abandoned());
+    const stoppable = this.evaluatingNow && wanted && this.building !== null && this.evaluator.restart !== undefined;
     if (this.store.getState().stoppable !== stoppable) this.store.setState({ stoppable });
   }
 
