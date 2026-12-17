@@ -19,6 +19,7 @@ import {
   canonicalize,
   isNameHash,
   isPlainObject,
+  sharedParameterProblem,
   startFeature,
   withChain,
   type CopyStep,
@@ -251,11 +252,20 @@ function insertionResults(
   target: Json,
   overrides: readonly Json[],
   label: string,
+  owner: string,
 ): Map<string, ExprValue> {
   const out = new Map<string, ExprValue>();
+  const doc = documentOf(host);
   for (const o of overrides) {
     const v = o.value as Json | undefined;
     if (!v) throw new FeaturePause('an insertion sets only values');
+    // Another part's or assembly's parameter is seen only by a name no other one has (6.4), as an editor binds it.
+    const refs = ((v.def as Json | undefined)?.expr as Json | undefined)?.refs;
+    for (const ref of Object.values(isPlainObject(refs) ? refs : {})) {
+      const id = isPlainObject(ref) && isPlainObject(ref.parameter) ? ref.parameter.id : undefined;
+      const shared = typeof id === 'string' ? sharedParameterProblem(doc, id, owner) : null;
+      if (shared) throw new FeaturePause(`an insertion override does not evaluate: ${shared}`);
+    }
     const t = v.target as Json;
     const id = ((t.parameter ?? t.value) as Json).id as string;
     const row = findRow(target, id);
@@ -309,11 +319,18 @@ function inserted(host: Evaluation, of: Json): { doc: Json; docKey: string; kind
 
 /**
  * The build an insertion places: `of` is an instance's `of` or a derive's
- * `from`, `overrides` its insertion overrides, `label` the inserting row.
+ * `from`, `overrides` its insertion overrides, `label` the inserting row,
+ * `owner` the part or assembly it is written in.
  */
-export function variantOf(host: Evaluation, of: Json, overrides: readonly Json[], label: string): Variant {
+export function variantOf(
+  host: Evaluation,
+  of: Json,
+  overrides: readonly Json[],
+  label: string,
+  owner: string,
+): Variant {
   const target = inserted(host, of);
-  const fixed = insertionResults(host, target.doc, overrides, label);
+  const fixed = insertionResults(host, target.doc, overrides, label, owner);
   const s = session(host);
   const build = (ev: Evaluation): Placeable =>
     target.kind === 'part' ? ensurePart(ev, target.id) : ensureAssembly(ev, target.id);

@@ -89,7 +89,11 @@ function mirrorPlane(mirror: Json): Plane {
 
 registerBuilder('core.derive', (ctx) => {
   const { ev, part, inputs, id, ordinal } = ctx;
-  const variant = variantOf(ev, inputs.from as Json, inputs.overrides as Json[], id);
+  // The part the derive is written in, whose scope its overrides are read in.
+  const owner = ((documentOf(ev).parts as Json[] | undefined) ?? []).find((p) =>
+    ((p.timeline as Json[] | undefined) ?? []).some((f) => f.id === id),
+  );
+  const variant = variantOf(ev, inputs.from as Json, inputs.overrides as Json[], id, (owner?.id as string) ?? '');
   const source = variant.result;
   if (variant.kind === 'part') recordDeriveSource(part, id, source);
   const shapes = picked(ctx, source, inputs.items as Json);

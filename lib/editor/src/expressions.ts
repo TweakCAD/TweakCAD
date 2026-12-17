@@ -14,9 +14,11 @@ import {
   compileExpression,
   isPlainObject,
   numberNode,
+  parameterHolders,
   printExpression,
   printTreeOf,
   quantityOf,
+  sharedNameMessage,
   toStored,
   type CompiledExpression,
   type ExprRef,
@@ -141,7 +143,15 @@ export function bindExpression(doc: Doc, scope: ExpressionScope, text: string, t
       const unbound = e.kind === 'name' ? /^([A-Za-z_][A-Za-z0-9_]*) is not in refs$/.exec(e.detail)?.[1] : undefined;
       const ref = unbound === undefined ? undefined : visible.get(unbound);
       if (unbound === undefined || pass > 1000) return { ok: false, message: e.detail };
-      if (!ref) return { ok: false, message: `${unbound} is not a parameter or named value here` };
+      if (!ref) {
+        // A name several parts or assemblies have is said to be shared, not unknown (6.4).
+        const holders = scope.everyParameter ? parameterHolders(doc, unbound, scope.part) : [];
+        const message =
+          holders.length > 1
+            ? sharedNameMessage(unbound, holders)
+            : `${unbound} is not a parameter or named value here`;
+        return { ok: false, message };
+      }
       refs[unbound] = ref;
     }
   }

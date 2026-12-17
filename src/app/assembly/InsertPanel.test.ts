@@ -93,7 +93,8 @@ describe('Insert', () => {
     const built = INSERT_SPEC.build(editor, assembly, form(source));
     if (!built.ok) throw new Error(built.message);
     run(editor, built.commands);
-    INSERT_SPEC.after?.({ editor, app, selection: createSelectionStore() } as unknown as AppServices, built);
+    const scheduler = { busy: false };
+    INSERT_SPEC.after?.({ editor, app, scheduler, selection: createSelectionStore() } as unknown as AppServices, built);
     const row = (built.commands[0] as Extract<EditorCommand, { type: 'addAssemblyRow' }>).row;
     expect(app.getState().panel).toEqual({ kind: 'assembly.move', from: row.id });
   });

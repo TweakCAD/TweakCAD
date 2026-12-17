@@ -116,8 +116,11 @@ describe('Edit Component', () => {
     ok(addParameter(editor, { part: second.id as string }, 'pd', 'length', '1'));
     ok(addParameter(editor, { part: second.id as string }, 'pe', 'length', '7'));
     expect(resolved('pe')).toEqual({ ok: true, text: '7 mm' });
-    expect(resolved('pd')).toMatchObject({ ok: false });
-    expect(editProblem(editor.document, site, { ...edit, values: { [width]: 'pd' } })).toMatch(/^width: /);
+    // A shared name is said to be shared, by the parts that have it, not unknown.
+    expect(resolved('pd')).toEqual({ ok: false, message: 'pd is in Part 1 and Part 2' });
+    expect(editProblem(editor.document, site, { ...edit, values: { [width]: 'pd' } })).toBe(
+      'width: pd is in Part 1 and Part 2',
+    );
   });
 
   it('reads and writes an instance placement as translation and rotation angles', () => {

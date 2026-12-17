@@ -318,8 +318,20 @@ export function startAssemblyPanel(services: AppServices, kind: string, label: s
   if (!currentAssembly(services)) return warn(label, `Open an assembly to use ${label}`);
   if (inContextOf(services.editor.document, services.app.getState().focus))
     return warn(label, `Finish editing in place to use ${label}`);
-  if (services.app.getState().mode.kind === 'sketch') services.app.setState({ mode: { kind: 'model' } });
-  services.app.setState({ panel: { kind, ...(from ? { from } : {}) } });
+  const open = () => {
+    if (services.app.getState().mode.kind === 'sketch') services.app.setState({ mode: { kind: 'model' } });
+    services.app.setState({ panel: { kind, ...(from ? { from } : {}) } });
+  };
+  // A panel on an existing row reads it against the display: while a build is running (a document just opened, its
+  // parts still being placed), it opens once the document is shown, unless another panel has opened meanwhile.
+  if (!from || !services.scheduler.busy) {
+    open();
+    return { ok: true };
+  }
+  const document = services.editor.document;
+  void services.whenShown().then(() => {
+    if (services.editor.document === document && services.app.getState().panel === null) open();
+  });
   return { ok: true };
 }
 
