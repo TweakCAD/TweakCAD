@@ -420,6 +420,50 @@ describe('offset', () => {
     expect(t.session.getState().dof).not.toBeNull();
   });
 
+  it('offsets every side of a centre rectangle, past the corners its construction diagonal ends at', () => {
+    const t = openTestSession(gcs);
+    t.session.setTool('centerRectangle');
+    t.click(25, 20);
+    t.click(40, 30);
+    t.session.setSettings({ offset: 2 });
+    const inputs = use(t, 'offset', [[9.6, 20]], ok(t));
+    expect(kinds(inputs, 'constraints').filter((k) => k === 'offset')).toHaveLength(4);
+    const copies = rowsOf(inputs, 'curves').slice(-4);
+    const xs = copies.flatMap((l) => [xy(inputs, l.start)[0], xy(inputs, l.end)[0]]);
+    const ys = copies.flatMap((l) => [xy(inputs, l.start)[1], xy(inputs, l.end)[1]]);
+    expect([Math.min(...xs), Math.max(...xs)]).toEqual([expect.closeTo(8, 6), expect.closeTo(42, 6)]);
+    expect([Math.min(...ys), Math.max(...ys)]).toEqual([expect.closeTo(8, 6), expect.closeTo(32, 6)]);
+  });
+
+  it('offsets a closed outline whose corners construction lines also end at, and a construction curve alone', () => {
+    const t = openTestSession(gcs);
+    rectangle(t, [10, 10], [40, 30]);
+    // Two construction lines end at each bottom corner, as a star's tips share its construction pentagon.
+    t.session.setConstructionMode(true);
+    t.session.setTool('line');
+    for (const p of [
+      [10, 10],
+      [25, 0],
+      [40, 10],
+      [25, 45],
+      [10, 10],
+    ] as [number, number][])
+      t.click(...p);
+    t.key('Escape');
+    t.session.setConstructionMode(false);
+    const drawn = rowsOf(t.inputs(), 'curves').length;
+    t.session.setSettings({ offset: 2 });
+    let inputs = use(t, 'offset', [[25, 9.6]], ok(t));
+    expect(kinds(inputs, 'constraints').filter((k) => k === 'offset')).toHaveLength(4);
+    expect(rowsOf(inputs, 'curves')).toHaveLength(drawn + 4);
+    t.editor.undo();
+    // A construction line clicked: the construction chain, which the outline's sides don't part or join.
+    inputs = use(t, 'offset', [[17.5, 4.6]], ok(t));
+    const copies = rowsOf(inputs, 'curves').slice(drawn);
+    expect(copies).toHaveLength(4);
+    expect(copies.every((c) => JSON.stringify(c.construction).includes('true'))).toBe(true);
+  });
+
   it('offsets a circle inward', () => {
     const t = openTestSession(gcs);
     t.session.setTool('circle');
