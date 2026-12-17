@@ -232,6 +232,32 @@ describe('DocumentSession and the working copy', () => {
     expect(store.records.get('doc_2')?.name).toBe('Drawn');
     expect(autosave.getStatus().kind).toBe('saved');
   });
+
+  it('names the file last saved after Save As, with no edit after it, as a reload reads it', async () => {
+    const store = new MemoryWorkingCopy();
+    const editor = new Editor(newDocument({ ids, name: 'a' }));
+    const autosave = new Autosave(editor, store, null, { kind: 'unsaved' }, { debounceMs: 10, mintId: () => 'doc_1' });
+    autosave.attach();
+    const disk = new FakeDisk();
+    disk.nextSaveName = 'second.cadjson';
+    const session = new DocumentSession({ editor, disk, autosave, ids, newName: name });
+    session.openText(plateText(), { filename: 'first.cadjson', handle: null });
+    editor.dispatch({ type: 'renameDocument', name: 'Plate 2' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(store.records.get('doc_1')?.storage).toEqual({ kind: 'disk', filename: 'first.cadjson' });
+    expect(await session.saveAs()).toEqual({ ok: true });
+    await autosave.flushNow();
+    expect(store.records.get('doc_1')?.storage).toEqual({ kind: 'disk', filename: 'second.cadjson' });
+    expect(store.records.get('doc_1')?.text).toBe(editor.save());
+    const boot = await bootDocument({ workingCopy: store, localId: 'doc_1', reset: false, ids, name });
+    expect(boot.storage).toEqual({ kind: 'disk', filename: 'second.cadjson' });
+    expect(boot.notice?.message).toContain('"second.cadjson"');
+    // Saving again under the same name rewrites nothing.
+    const writes = vi.spyOn(store, 'put');
+    expect(await session.save()).toEqual({ ok: true });
+    await autosave.flushNow();
+    expect(writes).not.toHaveBeenCalled();
+  });
 });
 
 describe('DocumentSession', () => {
