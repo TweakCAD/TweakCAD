@@ -34,6 +34,11 @@ export {
   manifestHash,
   jointDofs,
   SLIDE_AXES,
+  parameterHolders,
+  sharedNameMessage,
+  sharedParameterProblem,
+  tableParameterOf,
+  type ParameterHolder,
 } from './model';
 export * from './expr';
 export * from './sketch';

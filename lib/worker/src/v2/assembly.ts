@@ -167,7 +167,7 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
     const inst = row.id as string;
     try {
       if (flag(row.suppressed)) continue;
-      const variant = variantOf(ev, row.of as Json, row.overrides as Json[], inst);
+      const variant = variantOf(ev, row.of as Json, row.overrides as Json[], inst, id);
       const steps = [instanceStep(inst)];
       const stored = readRigid(row.placement);
       add({
@@ -306,7 +306,7 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
             const rows = ((hand.opposite as Json).parts as Json[]) ?? [];
             const row = rows.find((r) => canonicalize(stepsOfPath(r.instance as Json)) === seed.key);
             if (!row) throw new FeaturePause('an opposite-hand mirror has no part for one of its instances');
-            const variant = variantOf(ev, { part: row.part as Json }, [], fid);
+            const variant = variantOf(ev, { part: row.part as Json }, [], fid, id);
             const record = deriveRecordsOf(variant.result).find((d) => d.mirror !== undefined);
             if (!record?.mirror) throw new FeaturePause('the opposite-hand part has no mirrored derive');
             const { frame, mirror } = record;
