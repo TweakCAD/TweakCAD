@@ -309,13 +309,49 @@ function centerOf(w: Where, ref: Json): V3 {
 /**
  * The `faceCenter` frame of a flat face: as `plane`'s, with the origin at the
  * centre of the area the face's outer loop bounds, its holes filled, so it
- * stays at the face's centre wherever the face goes.
+ * stays at the face's centre wherever the face goes. Where a modelled thread
+ * runs out through the face (a threaded shaft's tip), the thread notches
+ * its outer loop and pulls that centre off the thread's axis; the origin is
+ * then the centre of the loop's largest round edge centred in its plane
+ * (the crest's or the root's arc), which is on the axis.
  */
 function faceCenterOf(w: Where, ref: Json): Frame {
   const face = entityOf(w, ref, 'a face');
   if (face.kind !== 'face' || w.ev.adapter.measures(face.key).surface !== 'plane')
     throw new FeaturePause('the face is not flat: a face centre is on a flat face');
-  return { ...planeFrameOf(w, ref), origin: w.ev.adapter.outerCentroid(face.key) as V3 };
+  const frame = planeFrameOf(w, ref);
+  return { ...frame, origin: threadTipCentre(w, face, frame) ?? (w.ev.adapter.outerCentroid(face.key) as V3) };
+}
+
+/** The roles of a modelled thread's faces (9.4). */
+const THREAD_ROLES = new Set(['flankLow', 'flankHigh', 'root', 'cover']);
+
+/** Whether an entity is named as a face of a modelled thread. */
+function onThread(w: Where, entity: NamedEntity): boolean {
+  return entity.ladder.some((hash) => THREAD_ROLES.has(String((w.ev.names.get(hash) as Json | undefined)?.role)));
+}
+
+/**
+ * On a flat face whose outer loop borders a modelled thread, the centre of
+ * that loop's largest circular edge centred in the face's plane; undefined
+ * on any other face, or where no such edge is left.
+ */
+function threadTipCentre(w: Where, face: NamedEntity, frame: Frame): V3 | undefined {
+  const { adapter } = w.ev;
+  const outer = adapter.faceGeometry(face.key).loops[0] ?? [];
+  const faces = new Map(adapter.topology(face.body).edges.map((e) => [e.edge, e.faces]));
+  let threaded = false;
+  let round: { center: V3; radius: number } | undefined;
+  for (const { edge } of outer) {
+    threaded ||= (faces.get(edge) ?? []).some(({ face: f }) => {
+      const other = f === face.key ? undefined : w.part.state.get(f);
+      return other !== undefined && onThread(w, other);
+    });
+    const curve = adapter.edgeGeometry(edge).curve;
+    if (curve.kind !== 'circle' || Math.abs(dot(sub(curve.center as V3, frame.origin), frame.normal)) >= 1e-6) continue;
+    if (!round || curve.radius > round.radius) round = { center: curve.center as V3, radius: curve.radius };
+  }
+  return threaded ? round?.center : undefined;
 }
 
 /**

@@ -84,7 +84,6 @@ function client(): AppServiceClient {
     resolve: (record, scope) => Promise.resolve(service.resolve(record, scope)),
     externalCurves: (key, mode, frame) => Promise.resolve(service.externalCurves(key, mode, frame)),
     neighbours: (key) => Promise.resolve(service.neighbours(key)),
-    outerEdges: (key) => Promise.resolve(service.outerEdges(key)),
     updateContexts: (doc, requests, options) => Promise.resolve(service.updateContexts(doc as Json, requests, options)),
     assemblyFrames: (assembly, frames) => Promise.resolve(service.assemblyFrames(assembly, frames as Json[])),
   };
@@ -736,7 +735,7 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     s.dispose();
   });
 
-  it("puts a joint end on the flat tip of a threaded shaft on the thread's axis, where the thread notches the tip", async () => {
+  it("puts a joint end on the flat tip of a threaded shaft at its centre, which the build puts on the thread's axis", async () => {
     // A Ø10 × 20 shaft along Z, centred on the origin, a modelled M10 thread over its whole length: the thread runs out through
     // both ends and notches them, so the tip's area centre is off the axis.
     const d = new Docs(9);
@@ -784,7 +783,7 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     expect(Math.hypot(areaCentre[0] as number, areaCentre[1] as number)).toBeGreaterThan(0.01);
     const end = await jointEnd(s, { key: tip, instance: { assembly: made.assembly, index: 0 } }, 'Screw:1');
     if ('problem' in end) throw new Error(end.problem);
-    expect(end).toMatchObject({ mode: 'circle', label: 'Axis of Screw:1' });
+    expect(end).toMatchObject({ mode: 'face', label: 'Face of Screw:1' });
     const [frame] = (await s.client.assemblyFrames?.(made.assembly, [endFrame(s.editor, end)])) ?? [];
     if (!frame) throw new Error('the end does not resolve');
     // On the axis, on the tip.
