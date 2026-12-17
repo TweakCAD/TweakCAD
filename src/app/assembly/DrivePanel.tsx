@@ -25,6 +25,7 @@ import {
 import { assemblyDisplay } from './focus';
 import { numberOf } from './joints';
 import { followLink, ownLink, type OwnLink } from './relations';
+import { driveFrom } from './jointActions';
 import { useAssemblyPanel, type AssemblyPanelSpec } from './usePanel';
 import { useSlice } from '../hooks';
 import { T } from '../theme/tokens';
@@ -32,6 +33,8 @@ import { H } from '../theme/hues';
 
 interface DriveForm {
   joint: string;
+  /** Where the joint stands as shown, the drive's start. */
+  from: Record<string, number> | undefined;
   values: Record<string, string>;
   /** The screw link tying the joint's own turn and slide, if any. */
   link: OwnLink | null;
@@ -52,6 +55,7 @@ const SPEC: AssemblyPanelSpec<DriveForm> = {
     const link = ownLink(services.editor.document, assembly, joint.id as string);
     return {
       joint: joint.id as string,
+      from: driveFrom(services.display.getState().display, services.editor.document, assembly, joint.id as string),
       values: Object.fromEntries(dofs.map((d) => [d, String(Math.round((solved[d] ?? 0) * 1e6) / 1e6)])),
       link,
       derived: link?.slide ?? null,
@@ -69,8 +73,8 @@ const SPEC: AssemblyPanelSpec<DriveForm> = {
       state[dof] = n;
     }
     const asm = assemblyOf(editor.document, assembly);
-    // Driven from where it stands, so the mechanism stays on its branch.
-    const from = rowsOf(asm, 'joints').find((j) => j.id === form.joint)?.state as Record<string, number> | undefined;
+    // Driven from where it stands as shown, so the mechanism stays on its branch.
+    const from = form.from;
     return {
       ok: true,
       commands: [{ type: 'editAssemblyRow', row: form.joint, set: { state } }],

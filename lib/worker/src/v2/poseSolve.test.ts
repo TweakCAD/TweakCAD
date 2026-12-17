@@ -183,6 +183,45 @@ describe('the pose solve', () => {
     expect(locked.unsatisfied).toEqual(['gear']);
   });
 
+  it('drives the crank of a four-bar to any angle whose pose closes, the path from where it was crossing its dead zone or not', () => {
+    // Crank 20, coupler 95, rocker 50, ground 60: no pose closes with the crank within 34.62° of the ground line.
+    const fourBar = (crank: number, others: number[], from?: number) =>
+      solvePose({
+        bodies: [0, 1, 2, 3].map((b) => ({ stored: IDENTITY, grounded: b === 0 })),
+        nodes: [0, 1, 2, 3].map((body) => ({ body, offset: IDENTITY })),
+        joints: [
+          {
+            ...revolute('crank', { node: 0, frame: IDENTITY }, { node: 1, frame: IDENTITY }, crank),
+            held: true,
+            ...(from !== undefined ? { from: [from] } : {}),
+          },
+          revolute('pin', { node: 1, frame: at(20) }, { node: 2, frame: IDENTITY }, others[0] ?? 0),
+          revolute('rocker', { node: 0, frame: at(60) }, { node: 3, frame: IDENTITY }, others[1] ?? 0),
+          revolute('tip', { node: 2, frame: at(95) }, { node: 3, frame: at(50) }, others[2] ?? 0),
+        ],
+        relations: [],
+      });
+    const at180 = fourBar(180, [-10, 60, 120]);
+    expect(at180.unsatisfied).toEqual([]);
+    const stood = at180.values.slice(1).map((v) => v[0] as number);
+    const crankTip = (out: ReturnType<typeof solvePose>) => apply(out.placements[2] as Rigid, [95, 0, 0]);
+    const rockerTip = (out: ReturnType<typeof solvePose>) => apply(out.placements[3] as Rigid, [50, 0, 0]);
+    // 300° steps round the far side; -60° is the same pose, its path crossing the dead zone: both close, alike.
+    const round = fourBar(300, stood, 180);
+    const across = fourBar(-60, stood, 180);
+    expect(round.unsatisfied).toEqual([]);
+    expect(across.unsatisfied).toEqual([]);
+    expect(across.values[0]).toEqual([-60]);
+    expect(distance(crankTip(across), rockerTip(across))).toBeLessThan(1e-6);
+    expect(distance(rockerTip(across), rockerTip(round))).toBeLessThan(1e-6);
+    // Driven from inside the dead zone (a length changed under it), a pose that closes is still reached.
+    const out = fourBar(90, stood, 0);
+    expect(out.unsatisfied).toEqual([]);
+    expect(out.values[0]).toEqual([90]);
+    // A target inside the dead zone is refused.
+    expect(fourBar(20, stood, 180).unsatisfied).not.toEqual([]);
+  });
+
   it('drives a joint of a closed loop to the value held, the loop closing around it (a Scotch yoke)', () => {
     const r = Math.SQRT1_2;
     // z along the world's x, and x along the world's y.

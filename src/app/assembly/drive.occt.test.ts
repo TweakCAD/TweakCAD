@@ -5,7 +5,9 @@
  * and nothing is written; a screw driven past the limit its motion link
  * carries over from the jaw stops there, and the panel says where; a
  * cylindrical joint a screw link ties drives by its turn or its slide, and
- * a drive against the link is refused, naming it.
+ * a drive against the link is refused, naming it; a four-bar's crank is
+ * driven, and animated, to every angle whose pose closes, wherever it stood
+ * and whatever its dead zone lies between.
  */
 import { readFileSync } from 'node:fs';
 import { dirname, resolve as resolvePath } from 'node:path';
@@ -19,7 +21,7 @@ import { bootApp, type AppServiceClient, type AppServices } from '../services';
 import { MemoryWorkingCopy } from '../storage/workingCopy';
 import { assemblyOf, driveOutcome, positionRow, rowsOf } from './assembly';
 import { activatePosition } from './commands';
-import { animationFrames, animationStep } from './jointActions';
+import { animationFrames, animationStep, driveFrom } from './jointActions';
 import { assemblyDisplay } from './focus';
 import { candidateOf, commitSolved, shownDisplay } from './commit';
 import { parametersOf, setParameterText } from '../parameters';
@@ -320,6 +322,61 @@ describe('Drive Joint', { timeout: 180_000 }, () => {
       message: 'Cylindrical 1 cannot reach 0 mm, 90°: Screw 1 ties its slide to its turn another way',
     });
     expect(stateOf(s, assembly, cylindrical).tz).toBeCloseTo(-20, 6);
+  });
+
+  it("drives and animates a four-bar's crank to every angle whose pose closes, across its dead zone", async () => {
+    const { s, assembly, joint } = await opened('four-bar.cadjson');
+    const crank = joint('revolute', 1);
+    const rocker = joint('revolute', 3);
+    const p = parametersOf(s.editor.document, { document: true }).find((q) => q.name === 'b');
+    if (!p) throw new Error('no parameter b');
+    // A longer coupler: no pose closes with the crank within 34.62° of the ground line, where it was stored (0°).
+    expect(setParameterText(s.editor, { document: true }, p, '95 mm').ok).toBe(true);
+    let shown = (await shownDisplay(s)) as Display;
+    const jointsOf = (d: Display) => d.assemblies.find((a) => a.id === assembly)?.joints ?? {};
+    expect(Math.abs(jointsOf(shown)[crank]?.rz as number)).toBeGreaterThan(34.6);
+    const drive = async (rz: number) => {
+      const from = driveFrom(shown, s.editor.document, assembly, crank);
+      const out = await commitSolved(s, 'Drive', driveCommands(crank, { rz }), () => true, {
+        drive: { assembly, joint: crank, from },
+      });
+      shown = (await shownDisplay(s)) as Display;
+      return out;
+    };
+    // From where it is shown, out of the dead zone, to angles each side of it.
+    for (const rz of [90, 180, -40]) {
+      expect(await drive(rz)).toEqual({ ok: true });
+      expect(stateOf(s, assembly, crank).rz).toBeCloseTo(rz, 6);
+    }
+    // -60° and 300° are one pose: the same rocker angle, whichever way round the path from 180° goes.
+    expect(await drive(180)).toEqual({ ok: true });
+    expect(await drive(300)).toEqual({ ok: true });
+    const round = stateOf(s, assembly, rocker).rz as number;
+    expect(await drive(180)).toEqual({ ok: true });
+    expect(await drive(-60)).toEqual({ ok: true });
+    expect(stateOf(s, assembly, crank).rz).toBeCloseTo(-60, 6);
+    expect(((((stateOf(s, assembly, rocker).rz as number) - round) % 360) + 360) % 360).toBeCloseTo(0, 4);
+    // Inside the dead zone: refused.
+    expect((await drive(20)).ok).toBe(false);
+
+    // Animate from 300°: the frames inside the dead zone do not close; every frame past it does again.
+    expect(await drive(300)).toEqual({ ok: true });
+    let from = driveFrom(shown, s.editor.document, assembly, crank);
+    const missed: number[] = [];
+    for (const frame of animationFrames(['rz'], { rz: 300 }, { rz: null })) {
+      const step = animationStep(s.editor.document, assembly, crank, frame, from);
+      if (!step) throw new Error('no frame');
+      s.scheduler.setPreview(step.doc, { drive: step.drive });
+      const d = (await shownDisplay(s)) as Display;
+      const angle = ((((frame.rz as number) % 360) + 540) % 360) - 180;
+      // A frame the document already stands at shows no drive: it is reached.
+      if (d.assemblies.find((a) => a.id === assembly)?.drive?.closed !== false) from = frame;
+      else missed.push(angle);
+    }
+    s.scheduler.setPreview(null);
+    await shownDisplay(s);
+    expect(missed.length).toBeGreaterThan(0);
+    expect(missed.every((a) => Math.abs(a) < 34.7)).toBe(true);
   });
 
   it("stops the vise's screw where the jaw reaches its limit, and says so", async () => {

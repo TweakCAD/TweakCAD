@@ -381,6 +381,11 @@ export class ServiceClient {
     return this.#api.neighbours(key);
   }
 
+  /** The edges of a face's outer loop, in order. */
+  outerEdges(key: Key): Promise<Key[]> {
+    return this.#api.outerEdges(key);
+  }
+
   /** Attached frames of an assembly where its instances stand; see `EvaluationService.assemblyFrames`. */
   assemblyFrames(assembly: string, frames: unknown[]): Promise<(Placement | null)[]> {
     return this.#api.assemblyFrames(assembly, frames as Record<string, unknown>[]);

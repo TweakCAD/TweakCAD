@@ -10,7 +10,7 @@
  */
 import { OcctKernel } from 'occt-wasm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { newId, readDocument } from '@tweakcad/format';
+import { makeSet, newId, readDocument } from '@tweakcad/format';
 import { seededIds, type Json } from '@tweakcad/editor';
 import { EvaluationService } from '@tweakcad/worker/src/v2/service/service';
 import { raycast } from '@tweakcad/worker/src/v2/service/testKit';
@@ -84,6 +84,7 @@ function client(): AppServiceClient {
     resolve: (record, scope) => Promise.resolve(service.resolve(record, scope)),
     externalCurves: (key, mode, frame) => Promise.resolve(service.externalCurves(key, mode, frame)),
     neighbours: (key) => Promise.resolve(service.neighbours(key)),
+    outerEdges: (key) => Promise.resolve(service.outerEdges(key)),
     updateContexts: (doc, requests, options) => Promise.resolve(service.updateContexts(doc as Json, requests, options)),
     assemblyFrames: (assembly, frames) => Promise.resolve(service.assemblyFrames(assembly, frames as Json[])),
   };
@@ -732,6 +733,64 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
       const [x, y] = frame.rotation as number[];
       expect(Math.abs(1 - 2 * ((x as number) ** 2 + (y as number) ** 2))).toBeCloseTo(1, 6);
     }
+    s.dispose();
+  });
+
+  it("puts a joint end on the flat tip of a threaded shaft on the thread's axis, where the thread notches the tip", async () => {
+    // A Ø10 × 20 shaft along Z, centred on the origin, a modelled M10 thread over its whole length: the thread runs out through
+    // both ends and notches them, so the tip's area centre is off the axis.
+    const d = new Docs(9);
+    const screw = d.part('Screw');
+    screw.add(
+      d.feature('core.primitive', {
+        shape: { cylinder: { radius: d.val('5 mm'), height: d.val('20 mm') } },
+        frame: d.fixedFrame(),
+        operation: { op: d.val('"new"'), targets: { all: {} }, keepTools: d.flag(false) },
+      }),
+    );
+    const { services: s } = await bootApp({
+      client: client(),
+      workingCopy: new MemoryWorkingCopy(),
+      localId: null,
+      ids: seededIds(34),
+      name: () => 'screw',
+    });
+    s.editor.store.replace(d.document({ part: { id: screw.id } }));
+    let shown = await settled(s);
+    const side = faceOf(shown, screw.id, [50, 0, 10], [-1, 0, 0]);
+    const picked = await s.pick({ key: side });
+    if (!picked || 'region' in picked) throw new Error('no side face');
+    const doc = structuredClone(s.editor.document) as Json;
+    const part = (doc.parts as Json[]).find((p) => p.id === screw.id) as Json;
+    (part.timeline as Json[]).push(
+      d.feature('core.thread', {
+        faces: makeSet([picked.reference]),
+        standard: d.val('"ISO metric"'),
+        designation: d.val('"M10"'),
+        class: d.val('"6g"'),
+        modelled: d.flag(true),
+        length: { full: {} },
+      }),
+    );
+    s.editor.store.replace(doc);
+    shown = await settled(s);
+    expect(shown.pauses).toEqual([]);
+    const made = newAssemblyCommands(s.editor, 'Assembly 1', [screw.id]);
+    expect(await commitSolved(s, 'New Assembly', made.commands)).toEqual({ ok: true });
+    shown = await settled(s);
+
+    const tip = faceOf(shown, screw.id, [0.5, 0.5, 50], [0, 0, -1]);
+    const areaCentre = (await s.client.properties(tip))?.measures.centroid as number[];
+    expect(Math.hypot(areaCentre[0] as number, areaCentre[1] as number)).toBeGreaterThan(0.01);
+    const end = await jointEnd(s, { key: tip, instance: { assembly: made.assembly, index: 0 } }, 'Screw:1');
+    if ('problem' in end) throw new Error(end.problem);
+    expect(end).toMatchObject({ mode: 'circle', label: 'Axis of Screw:1' });
+    const [frame] = (await s.client.assemblyFrames?.(made.assembly, [endFrame(s.editor, end)])) ?? [];
+    if (!frame) throw new Error('the end does not resolve');
+    // On the axis, on the tip.
+    expect(frame.position[0]).toBeCloseTo(0, 6);
+    expect(frame.position[1]).toBeCloseTo(0, 6);
+    expect(frame.position[2]).toBeCloseTo(10, 6);
     s.dispose();
   });
 

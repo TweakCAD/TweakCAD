@@ -22,6 +22,8 @@ export interface Scope {
   feature?: string | undefined;
   /** Set for a feature's `suppressed` flag, which sees no value of its own feature (7.2). */
   suppressed?: boolean | undefined;
+  /** Set for an insertion override, which may name the table parameters of every part and assembly (6.4). */
+  insertion?: boolean | undefined;
   /** Set for values inside an `input` override's `with` (6.3). */
   insideWith?: boolean | undefined;
 }

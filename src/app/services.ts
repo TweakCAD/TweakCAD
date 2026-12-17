@@ -91,6 +91,8 @@ export interface AppServiceClient extends Evaluator, PickClient {
   externalCurves(key: Key, mode: 'project' | 'intersect', frame: FrameDisplay): Promise<ExternalCandidates>;
   /** The faces an edge or vertex of the shown evaluation lies on. */
   neighbours?(key: Key): Promise<Key[]>;
+  /** The edges of a face's outer loop in the shown evaluation, in order. */
+  outerEdges?(key: Key): Promise<Key[]>;
   /** Attached frames of an assembly where its instances stand (not where a panel's preview solved them); absent where the client cannot resolve them. */
   assemblyFrames?(assembly: string, frames: unknown[]): Promise<(Placement | null)[]>;
   /** Re-captures contexts of a document (12.4) apart from the shown evaluation. */

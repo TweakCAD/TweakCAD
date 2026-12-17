@@ -2297,6 +2297,22 @@ export class EvaluationService {
     }
   }
 
+  /** The edges of a face's outer loop, in order, as keys of the same scope; empty for anything else. */
+  outerEdges(key: Key): Key[] {
+    const entry = this.entries[key];
+    if (!entry || entry.type !== 'model') return [];
+    const def = this.definitions.find((d) => scopeKey({ definition: d.index }) === entry.scope);
+    const state = def ? def.shown.state : this.assemblies.get(entry.scope.slice(1))?.result.state;
+    const entity = state?.get(entry.key);
+    if (!state || !entity || entity.kind !== 'face') return [];
+    const scope: Scope = def ? { definition: def.index } : { assembly: entry.scope.slice(1) };
+    const outer = this.ev.adapter.faceGeometry(entity.key).loops[0] ?? [];
+    return outer.flatMap(({ edge }) => {
+      const found = state.get(edge);
+      return found ? [this.modelKey(scope, found, state, true)] : [];
+    });
+  }
+
   /** The faces an edge or vertex lies on, as keys of the same scope; empty for anything else. */
   neighbours(key: Key): Key[] {
     const entry = this.entries[key];

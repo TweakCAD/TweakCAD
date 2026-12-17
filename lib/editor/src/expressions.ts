@@ -35,6 +35,12 @@ export interface ExpressionScope {
   feature: string;
   /** A value id left out of scope: the value being edited, which cannot name itself. */
   self?: string;
+  /**
+   * An insertion override's scope (6.4): the table parameters of every part
+   * and assembly of the document are visible too, under the scope's own
+   * names; a name more than one of them has is not.
+   */
+  everyParameter?: boolean;
 }
 
 /**
@@ -82,9 +88,25 @@ function ownerOf(doc: Doc, id: string): Json | undefined {
   return rows.find((p): p is Json => isPlainObject(p) && p.id === id);
 }
 
+/** The table parameters of every part and assembly but `except`, by a name only one of them has. */
+function everyParameterOf(doc: Doc, except: string, out: Map<string, ExprRef>): void {
+  const rows = [
+    ...(Array.isArray(doc.parts) ? doc.parts : []),
+    ...(Array.isArray(doc.assemblies) ? doc.assemblies : []),
+  ].filter((row): row is Json => isPlainObject(row) && row.id !== except);
+  const found = new Map<string, ExprRef | null>();
+  for (const row of rows) {
+    const own = new Map<string, ExprRef>();
+    parametersOf(row.parameters, own);
+    for (const [name, ref] of own) found.set(name, found.has(name) ? null : ref);
+  }
+  for (const [name, ref] of found) if (ref) out.set(name, ref);
+}
+
 /** Every name an expression in `scope` can use, with what it binds to; inner scopes shadow outer ones. */
 export function visibleNames(doc: Doc, scope: ExpressionScope): Map<string, ExprRef> {
   const out = new Map<string, ExprRef>();
+  if (scope.everyParameter) everyParameterOf(doc, scope.part, out);
   parametersOf(doc.parameters, out);
   const part = ownerOf(doc, scope.part);
   if (!part) return out;
