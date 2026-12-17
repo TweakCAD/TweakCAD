@@ -1,8 +1,9 @@
 /**
  * Modelled threads on the real kernel: a tapped hole and a threaded shaft
  * over the M3 to M12 sizes, each compared with the volume its ISO 68-1 groove
- * must remove, partial threads, threads that stop inside the material, what
- * the faces are called, and what pauses.
+ * must remove and each cut checked on the material it changed, partial
+ * threads, threads that stop inside the material, what the faces are called,
+ * and what pauses.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { OcctKernel, type ShapeHandle } from 'occt-wasm';
@@ -15,7 +16,7 @@ import {
   type NamedEntity,
   type Vec3,
 } from '@tweakcad/format';
-import { cutExactly, grooveOf, grooveVolume, type ThreadSpec } from './builders/thread';
+import { grooveOf, grooveVolume, type ThreadSpec } from './builders/thread';
 import { DocBuilder } from './docBuilder';
 import { evaluateDocument, type Evaluation } from './evaluate';
 import { ISO_METRIC, threadSize } from './threadTable';
@@ -32,11 +33,11 @@ afterAll(() => {
   k.releaseAll();
 });
 
-function evaluate(d: DocBuilder, kernel: OcctKernel = k): Evaluation {
+function evaluate(d: DocBuilder): Evaluation {
   const doc = d.document();
   const read = readDocument(JSON.parse(JSON.stringify(doc)));
   expect(read.diagnostics.filter((x) => x.severity !== 'ignore')).toEqual([]);
-  const ev = evaluateDocument(doc, kernel);
+  const ev = evaluateDocument(doc, k);
   builds.push(ev);
   return ev;
 }
@@ -45,6 +46,55 @@ function build(d: DocBuilder): Evaluation {
   const ev = evaluate(d);
   expect(ev.pauses).toEqual([]);
   return ev;
+}
+
+/** A cut of a thread's groove, measured on the material between the body and the result. */
+interface GrooveCut {
+  /** What went from the body. */
+  gone: number;
+  /** The part of the groove inside the body. */
+  inside: number;
+  /** What the result has that the body had not. */
+  came: number;
+}
+
+/** Each cut of a thread's groove the kernel makes while `run` runs. */
+function grooveCuts(run: () => void): GrooveCut[] {
+  const grooves = new Set<ShapeHandle>();
+  const cuts: GrooveCut[] = [];
+  const { threadGroove, cutWithHistory } = k;
+  k.threadGroove = (...args) => {
+    const groove = threadGroove.apply(k, args);
+    grooves.add(groove);
+    return groove;
+  };
+  k.cutWithHistory = (body, tool, ...rest) => {
+    const made = cutWithHistory.call(k, body, tool, ...rest);
+    if (grooves.has(tool)) {
+      const pieces = [k.intersect(body, tool), k.cut(body, made.result), k.cut(made.result, body)];
+      const [inside, gone, came] = pieces.map((h) => k.getVolume(h)) as [number, number, number];
+      for (const h of pieces) k.release(h);
+      cuts.push({ gone, inside, came });
+    }
+    return made;
+  };
+  try {
+    run();
+  } finally {
+    k.threadGroove = threadGroove;
+    k.cutWithHistory = cutWithHistory;
+  }
+  return cuts;
+}
+
+/** Every cut took the part of its groove inside the body, and nothing else went or came. */
+function expectCutExactly(cuts: readonly GrooveCut[], count: number): void {
+  expect(cuts).toHaveLength(count);
+  for (const { gone, inside, came } of cuts) {
+    expect(inside).toBeGreaterThan(0);
+    expect(gone / inside).toBeCloseTo(1, 7);
+    expect(came / inside).toBeCloseTo(0, 7);
+  }
 }
 
 const stateOf = (ev: Evaluation, d: DocBuilder) => ev.parts.get(d.partId)!.state;
@@ -131,7 +181,6 @@ const cylinderFace = (ev: Evaluation, d: DocBuilder) => {
 function threadedShaft(
   make: (d: DocBuilder) => void,
   thread: (d: DocBuilder, face: Json, ev: Evaluation) => void,
-  kernel: OcctKernel = k,
 ): { d: DocBuilder; ev: Evaluation } {
   const first = new DocBuilder();
   make(first);
@@ -140,7 +189,7 @@ function threadedShaft(
   make(d);
   adopt(d, base);
   thread(d, ref(pick(base, first, cylinderFace(base, first))), base);
-  return { d, ev: evaluate(d, kernel) };
+  return { d, ev: evaluate(d) };
 }
 
 /** Size, tap drill, and lengths a swept groove failed at: a hole's, then a shaft's. */
@@ -163,7 +212,11 @@ describe('a modelled tapped hole', () => {
       const d = new DocBuilder();
       plate(d, length);
       hole(d, length, spec(d, designation, '6H'));
-      const ev = build(d);
+      let ev!: Evaluation;
+      expectCutExactly(
+        grooveCuts(() => (ev = build(d))),
+        1,
+      );
       const drilled = 60 * 40 * length - Math.PI * (tap / 2) ** 2 * length;
       expect(volume(ev, d) / (drilled - removes(designation, true, tap / 2, length))).toBeCloseTo(1, 7);
       expect(bodiesOf(ev, d)).toHaveLength(1);
@@ -220,8 +273,8 @@ describe('a modelled tapped hole', () => {
     } finally {
       k.getVolume = getVolume;
     }
-    // Each hole checks its drill and its thread: the body before the drill is the last hole's threaded body.
-    expect(measured.size).toBe(7);
+    // Each drill checks the body before and after it: the body before a drill is the last hole's threaded body.
+    expect(measured.size).toBe(6);
     expect([...measured.values()].every((n) => n === 1)).toBe(true);
   });
 
@@ -279,16 +332,22 @@ describe('a modelled thread on a shaft', () => {
   for (const [designation, , , length] of SIZES) {
     const radius = threadSize(ISO_METRIC, designation).major / 2;
     it(`${designation}, ${length} mm`, { timeout: 60_000 }, () => {
-      const { d, ev } = threadedShaft(
-        (x) => shaft(x, radius, length),
-        (x, face) =>
-          void x.feature('core.thread', {
-            faces: makeSet([face]),
-            ...spec(x, designation, '6g'),
-            length: { full: {} },
-          }),
+      let made!: { d: DocBuilder; ev: Evaluation };
+      const cuts = grooveCuts(
+        () =>
+          (made = threadedShaft(
+            (x) => shaft(x, radius, length),
+            (x, face) =>
+              void x.feature('core.thread', {
+                faces: makeSet([face]),
+                ...spec(x, designation, '6g'),
+                length: { full: {} },
+              }),
+          )),
       );
+      const { d, ev } = made;
       expect(ev.pauses).toEqual([]);
+      expectCutExactly(cuts, 1);
       expect(
         volume(ev, d) / (Math.PI * radius ** 2 * length - removes(designation, false, radius, length)),
       ).toBeCloseTo(1, 7);
@@ -325,42 +384,6 @@ describe('a modelled thread on a shaft', () => {
     expect(ev.pauses).toEqual([]);
     expect(volume(ev, d) / (Math.PI * 2.9 ** 2 * 10 - removes('M6', false, 2.9, 10))).toBeCloseTo(1, 7);
   });
-
-  it(
-    'cuts a body whose whole volume the kernel measures less closely than the groove asks',
-    { timeout: 60_000 },
-    () => {
-      // As on a large hollowed body: the volume after the cut comes back 1e-4 of itself short.
-      const cuts = new Set<ShapeHandle>();
-      const loose = new Proxy(k, {
-        get(target, prop) {
-          const v = Reflect.get(target, prop, target) as unknown;
-          if (typeof v !== 'function') return v;
-          if (prop === 'cutWithHistory')
-            return (...args: unknown[]) => {
-              const made = v.apply(target, args) as { result: ShapeHandle };
-              cuts.add(made.result);
-              return made;
-            };
-          if (prop === 'getVolume')
-            return (h: ShapeHandle) => (v.call(target, h) as number) * (cuts.has(h) ? 1 - 1e-4 : 1);
-          return v.bind(target);
-        },
-      });
-      const { d, ev } = threadedShaft(
-        (x) => shaft(x, 3, 10),
-        (x, face) =>
-          void x.feature('core.thread', { faces: makeSet([face]), ...spec(x, 'M6', '6g'), length: { full: {} } }),
-        loose,
-      );
-      expect(cuts.size).toBeGreaterThan(0);
-      expect(ev.pauses).toEqual([]);
-      const [body] = bodiesOf(ev, d);
-      expect(
-        k.getVolume(ev.adapter.handleOf(body!.key)) / (Math.PI * 9 * 10 - removes('M6', false, 3, 10)),
-      ).toBeCloseTo(1, 7);
-    },
-  );
 
   it('keeps a pick on its root through a change of length', { timeout: 60_000 }, () => {
     const make = (length: number) =>
@@ -427,34 +450,6 @@ describe('the groove', () => {
       rootHalfWidth: 1 / 8,
       coverHalfWidth: expect.closeTo(7 / 16, 9),
     });
-  });
-});
-
-describe('a cut checked on the material it changed', () => {
-  const box = (a: [number, number, number], b: [number, number, number]) =>
-    k.makeBoxFromCorners({ x: a[0], y: a[1], z: a[2] }, { x: b[0], y: b[1], z: b[2] });
-  // A tool half inside a round bar.
-  const bar = () => k.makeCylinder(5, 20);
-  const tool = () => box([4, -1, 5], [6, 1, 15]);
-
-  it('holds for the body without the part of the tool inside it', () => {
-    const [b, t] = [bar(), tool()];
-    expect(cutExactly(k, b, k.cut(b, t), t)).toBe(true);
-  });
-
-  it('fails where the result lost material besides', () => {
-    const [b, t] = [bar(), tool()];
-    expect(cutExactly(k, b, k.cut(k.cut(b, t), box([-1, -1, 0], [1, 1, 1])), t)).toBe(false);
-  });
-
-  it('fails where the result kept the part of the tool inside it', () => {
-    const [b, t] = [bar(), tool()];
-    expect(cutExactly(k, b, b, t)).toBe(false);
-  });
-
-  it('fails where the result gained material', () => {
-    const [b, t] = [bar(), tool()];
-    expect(cutExactly(k, b, k.fuse(k.cut(b, t), box([-1, -1, 20], [1, 1, 21])), t)).toBe(false);
   });
 });
 
