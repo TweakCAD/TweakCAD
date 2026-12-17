@@ -33,7 +33,19 @@ import { commitSolved } from './commit';
 import { addParameter, parametersOf, setParameterText } from '../parameters';
 import { followContextUpdates, inContextPick, contextsOf } from './contexts';
 import { buildDerive, newDeriveForm } from './derive';
-import { asBuiltOffset, endFrame, jointCommands, jointEnd, newJointForm, jointsOf, readJoint } from './joints';
+import {
+  asBuiltOffset,
+  componentEnd,
+  endFrame,
+  fitEnds,
+  jointCommands,
+  jointEnd,
+  newJointForm,
+  jointsOf,
+  readJoint,
+  type JointEnd,
+} from './joints';
+import { exprText } from '../modeling/feature';
 import { writeMultiHole } from './multiHole';
 import { jointValues } from './pose';
 import { editJoint, jointTimelineRows } from './jointActions';
@@ -1191,6 +1203,125 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     expect(near(kept.position, turned.position)).toBe(true);
     expect(near(kept.rotation, turned.rotation)).toBe(true);
     expect(d.assemblies[0]?.joints[joint]?.rz).toBeCloseTo(-90, 6);
+    s.dispose();
+  });
+
+  /**
+   * Three gears of one part on one axis, as in a clock's train: the first
+   * grounded, the second 3 mm under it and the third 6 mm under it, all of
+   * a `size` parameter, the box off its axis so its side faces' centres
+   * move unevenly as it grows. The second is joined rigidly as built by
+   * components; the third as built by picks (a side face of each), as
+   * documents written before components were.
+   */
+  async function clockTrain() {
+    const d = new Docs(19);
+    const gear = d.part('Gear');
+    const size = gear.parameter('size', '20 mm');
+    gear.box(size, size, '3 mm', [5, 0, 1.5]);
+    const { s } = await boot();
+    s.editor.store.replace(d.document({ part: { id: gear.id } }));
+    await settled(s);
+    const made = newAssemblyCommands(s.editor, 'Assembly 1', [gear.id]);
+    expect(await commitSolved(s, 'New Assembly', made.commands)).toEqual({ ok: true });
+    const assembly = made.assembly;
+    const rows = [-3, -6].map((z) =>
+      instanceRow(s.editor, { part: { id: gear.id } }, { placement: { position: [0, 0, z], rotation: [0, 0, 0, 1] } }),
+    );
+    const insert = rows.map((row) => ({ type: 'addAssemblyRow' as const, assembly, table: 'instances', row }));
+    expect(await commitSolved(s, 'Insert', insert)).toEqual({ ok: true });
+    let shown = await settled(s);
+    const side = faceOf(shown, gear.id, [50, 0, 1.5], [-1, 0, 0]);
+    const front = faceOf(shown, gear.id, [5, -50, 1.5], [0, 1, 0]);
+    const join = async (a: JointEnd | { problem: string }, b: JointEnd | { problem: string }) => {
+      if ('problem' in a) throw new Error(a.problem);
+      if ('problem' in b) throw new Error(b.problem);
+      const worked = await asBuiltOffset(s, assembly, a, b);
+      if (!worked.ok) throw new Error(worked.message);
+      const form = { ...newJointForm(), kind: 'rigid' as const, a, b, asBuilt: true };
+      const built = jointCommands(s.editor, assembly, { ...form, built: { a, b, offset: worked.offset } });
+      if (!built.ok) throw new Error(built.message);
+      expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
+      shown = await settled(s);
+      return built.joint;
+    };
+    const component = (index: number) =>
+      componentEnd(s.editor.document, shown, { key: side, instance: { assembly, index } });
+    const byComponents = await join(component(0), component(1));
+    const byPicks = await join(
+      await jointEnd(s, { key: side, instance: { assembly, index: 0 } }, 'Gear:1'),
+      await jointEnd(s, { key: front, instance: { assembly, index: 2 } }, 'Gear:3'),
+    );
+    const grow = async (text: string) => {
+      const p = parametersOf(s.editor.document, { part: gear.id }).find((q) => q.name === 'size');
+      expect(setParameterText(s.editor, { part: gear.id }, p!, text).ok).toBe(true);
+      return placements(await settled(s), assembly);
+    };
+    return { s, assembly, gear: gear.id, byComponents, byPicks, grow, shown: () => shown };
+  }
+
+  it('keeps two components joined rigidly as built where they stood when their faces move apart (clock: module 1 → 1.2)', async () => {
+    const { s, assembly, byComponents, grow, shown } = await clockTrain();
+    expect(shown().pauses).toEqual([]);
+    const origins = rowsOf(assemblyOf(s.editor.document, assembly), 'jointOrigins');
+    const joint = rowsOf(assemblyOf(s.editor.document, assembly), 'joints').find((j) => j.id === byComponents);
+    const frameOf = (end: unknown) => origins.find((o) => o.id === ((end as Json).origin as Json).id)?.frame as Json;
+    // Each end is a placement in its component's own coordinates: the first its origin, the second where that stands in it.
+    expect(frameOf(joint?.a)).toMatchObject({ fixed: { instance: { path: [{ instance: {} }] } } });
+    expect(exprText((frameOf(joint?.b).fixed as Json).placement)).toBe(
+      'placement(vector(0 mm, 0 mm, 3 mm), rotate(vector(0, 0, 1), 0 deg))',
+    );
+    const [, second, third] = await grow('24 mm');
+    expect(shown().pauses).toEqual([]);
+    // The second gear stays on the axis, 3 mm under the first.
+    expect(near(second?.position ?? [], [0, 0, -3])).toBe(true);
+    expect(near(second?.rotation ?? [], [0, 0, 0, 1])).toBe(true);
+    // The third, joined by picks, follows them as it always has: the first's side face 2 mm out along x, its own
+    // front face 2 mm out along -y, so it comes 2 mm along each, off the axis.
+    expect(near(third?.position ?? [], [2, 2, -6])).toBe(true);
+    s.dispose();
+  });
+
+  it('turns a rigid joint made as built on picks into one on its components through Edit Joint, which nothing moves', async () => {
+    const { s, assembly, byPicks, grow } = await clockTrain();
+    const [, , before] = await grow('24 mm');
+    let d = await settled(s);
+    // The panel opens the joint on its components, and drops them for picks when it stops being rigid as built.
+    const read = readJoint(s.editor.document, d, assembly, byPicks);
+    if (!read) throw new Error('not read back');
+    expect(read).toMatchObject({ kind: 'rigid', asBuilt: true, a: { mode: 'face' }, b: { mode: 'face' } });
+    const opened = { ...read, ...fitEnds(s.editor.document, d, assembly, read, {}) };
+    expect(opened).toMatchObject({
+      a: { mode: 'instance', label: 'Gear:1' },
+      b: { mode: 'instance', label: 'Gear:3' },
+    });
+    expect(fitEnds(s.editor.document, d, assembly, opened, { kind: 'revolute' })).toEqual({
+      kind: 'revolute',
+      a: null,
+      b: null,
+    });
+    if (!opened.a || !opened.b) throw new Error('no components');
+    const worked = await asBuiltOffset(s, assembly, opened.a, opened.b, { joint: byPicks, kind: 'rigid' });
+    if (!worked.ok) throw new Error(worked.message);
+    const edit = jointCommands(s.editor, assembly, {
+      ...opened,
+      built: { a: opened.a, b: opened.b, offset: worked.offset },
+    });
+    if (!edit.ok) throw new Error(edit.message);
+    expect(await commitSolved(s, 'Edit Joint', edit.commands)).toEqual({ ok: true });
+    d = await settled(s);
+    expect(d.pauses).toEqual([]);
+    const [, , after] = placements(d, assembly);
+    expect(near(after?.position ?? [], before?.position ?? [])).toBe(true);
+    expect(near(after?.rotation ?? [], before?.rotation ?? [])).toBe(true);
+    // It reads back on its components; an unchanged edit rewrites the joint row only.
+    const again = readJoint(s.editor.document, d, assembly, byPicks);
+    expect(again).toMatchObject({ kind: 'rigid', asBuilt: true, a: { mode: 'instance' }, b: { mode: 'instance' } });
+    const same = jointCommands(s.editor, assembly, again!);
+    expect(same.ok && same.commands.map((c) => c.type)).toEqual(['editAssemblyRow']);
+    // From now on its faces moving leaves it where it stands.
+    const [, , kept] = await grow('20 mm');
+    expect(near(kept?.position ?? [], before?.position ?? [])).toBe(true);
     s.dispose();
   });
 

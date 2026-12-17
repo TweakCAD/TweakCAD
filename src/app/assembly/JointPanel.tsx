@@ -3,7 +3,8 @@
  * join (a flat face's centre, a round face's axis, a sphere's centre, a
  * round edge's centre, a straight edge's midpoint, a vertex, or a default
  * plane of the assembly), an offset and angle between them, and limits per degree of
- * freedom. The preview shows the second instance moved onto the first; OK
+ * freedom; a rigid joint as built takes the two components only. The
+ * preview shows the second instance moved onto the first; OK
  * writes both joint origins and the joint, with the pose it solves to. Opened
  * on an existing joint (Edit Joint), it reads the joint back and rewrites
  * what changed.
@@ -38,7 +39,10 @@ import {
 import {
   asBuiltOffset,
   builtOffset,
+  componentEnd,
+  fitEnds,
   formDofs,
+  joinsComponents,
   jointCommands,
   jointEnd,
   newJointForm,
@@ -50,10 +54,14 @@ import { H } from '../theme/hues';
 
 const SPEC: AssemblyPanelSpec<JointForm> = {
   title: 'Joint',
-  create: (services, assembly, request) =>
-    request.from
-      ? readJoint(services.editor.document, services.display.getState().display, assembly, request.from)
-      : newJointForm(),
+  create: (services, assembly, request) => {
+    if (!request.from) return newJointForm();
+    const doc = services.editor.document;
+    const display = services.display.getState().display;
+    const read = readJoint(doc, display, assembly, request.from);
+    // A rigid joint made as built on picks is read as its two components, and OK writes it so.
+    return read && { ...read, ...fitEnds(doc, display, assembly, read, {}) };
+  },
   refusal: 'This joint was not made in the Joint panel; it can be driven, suppressed or deleted',
   build(editor, assembly, form) {
     const built = jointCommands(editor, assembly, form);
@@ -82,17 +90,20 @@ export function JointPanel(props: PanelProps) {
   // An edited joint has both ends: a click replaces the first until another end is armed.
   const [armed, setArmed] = useState<'a' | 'b'>('a');
   const [hint, setHint] = useState<string | null>(null);
-  usePicking(services, { kinds: ['face', 'edge', 'vertex', 'standard'], standardPlanes: true });
+  const whole = !!panel && joinsComponents(panel.form);
+  usePicking(services, { kinds: ['face', 'edge', 'vertex', 'standard'], standardPlanes: !whole });
 
   useClicks(services, viewport, (item: SelectionItem | null) => {
     if (!panel || !item) return;
     const doc = services.editor.document;
+    const display = services.display.getState().display;
     const asm = assemblyOf(doc, panel.assembly);
     const index = 'key' in item ? item.instance?.index : undefined;
-    const id = index === undefined ? null : instanceAt(services.display.getState().display, panel.assembly, index);
+    const id = index === undefined ? null : instanceAt(display, panel.assembly, index);
     const label = asm && id ? instanceLabel(doc, asm, id) : 'instance';
     const slot = armed;
-    void jointEnd(services, item, label).then((end) => {
+    const picked = whole ? Promise.resolve(componentEnd(doc, display, item)) : jointEnd(services, item, label);
+    void picked.then((end) => {
       if ('problem' in end) {
         setHint(end.problem);
         return;
@@ -125,6 +136,9 @@ export function JointPanel(props: PanelProps) {
 
   if (!panel) return null;
   const { form } = panel;
+  // A change of kind or of As built may turn picks into components or back.
+  const refit = (patch: Partial<JointForm>) =>
+    panel.update(fitEnds(services.editor.document, services.display.getState().display, panel.assembly, form, patch));
   const dofs = formDofs(form);
   const asm = assemblyOf(services.editor.document, panel.assembly);
   const next = form.editing
@@ -136,12 +150,7 @@ export function JointPanel(props: PanelProps) {
       : 'Joint';
   return (
     <PanelCard title={next} icon={<Link2 size={14} color={H.indigo} />} onClose={close}>
-      <Select
-        label="Type"
-        value={form.kind}
-        options={KIND_OPTIONS}
-        onChange={(kind) => panel.update({ kind, limits: {} })}
-      />
+      <Select label="Type" value={form.kind} options={KIND_OPTIONS} onChange={(kind) => refit({ kind, limits: {} })} />
       {form.kind === 'slider' && (
         <Select
           label="Slide"
@@ -157,7 +166,7 @@ export function JointPanel(props: PanelProps) {
         armed={armed === 'a'}
         onArm={() => setArmed('a')}
         onRemove={() => panel.update({ a: null })}
-        empty="Click a face, an edge or a vertex"
+        empty={whole ? 'Click a component' : 'Click a face, an edge or a vertex'}
       />
       <PickList
         label="Component 2"
@@ -166,11 +175,11 @@ export function JointPanel(props: PanelProps) {
         armed={armed === 'b'}
         onArm={() => setArmed('b')}
         onRemove={() => panel.update({ b: null })}
-        empty="Click where it joins the first"
+        empty={whole ? 'Click a component' : 'Click where it joins the first'}
       />
       {/* What a click could not take is said beside the picks, where the eye is. */}
       <Note message={hint} />
-      <Check label="As built" checked={!!form.asBuilt} onChange={(asBuilt) => panel.update({ asBuilt })} />
+      <Check label="As built" checked={!!form.asBuilt} onChange={(asBuilt) => refit({ asBuilt })} />
       {!form.asBuilt && (
         <>
           <Check

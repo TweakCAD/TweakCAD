@@ -134,6 +134,9 @@ assembly_joint {kind: "revolute", a: {instance: <Base:1>, at: "f:3"}, b: {instan
 assembly_drive {joint: J, values: {rz: 90}}
 \`\`\`
 Joint ends are face or round-edge handles listed from the instance's own part.
+Two parts that stay together as they stand (a gear fixed to another on one pin)
+take a rigid joint as built on the components alone:
+\`assembly_joint {kind: "rigid", asBuilt: true, a: {instance: A1}, b: {instance: B1}}\`.
 \`assembly_set_joint\` renames a joint, and locks it where it stands (a locked
 joint is not driven; unlock it first) or unlocks it.
 \`assembly_position\` saves and restores poses; \`assembly_exploded_view\` spreads

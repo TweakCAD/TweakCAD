@@ -424,6 +424,27 @@ describe('assemblies and captured contexts', () => {
     expect(codes(along('x', {}, 'revolute'), 'refuse')).toEqual(['bad-value /assemblies/0/joints/0/slide']);
   });
 
+  it("reads a fixed joint end in an instance's own coordinates, and pauses that key where no instance is", () => {
+    const inInstance = (instance: unknown) => ({ fixed: { ...frame().fixed, instance } });
+    const path = (n: number) => ({ path: [{ instance: { id: id('inst', n) } }] });
+    const rigid = (b: Json, origins: Json[] = []) =>
+      read(doc({ assemblies: [assembly({ jointOrigins: origins, joints: [joint('rigid', { b })] })] }));
+    const origin = { id: id('jor', 1), frame: inInstance(path(1)) };
+    expect(rigid({ origin: { id: origin.id } }, [origin]).diagnostics).toEqual([]);
+    expect(rigid({ frame: inInstance(path(2)) }).diagnostics).toEqual([]);
+    expect(codes(rigid({ frame: inInstance({ instance: id('inst', 2) }) }), 'refuse')).toEqual([
+      'missing-field /assemblies/0/joints/0/b/frame/fixed/instance/path',
+      'wrong-type /assemblies/0/joints/0/b/frame/fixed/instance/path',
+    ]);
+    // A reader that does not know the key pauses the joint rather than placing the frame in the assembly's coordinates.
+    expect(codes(rigid({ frame: { fixed: { ...frame().fixed, later: path(2) } } }), 'pause')).toEqual([
+      'unknown-key /assemblies/0/joints/0/b/frame/fixed/later',
+    ]);
+    // A part has no instances: its joint origins' frames do not take one.
+    const inPart = read(doc({}, { jointOrigins: [{ id: id('jor', 2), frame: inInstance(path(1)) }] }));
+    expect(codes(inPart, 'pause')).toEqual(['unknown-key /parts/0/jointOrigins/0/frame/fixed/instance']);
+  });
+
   it('refuses an assembly that contains itself and a non-canonical rotation', () => {
     const self = assembly({ instances: [inst(1, { assembly: { id: ASM } })] });
     expect(codes(read(doc({ assemblies: [self] })), 'refuse')).toEqual(['cycle /assemblies']);

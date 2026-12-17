@@ -16,6 +16,10 @@
  * second end is flipped by default, so two faces picked with their outward
  * normals end up face to face.
  *
+ * A rigid joint made as built takes two components, not picks: each end is
+ * a fixed frame in its instance's own coordinates (12.1), so the two parts
+ * keep where they stood whatever their geometry does.
+ *
  * A joint made this way can be edited afterwards (Edit Joint): its frames
  * read back into the form (ends, face to face, offsets, angle, kind, slide
  * axis and limits), and the edit rewrites the joint and the joint origins
@@ -25,6 +29,7 @@ import type { EditorCommand, Json } from '@tweakcad/editor';
 import { bindExpression } from '@tweakcad/editor';
 import {
   GRAMMAR,
+  canonicalize,
   compileExpression,
   isPlainObject,
   numberNode,
@@ -39,7 +44,7 @@ import type { SelectionItem } from '../selection';
 import type { AppServices } from '../services';
 import { exprText, fieldReader, fieldText, optionOf } from '../modeling/feature';
 import type { Display } from '@tweakcad/worker/src/v2/service/types';
-import { compose, inverse, qaxis, type Rigid } from '@tweakcad/worker/src/v2/rigid';
+import { IDENTITY, compose, inverse, qaxis, type Rigid } from '@tweakcad/worker/src/v2/rigid';
 import { jointMotion } from '@tweakcad/worker/src/v2/poseSolve';
 import {
   instanceOfPath,
@@ -63,9 +68,10 @@ export interface JointEnd {
   /**
    * How the frame is attached: a flat face's centre, a round face's axis, a
    * sphere's centre, a circle's centre, a straight edge's midpoint, a
-   * vertex, or a default plane.
+   * vertex, or a default plane; or a whole component (`instance`), its own
+   * coordinates.
    */
-  mode: 'face' | 'axis' | 'sphere' | 'circle' | 'edge' | 'vertex' | 'standard';
+  mode: 'face' | 'axis' | 'sphere' | 'circle' | 'edge' | 'vertex' | 'standard' | 'instance';
   /** The supports to write, in order, with the names they need. */
   supports: Json[];
   names: Json;
@@ -77,6 +83,8 @@ export interface JointEnd {
   centre?: [number, number];
   /** The display index of the instance it lies on; null for the assembly's own default geometry. */
   index: number | null;
+  /** A component end's instance path (9.1): the instance of the assembly, with its copy steps. */
+  instance?: Json;
   label: string;
 }
 
@@ -112,6 +120,70 @@ export async function jointEnd(
       return { problem: 'That pick cannot be told apart from others; click another face, edge or vertex' };
   }
   return end;
+}
+
+/**
+ * The component a click lies on, as a joint end: the instance of the
+ * assembly the clicked shape is placed by (for a shape inside a
+ * sub-assembly, the sub-assembly's instance), or why there is none.
+ */
+export function componentEnd(doc: Json, display: Display | null, item: SelectionItem): JointEnd | { problem: string } {
+  if (!('key' in item) || !item.instance) return { problem: 'Click a component' };
+  const { assembly, index } = item.instance;
+  return componentAt(doc, display, assembly, index) ?? { problem: 'Click a component' };
+}
+
+/** The component end of the instance shown at `index` of `assembly`; null where none is shown there. */
+export function componentAt(doc: Json, display: Display | null, assembly: string, index: number): JointEnd | null {
+  const shown = assemblyDisplay(display, assembly)?.instances[index];
+  const steps = isPlainObject(shown?.path) && Array.isArray(shown.path.path) ? (shown.path.path as Json[]) : [];
+  // The assembly's own instance and its copy steps, up to the next instance step (one inside a sub-assembly).
+  const next = steps.findIndex((step, i) => i > 0 && isPlainObject(step.instance));
+  const own = next < 0 ? steps : steps.slice(0, next);
+  const first = own[0];
+  if (!isPlainObject(first?.instance)) return null;
+  const id = String(first.instance.id);
+  const asm = assemblyOf(doc, assembly);
+  const copied = own.length > 1;
+  return {
+    mode: 'instance',
+    supports: [],
+    names: {},
+    index,
+    instance: { path: own },
+    label: asm ? `${instanceLabel(doc, asm, id)}${copied ? ' (copy)' : ''}` : 'Component',
+  };
+}
+
+/** Whether two joint ends are the same component. */
+const sameComponent = (a: JointEnd, b: JointEnd) =>
+  a.mode === 'instance' && b.mode === 'instance' && canonicalize(a.instance) === canonicalize(b.instance);
+
+/** Whether a form joins whole components: a rigid joint as built. */
+export const joinsComponents = (form: Pick<JointForm, 'kind' | 'asBuilt'>): boolean =>
+  form.kind === 'rigid' && form.asBuilt === true;
+
+/**
+ * `patch` with the form's ends made to fit it: as a rigid joint as built,
+ * each picked end becomes the component it lies on; otherwise a component
+ * end is cleared, to be picked again.
+ */
+export function fitEnds(
+  doc: Json,
+  display: Display | null,
+  assembly: string,
+  form: JointForm,
+  patch: Partial<JointForm>,
+): Partial<JointForm> {
+  const next = { ...form, ...patch };
+  const whole = joinsComponents(next);
+  const fit = (end: JointEnd | null): JointEnd | null => {
+    if (!end || whole === (end.mode === 'instance')) return end;
+    return whole && end.index !== null ? componentAt(doc, display, assembly, end.index) : null;
+  };
+  const a = fit(next.a);
+  const b = fit(next.b);
+  return { ...patch, ...(a !== next.a ? { a } : {}), ...(b !== next.b ? { b } : {}) };
 }
 
 /**
@@ -270,7 +342,7 @@ export function numberOf(text: string): number | null {
 }
 
 /** The attachment mode (7.3) each kind of joint end is written with. */
-const ATTACH_MODES: Record<JointEnd['mode'], string> = {
+const ATTACH_MODES: Record<Exclude<JointEnd['mode'], 'instance'>, string> = {
   face: '"faceCenter"',
   axis: '"faceAxis"',
   sphere: '"center"',
@@ -341,6 +413,14 @@ export interface EndOffsets {
  * plane adds the offsets to that point's coordinates.
  */
 export function endFrame(editor: Editor, end: JointEnd, o: EndOffsets & { flip?: boolean; placed?: Rigid } = {}): Json {
+  // A component's end: a placement in its own coordinates, its origin unless placed.
+  if (end.mode === 'instance')
+    return {
+      fixed: {
+        placement: value(editor, printExpression(placementTree(o.placed ?? IDENTITY))),
+        instance: end.instance as Json,
+      },
+    };
   const [u, v] = end.mode === 'face' ? (end.centre ?? [0, 0]) : [0, 0];
   const along = (centre: number, field: BoundField | undefined): PrintNode => {
     if (!field) return signed(centre, 'mm');
@@ -526,6 +606,8 @@ function readEnd(
   placed: Rigid | null;
   flipBound?: string;
 } | null {
+  if (isPlainObject(frame) && isPlainObject(frame.fixed) && frame.fixed.instance !== undefined)
+    return readComponentEnd(doc, display, assembly, frame.fixed);
   if (!isPlainObject(frame) || !isPlainObject(frame.attach)) return null;
   const attach = frame.attach;
   const supports = Array.isArray(attach.support) ? (attach.support as Json[]) : [];
@@ -606,6 +688,25 @@ function readEnd(
   return null;
 }
 
+/** The steps of an instance path. */
+const stepsOf = (path: unknown): unknown[] =>
+  isPlainObject(path) && Array.isArray(path.path) ? (path.path as unknown[]) : [];
+
+/** A component's end, a fixed frame in its instance's coordinates, as `endFrame` writes it; null when not shown. */
+function readComponentEnd(doc: Json, display: Display | null, assembly: string, fixed: Json) {
+  const placed = readPlacement(fixed.placement);
+  const steps = stepsOf(fixed.instance).map((s) => canonicalize(s));
+  // The first instance shown inside it: the component itself, or a part of the sub-assembly it places.
+  const index = (assemblyDisplay(display, assembly)?.instances ?? []).findIndex((shown) => {
+    const along = stepsOf(shown.path);
+    return steps.length <= along.length && steps.every((s, i) => s === canonicalize(along[i]));
+  });
+  const end = placed && index >= 0 ? componentAt(doc, display, assembly, index) : null;
+  if (!placed || !end || canonicalize(end.instance) !== canonicalize(fixed.instance)) return null;
+  const moved = placed.position.some((c) => c !== 0) || placed.rotation[3] !== 1;
+  return { end, flip: false, offsetX: '0', offsetY: '0', offset: '0', angle: '0', moved, placed };
+}
+
 /**
  * The form an existing joint reads back as, for editing; null when its
  * frames were not written the way the panel writes them.
@@ -627,8 +728,11 @@ export function readJoint(doc: Json, display: Display | null, assembly: string, 
   const a = readEnd(doc, display, assembly, aRow.frame);
   const b = readEnd(doc, display, assembly, bRow.frame);
   // The first end carries the offset and angle; the second only the flip, or, as built, its whole offset.
-  const asBuilt = !!b && b.moved && !b.flip && b.placed !== null;
-  if (!a || !b || a.flip || (b.moved && !asBuilt)) return null;
+  // Components are joined as built only, and to each other.
+  const whole = !!b && b.end.mode === 'instance';
+  const asBuilt = whole || (!!b && b.moved && !b.flip && b.placed !== null);
+  if (!a || !b || a.flip || (b.moved && !asBuilt) || whole !== (a.end.mode === 'instance') || (whole && a.moved))
+    return null;
   const built: Built | undefined = asBuilt ? { a: a.end, b: b.end, offset: b.placed as Rigid } : undefined;
   const limits: JointForm['limits'] = {};
   const stored = isPlainObject(row.limits) ? row.limits : {};
@@ -738,7 +842,7 @@ export function jointCommands(
 ): { ok: true; commands: EditorCommand[]; joint: string } | { ok: false; message: string } {
   if (!form.a) return { ok: false, message: 'Click where the first instance joins' };
   if (!form.b) return { ok: false, message: 'Click where the second instance joins' };
-  if (form.a.index !== null && form.a.index === form.b.index)
+  if ((form.a.index !== null && form.a.index === form.b.index) || sameComponent(form.a, form.b))
     return { ok: false, message: 'The two ends lie on the same instance' };
   // Each field is an expression over the parameters in scope; one with no unit takes the field's.
   const bind = (label: string, text: string, quantity: 'length' | 'angle') => {
@@ -887,12 +991,21 @@ function editCommands(
   return { ok: true, commands, joint: editing.joint };
 }
 
-/** The instance a joint end stands on (by the chain of its references' names), or null for the assembly's ground. */
+/**
+ * The instance a joint end stands on (a fixed frame's instance, or by the chain of its references' names), or null
+ * for the assembly's ground.
+ */
 export function endInstance(doc: Json, assembly: string, end: unknown, instances: readonly string[]): string | null {
   const row = assemblyOf(doc, assembly);
   let frame: unknown = end;
   if (isPlainObject(end) && isPlainObject(end.origin))
     frame = rowsOf(row, 'jointOrigins').find((o) => o.id === (end.origin as Json).id)?.frame;
+  else if (isPlainObject(end) && isPlainObject(end.frame)) frame = end.frame;
+  if (isPlainObject(frame) && isPlainObject(frame.fixed) && frame.fixed.instance !== undefined) {
+    const first = stepsOf(frame.fixed.instance)[0];
+    const id = isPlainObject(first) && isPlainObject(first.instance) ? first.instance.id : undefined;
+    return instances.find((i) => i === id) ?? null;
+  }
   const names = isPlainObject(doc.names) ? doc.names : {};
   const hashes: string[] = [];
   const walk = (v: unknown) => {

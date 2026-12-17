@@ -108,9 +108,10 @@ export interface AssemblyResult extends PartResult {
   drive?: DriveOutcome;
   /**
    * An attached frame of this assembly resolved as its joint origins are
-   * (on the instance its supports lie in), in the assembly at the solved
-   * placements, its values read by `values` (one that knows the frame's own
-   * value objects); throws a pause where it does not resolve.
+   * (on the instance its supports lie in, or a fixed frame's instance), in
+   * the assembly at the solved placements, its values read by `values` (one
+   * that knows the frame's own value objects); throws a pause where it does
+   * not resolve.
    */
   frameAt?: (frame: Json, values: ValueEvaluator) => Rigid;
 }
@@ -225,9 +226,17 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
     if (!node) throw new FeaturePause('an instance path names no placed instance');
     return node;
   };
+  /**
+   * The node an attached frame lies on: a fixed frame's instance, whose own coordinates its placement is in; else
+   * the one its references lie in, or the assembly itself.
+   */
+  const frameNode = (frame: Json): Node | null => {
+    const instance = (frame.fixed as Json | undefined)?.instance as Json | undefined;
+    return instance ? nodeAt(instance) : nodeOf(frame);
+  };
   /** An attached frame, in the frame of the node it is attached to. */
   const frameEnd = (frame: Json): { node: Node | null; frame: Rigid } => {
-    const node = nodeOf(frame);
+    const node = frameNode(frame);
     return { node, frame: fromFrame(frameOf(whereOf(node), frame)) };
   };
   const world = (node: Node | null, p: Rigid) => (node ? compose(node.stored, p) : p);
@@ -603,7 +612,7 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
     exploded: new Map(),
   };
   result.frameAt = (frame: Json, read: ValueEvaluator) => {
-    const node = nodeOf(frame);
+    const node = frameNode(frame);
     const where: Where = { ev: { ...ev, values: read }, part: node ? view(node.variant, node.steps) : ground };
     const local = fromFrame(frameOf(where, frame));
     return node ? compose(node.placement, local) : local;

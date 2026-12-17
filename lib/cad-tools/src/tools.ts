@@ -1234,6 +1234,8 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
       "`{standard: 'xy' | 'xz' | 'yz'}` for a plane of the assembly. With every value 0 the ends coincide; `faceToFace` (default true) " +
       'turns the second end to face the first, so two faces mate. Kinds and their degrees of freedom: rigid (none), revolute (rz), ' +
       'slider (tz, or tx / ty with `slide`), cylindrical (tz, rz), pinSlot (tx, rz), planar (tx, ty, rz), ball (rz, ry, rx). ' +
+      '`asBuilt` joins them where they stand: nothing moves and every value starts at 0; a rigid joint as built takes ' +
+      'two components, `{instance}` each with no `at`, and holds them as they stand whatever their geometry does. ' +
       'The pose solve moves the instances; ' +
       'returns `{joint, label, assembly}`.',
     inputSchema: {
@@ -1241,12 +1243,20 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
       properties: {
         assembly: { type: 'string' },
         kind: { type: 'string', enum: ['rigid', 'revolute', 'slider', 'cylindrical', 'pinSlot', 'planar', 'ball'] },
-        a: { type: 'object', description: '{instance: inst_…, at: handle} or {standard: plane}.' },
+        a: {
+          type: 'object',
+          description: '{instance: inst_…, at: handle} or {standard: plane}; {instance} for a rigid joint as built.',
+        },
         b: {
           type: 'object',
-          description: '{instance: inst_…, at: handle} or {standard: plane}: the end that moves onto `a`.',
+          description:
+            '{instance: inst_…, at: handle} or {standard: plane}: the end that moves onto `a`; {instance} for a rigid joint as built.',
         },
         faceToFace: { type: 'boolean' },
+        asBuilt: {
+          type: 'boolean',
+          description: 'Join the ends where the instances stand; no faceToFace, offsets or angle. Default false.',
+        },
         offsetX: { type: 'number', description: "Along the first end's x axis, mm. Default 0." },
         offsetY: { type: 'number', description: "Along the first end's y axis, mm. Default 0." },
         offset: { type: 'number', description: "Along the first end's normal (its z), mm. Default 0." },

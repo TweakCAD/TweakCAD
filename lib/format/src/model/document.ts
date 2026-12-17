@@ -319,15 +319,18 @@ function readProperties(r: Reader, values: ValueIndex, value: unknown, path: str
   }
 }
 
-/** A table of joint origins (7.1, 12.1): `{id: jor_…, name?, frame: attached frame}`. */
-function readJointOrigins(r: Reader, c: InputContext, rows: unknown, path: string): void {
+/**
+ * A table of joint origins (7.1, 12.1): `{id: jor_…, name?, frame: attached frame}`; an assembly's
+ * (`inAssembly`) may place a fixed frame in an instance's coordinates.
+ */
+function readJointOrigins(r: Reader, c: InputContext, rows: unknown, path: string, inAssembly = false): void {
   if (!r.list(rows, path)) return;
   rows.forEach((row, i) => {
     const jp = child(path, i);
     const o = r.object(row, jp, { required: ['id', 'frame'], optional: ['name'] });
     if (!o || !r.define(o.id, child(jp, 'id'), 'jor')) return;
     if (o.name !== undefined) r.string(o.name, child(jp, 'name'));
-    readAttachedFrame(c, o.frame, child(jp, 'frame'));
+    readAttachedFrame(c, o.frame, child(jp, 'frame'), inAssembly);
   });
 }
 
@@ -667,7 +670,7 @@ const ASSEMBLY_SOLVERS: readonly number[] = [1];
 function readJointEnd(r: Reader, c: InputContext, v: unknown, path: string): void {
   const u = r.union(v, path, ['origin', 'frame']);
   if (u?.tag === 'origin') r.idRef(u.payload, u.path, 'jor');
-  else if (u?.tag === 'frame') readAttachedFrame(c, u.payload, u.path);
+  else if (u?.tag === 'frame') readAttachedFrame(c, u.payload, u.path, true);
 }
 
 /** An assembly (12.1). `uses` collects which assemblies each one places, for the cycle check. */
@@ -734,7 +737,7 @@ function readAssembly(
     });
   }
 
-  readJointOrigins(r, c, a.jointOrigins, p('jointOrigins'));
+  readJointOrigins(r, c, a.jointOrigins, p('jointOrigins'), true);
 
   if (r.list(a.joints, p('joints'))) {
     a.joints.forEach((row, i) => {
