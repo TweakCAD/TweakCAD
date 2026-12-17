@@ -136,18 +136,20 @@ export function extrudeRow(c: FeatureContext, e: F3dExtrude, name: string): Json
   const distance = (d: number, p: F3dParameter | null): Json => ({
     distance: { d: plan.value(p && p.value > 0 ? p : null, mm(d), LENGTH) },
   });
-  /** The start: from a face found in the model, else the plane at the start's height, along `direction`. */
-  const startOf = (reversed: boolean, face: Json | undefined): Json | undefined => {
-    const along = reversed ? -1 : 1;
+  /**
+   * The start: from a face found in the model, else the plane at the start's height. Both offsets run
+   * along the sketch normal, as `start` measures them whether or not `direction` is reversed.
+   */
+  const startOf = (face: Json | undefined): Json | undefined => {
     if (face) {
-      // The profile offset runs along the file's vector; `direction` is the sketch normal, maybe reversed.
-      const offset = profileOffset ? size(profileOffset) * facing * along : 0;
+      // The profile offset runs along the file's vector.
+      const offset = profileOffset ? size(profileOffset) * facing : 0;
       const linked = profileOffset && offset > 0 ? profileOffset : null;
       return { object: { face, offset: plan.value(linked, mm(offset), LENGTH) } };
     }
     const height =
       (startSpec ? (startHeight ?? 0) + (profileOffset ? size(profileOffset) * facing : 0) : startHeight) ?? 0;
-    return height !== 0 ? { offset: { d: w.val(mm(height * along)) } } : undefined;
+    return height !== 0 ? { offset: { d: w.val(mm(height)) } } : undefined;
   };
   const build = (sign: number, sides: Json[], id?: string, face?: Json): Json => {
     const reversed = sign < 0;
@@ -158,7 +160,7 @@ export function extrudeRow(c: FeatureContext, e: F3dExtrude, name: string): Json
       thin: { solid: {} },
       operation: w.operation(OPERATIONS[e.operation]),
     };
-    const start = startOf(reversed, face);
+    const start = startOf(face);
     if (start) inputs.start = start;
     return w.feature('core.extrude', name, inputs, id);
   };

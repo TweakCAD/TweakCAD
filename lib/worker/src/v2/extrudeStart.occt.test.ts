@@ -216,7 +216,7 @@ describe('extrude start at an offset', () => {
     expect(bbox(ev, postOf(ev, up).key)[0][2]).toBeCloseTo(3, 9);
     expect(centroid(ev, (postFaces(ev, up, 'start')[0] as NamedEntity).key)[2]).toBeCloseTo(3, 9);
 
-    // Reversed, the offset runs along the reversed direction.
+    // Reversed, the start stays 3 above the sketch and the side runs down from it.
     const down = post(
       undefined,
       (d) => [side(d, distance(d, '5 mm'))],
@@ -224,8 +224,9 @@ describe('extrude start at an offset', () => {
       { reversed: true },
     );
     const ev2 = build(down);
-    expect(bbox(ev2, postOf(ev2, down).key)[1][2]).toBeCloseTo(-3, 9);
-    expect(bbox(ev2, postOf(ev2, down).key)[0][2]).toBeCloseTo(-8, 9);
+    expect(bbox(ev2, postOf(ev2, down).key)[1][2]).toBeCloseTo(3, 9);
+    expect(bbox(ev2, postOf(ev2, down).key)[0][2]).toBeCloseTo(-2, 9);
+    expect(centroid(ev2, (postFaces(ev2, down, 'start')[0] as NamedEntity).key)[2]).toBeCloseTo(3, 9);
 
     const back = post(
       undefined,
@@ -256,6 +257,87 @@ describe('extrude start at an offset', () => {
     const start = postFaces(ev, d, 'start')[0] as NamedEntity;
     expect(centroid(ev, start.key)[2]).toBeCloseTo(7, 9);
     expect(ev.adapter.measures(start.key).area).toBeCloseTo(16, 6);
+  });
+});
+
+describe('a reversed extrude keeps its start where the offset puts it', () => {
+  /** A 20 × 10 block on the XY plane, z from 0 to 5: 1000 mm³. */
+  const block = (d: DocBuilder) => {
+    const s = d.sketch('xy', (x) => x.rect(0, 0, 20, 10));
+    extrude(d, { sketch: s.feature, profiles: [s.region([1, 1])], sides: [side(d, distance(d, '5 mm'))] });
+  };
+  const above = (d: DocBuilder) => ({ offset: { d: val(d, '8 mm') } });
+  const reversed = { reversed: true };
+  const blockVolume = (ev: Evaluation, d: DocBuilder) => bodies(ev, d).reduce((sum, b) => sum + volume(ev, b), 0);
+
+  it('stands symmetric about the start either way round', { timeout: 60_000 }, () => {
+    for (const more of [{}, reversed]) {
+      const d = post(
+        undefined,
+        (x) => [side(x, { symmetric: { d: val(x, '4 mm'), measure: val(x, '"full"') } })],
+        (x) => ({ offset: { d: val(x, '3 mm') } }),
+        more,
+      );
+      const ev = build(d);
+      const [lo, hi] = bbox(ev, postOf(ev, d).key);
+      expect(lo[2]).toBeCloseTo(1, 9);
+      expect(hi[2]).toBeCloseTo(5, 9);
+    }
+  });
+
+  it('runs down to the next face from a start above it', { timeout: 60_000 }, () => {
+    const d = post(block, (x) => [side(x, { upToNext: {} })], above, reversed);
+    const ev = build(d);
+    const [lo, hi] = bbox(ev, postOf(ev, d).key);
+    expect(lo[2]).toBeCloseTo(5, 9);
+    expect(hi[2]).toBeCloseTo(8, 9);
+    expect(volume(ev, postOf(ev, d))).toBeCloseTo(16 * 3, 6);
+    // Not reversed, nothing lies ahead of the start.
+    expect(pauseOf(post(block, (x) => [side(x, { upToNext: {} })], above))).toMatch(/ahead/);
+  });
+
+  it('runs down to a picked face from a start above it', { timeout: 60_000 }, () => {
+    const top = pickIn(block, [10, 5, 5]);
+    const d = withNames(
+      post(
+        block,
+        (x) => [side(x, { toFace: { face: { entity: top.record }, offset: val(x, '0 mm') } })],
+        above,
+        reversed,
+      ),
+      top.ev,
+    );
+    const ev = build(d);
+    const [lo, hi] = bbox(ev, postOf(ev, d).key);
+    expect(lo[2]).toBeCloseTo(5, 9);
+    expect(hi[2]).toBeCloseTo(8, 9);
+  });
+
+  it('cuts through all from a start above the block', { timeout: 60_000 }, () => {
+    const down = post(block, (x) => [side(x, { throughAll: {} })], above, { ...reversed, op: 'cut' });
+    const ev = build(down);
+    expect(blockVolume(ev, down)).toBeCloseTo(1000 - 16 * 5, 6);
+    // Not reversed, the cut runs up from the start and misses the block.
+    expect(pauseOf(post(block, (x) => [side(x, { throughAll: {} })], above, { op: 'cut' }))).toBe(
+      'no target body found to cut or intersect',
+    );
+  });
+
+  it('moves a start on a face by its offset along the sketch normal', { timeout: 60_000 }, () => {
+    const top = pickIn(block, [10, 5, 5]);
+    const d = withNames(
+      post(
+        block,
+        (x) => [side(x, distance(x, '2 mm'))],
+        (x) => fromFace(x, { entity: top.record }, '1 mm'),
+        reversed,
+      ),
+      top.ev,
+    );
+    const ev = build(d);
+    const [lo, hi] = bbox(ev, postOf(ev, d).key);
+    expect(lo[2]).toBeCloseTo(4, 9);
+    expect(hi[2]).toBeCloseTo(6, 9);
   });
 });
 

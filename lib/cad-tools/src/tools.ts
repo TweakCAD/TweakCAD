@@ -731,8 +731,9 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
       'of `sketch` is used (a region and the region filling its hole together extrude solid; leave the inner one out to keep the hole). ' +
       "`extent`: 'distance' (default; `distance`), 'symmetric' (`distance` is the total, half each side), 'twoSides' (`distance` and `second`), " +
       "'throughAll', 'toFace' (`face`, a face or plane handle), 'toBody' (`body`), 'upToNext', 'upToLast'. " +
-      'The extrude starts on the sketch plane, or `startOffset` along the direction from it; with `startFace` it starts on that face or plane, ' +
-      'the profile projected onto it along the direction (a slanted or curved face gives the caps its shape), moved by `startOffset`. ' +
+      'The extrude starts on the sketch plane, or `startOffset` along the sketch normal from it; with `startFace` it starts on that face or plane, ' +
+      'the profile projected onto it along the direction (a slanted or curved face gives the caps its shape), moved by `startOffset` along the sketch normal. ' +
+      '`reversed` turns the extent round and leaves the start where it is: `startOffset` 10 with `reversed` starts 10 above the sketch and runs down. ' +
       'Returns `{feature, status}`; a paused feature says why.',
     inputSchema: {
       type: 'object',
@@ -750,7 +751,9 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
         startFace: handle(
           'Start on this face, construction plane or standard plane (xy, xz, yz) instead of the sketch plane.',
         ),
-        startOffset: expr('Move the start along the direction (mm); negative moves it back. Default 0.'),
+        startOffset: expr(
+          'Move the start along the sketch normal (mm), the same with or without `reversed`; negative moves it below. Default 0.',
+        ),
         reversed: { type: 'boolean', description: 'Run against the sketch normal. Default false.' },
         taper: expr('Taper angle (deg); positive widens. Default 0.'),
         operation: operation(['new', 'join', 'cut', 'intersect']),

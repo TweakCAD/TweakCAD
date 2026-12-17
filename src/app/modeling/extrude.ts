@@ -101,7 +101,7 @@ export interface ExtrudeForm {
   targets?: PickedRef[];
   /** Where the extrude starts: on the sketch plane (absent too), offset from it, or on a face or plane. */
   startType?: StartType;
-  /** Expression text: how far the start moves along the direction; absent is 0. */
+  /** Expression text: how far the start moves along the sketch normal, whichever way the extrude runs; absent is 0. */
   startOffset?: string;
   /** The face or plane a `face` start begins on, and a label for it. */
   startFace?: PickedRef | null;

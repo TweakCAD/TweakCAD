@@ -451,12 +451,18 @@ function normalOf(w: Where, ref: Json): V3 {
   return faceFrameOf(w, ref).normal;
 }
 
+/** Whether a direction (7.3) is reversed. */
+export function reversedOf(w: Where, direction: Json): boolean {
+  const d = direction[Object.keys(direction)[0] as string] as Json;
+  return w.ev.values.literal(d.reversed, FLAG) === true;
+}
+
 /** A direction (7.3). */
 export function directionOf(w: Where, direction: Json): V3 {
   const { values } = w.ev;
   const tag = Object.keys(direction)[0] as string;
   const d = direction[tag] as Json;
-  const signed = (v: V3) => (values.literal(d.reversed, FLAG) === true ? scale(v, -1) : v);
+  const signed = (v: V3) => (reversedOf(w, direction) ? scale(v, -1) : v);
   switch (tag) {
     case 'normal':
       return signed(normalOf(w, d.ref as Json));

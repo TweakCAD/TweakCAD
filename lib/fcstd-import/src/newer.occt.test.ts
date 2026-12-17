@@ -267,6 +267,38 @@ describe('files from FreeCAD 26.3', { timeout: 120_000 }, () => {
     expect(after.max[2]).toBeCloseTo((before.max[2] as number) + 3, 5);
   });
 
+  it('moves a reversed pad by its start offset along the way it runs, its expression negated', async () => {
+    const before = await imported(new Uint8Array(readFileSync(join(FIXTURES, 'constrained_plate.FCStd'))));
+    const offsetOf = (document: Json) => {
+      const timeline = ((document.parts as Json[])[0] as Json).timeline as Json[];
+      const pad = timeline.find((f) => f.type === 'core.extrude') as Json;
+      return ((((pad.inputs as Json).start as Json).offset as Json).d as Json).def as Json;
+    };
+    const reversedPad = (expression: string) =>
+      rewritten('constrained_plate.FCStd', 'Pad', {
+        Reversed: property('Reversed', 'Bool', '<Bool value="true"/>'),
+        StartType: enumeration('StartType', 1),
+        StartOffset: float('StartOffset', 'Length', 2.5),
+        ExpressionEngine: property(
+          'ExpressionEngine',
+          'ExpressionEngine',
+          `<ExpressionEngine count="${expression ? 1 : 0}">${expression}</ExpressionEngine>`,
+        ),
+      });
+    for (const [expression, text] of [
+      ['', '-2.5 mm'],
+      ['<Expression path="StartOffset" expression="Pad.Length / 4"/>', '-(Pad_Length / 4)'],
+    ] as const) {
+      const after = await imported(reversedPad(expression));
+      expect(after.display.pauses).toEqual([]);
+      expect(after.volume).toBeCloseTo(before.volume, 6);
+      // FreeCAD's start runs 2.5 down, along the reversed pad; the pad runs down from it.
+      expect(after.max[2]).toBeCloseTo((before.min[2] as number) - 2.5, 5);
+      expect(after.min[2]).toBeCloseTo(-(before.max[2] as number) - 2.5, 5);
+      expect((offsetOf(after.document).expr as Json).text).toBe(text);
+    }
+  });
+
   it('moves a pocket along the way it cuts, so a negative start begins outside the block', async () => {
     const plain = await imported(new Uint8Array(readFileSync(join(FIXTURES, 'pocket_reversed.FCStd'))));
     const after = await imported(

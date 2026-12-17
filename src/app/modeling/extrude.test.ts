@@ -449,6 +449,7 @@ describe('the distance arrow', () => {
       direction: [0, 0, 1],
       distance: 7,
     });
+    // Reversed, the start stays 2 above the sketch and the side runs 7 down from it.
     expect(
       distanceArrow(
         display,
@@ -456,7 +457,7 @@ describe('the distance arrow', () => {
         { ...FORM, distance: '7', reversed: true, startType: 'offset', startOffset: '2' },
         profiles,
       )?.at,
-    ).toEqual([5, 5, -9]);
+    ).toEqual([5, 5, -5]);
     expect(distanceArrow(display, 'p', { ...FORM, extent: 'throughAll' }, profiles)).toBeNull();
     expect(distanceArrow(display, 'p', { ...FORM, distance: 'depth' }, profiles)).toBeNull();
   });

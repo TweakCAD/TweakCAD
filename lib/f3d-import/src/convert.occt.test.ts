@@ -290,6 +290,19 @@ describe('extrudes', { timeout: 60_000 }, () => {
     expect(r.min[2]).toBeCloseTo(-40);
   });
 
+  it('writes the offset along the sketch normal when the extrude is reversed, and runs down from it', async () => {
+    const r = await built(
+      design(rectangle(), [extrude({ start: 'offset', profileOffset: parameter(103, 1), reversed: true })]),
+    );
+    expect(r.max[2]).toBeCloseTo(10);
+    expect(r.min[2]).toBeCloseTo(-20);
+    const timeline = ((r.document.parts as Json[])[0] as Json).timeline as Json[];
+    const inputs = (timeline.find((f) => f.type === 'core.extrude') as Json).inputs as Json;
+    expect((((inputs.start as Json).offset as Json).d as Json).def).toEqual({
+      expr: { text: '10 mm', grammar: 1, refs: {} },
+    });
+  });
+
   it('follows the sketch frame, away from the origin', async () => {
     // Sketch x along model y, sketch y along model z, its origin at x = 5 cm: its normal is model x.
     const r = await built(

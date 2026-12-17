@@ -17,9 +17,11 @@
  * one face per profile curve; otherwise each side has its own walls, and
  * those of the second side carry `index(1)` in `src`.
  *
- * The extrude starts on the sketch plane, at an offset from it along the
- * direction, or on a face or plane (`start`). A plane parallel to the sketch
- * plane moves the profile onto it; any other face is a start surface: the
+ * The extrude starts on the sketch plane, at an offset from it, or on a face
+ * or plane (`start`). Offsets run along the direction as it is before
+ * `reversed`, so reversing turns the sides round and leaves the start where it
+ * is. A plane parallel to the sketch plane moves the profile onto it; any
+ * other face is a start surface: the
  * profile is swept far both ways, divided by the surface and kept ahead of
  * it, so the start cap takes the surface's shape, and a side's distance ends
  * on the surface moved by that distance.
@@ -46,7 +48,7 @@ import {
   type Json,
   type V3,
 } from '../context';
-import { STANDARD, constructionOf, directionOf, entityOf } from '../places';
+import { STANDARD, constructionOf, directionOf, entityOf, reversedOf } from '../places';
 import { REFINE_ANGLE, applyOperation, namedBoolean, type Live, type Tool } from '../operation';
 import { buildProfiles, segmentOf, sketchTolerance, type Profile } from '../profiles';
 import { sweptFaces, thinOf, wallOf, type SweptFace } from '../thin';
@@ -133,14 +135,18 @@ function startPlane(ctx: BuildContext, ref: Json): { point: V3; normal: V3 } | u
   return s.kind === 'plane' ? { point: s.point as V3, normal: unit(s.normal as V3) } : undefined;
 }
 
-/** Where a profile's extrude starts. */
-function startOf(ctx: BuildContext, start: Json | undefined, profile: Profile, dir: V3): Start {
+/**
+ * Where a profile's extrude starts. `sign` is −1 where the direction is
+ * reversed: an offset runs along the direction before it is reversed, and
+ * `Start` measures along the direction as it runs.
+ */
+function startOf(ctx: BuildContext, start: Json | undefined, profile: Profile, dir: V3, sign: 1 | -1): Start {
   if (start === undefined || 'profilePlane' in start) return { kind: 'shift', by: 0 };
   const { values } = ctx.ev;
-  if ('offset' in start) return { kind: 'shift', by: values.number((start.offset as Json).d, LENGTH) };
+  if ('offset' in start) return { kind: 'shift', by: sign * values.number((start.offset as Json).d, LENGTH) };
   if (!('object' in start)) throw new FeaturePause('this start is not built yet');
   const o = start.object as Json;
-  const offset = values.number(o.offset, LENGTH);
+  const offset = sign * values.number(o.offset, LENGTH);
   const plane = startPlane(ctx, o.face as Json);
   if (plane && Math.abs(dot(plane.normal, dir)) <= PARALLEL)
     throw new FeaturePause('the extrude runs along its start plane');
@@ -820,6 +826,7 @@ registerBuilder('core.extrude', (ctx) => {
   if (thin && tapered) throw new FeaturePause('tapered thin extrudes are not built yet');
   if (tapered && lb < 0) throw new FeaturePause('a tapered extrude with a negative second side is not built yet');
   const dir = directionOf(ctx, inputs.direction as Json);
+  const sign = reversedOf(ctx, inputs.direction as Json) ? -1 : 1;
   // The walls run straight through the sketch plane unless the two tapers lean differently.
   const split = back !== undefined && lb !== 0 && tb !== -forward.taper;
   const stopped = [forward, back].some(
@@ -834,7 +841,7 @@ registerBuilder('core.extrude', (ctx) => {
   const namer = startFeature(ctx.part.state, { feature: id, ordinal }, adapter, names);
   const tools: Tool[] = [];
   buildProfiles(ctx, inputs.profiles as Json).forEach((profile, n) => {
-    const from = startOf(ctx, start, profile, dir);
+    const from = startOf(ctx, start, profile, dir, sign);
     if (from.kind === 'surface' && tapered)
       throw new FeaturePause('a tapered extrude from a face not parallel to its sketch is not built yet');
     sweptFaces(ctx, profile, thin).forEach((swept, m) => {

@@ -38,9 +38,11 @@ interface Bound {
   expression: string;
   scope: ValueScope;
   quantity: Quantity;
-  /** The number FreeCAD holds, in mm or degrees. */
+  /** The number the value holds, in mm or degrees. */
   number: number;
   literal: string;
+  /** Whether the value is the negative of FreeCAD's expression. */
+  negated?: boolean;
 }
 
 /** Units a parameter's text may carry, by the quantity they make. */
@@ -303,6 +305,26 @@ export class Parameters {
   }
 
   /**
+   * The value object holding the negative of a property: its expression
+   * negated when FreeCAD binds one, else `literal`, the negated literal.
+   * `number` is what FreeCAD computed. Expressions naming the property keep
+   * FreeCAD's sign, so this value is not one they can name.
+   */
+  negatedValue(
+    o: FcObject,
+    path: string,
+    literal: string,
+    number: number,
+    quantity: Quantity,
+    scope: ValueScope,
+  ): Json {
+    const expression = this.engine(o).get(path);
+    const value = this.w.val(literal);
+    if (expression) this.bound.push({ value, expression, scope, quantity, number: -number, literal, negated: true });
+    return value;
+  }
+
+  /**
    * Checks every bound value once the document is whole. FreeCAD lets a plain
    * number drive a length, which a quantity here does not; such a value gets
    * its unit, and one that still differs goes back to its literal.
@@ -315,7 +337,8 @@ export class Parameters {
         this.dropped++;
         continue;
       }
-      (b.value.def as Json).expr = { text: translated.text, grammar: GRAMMAR, refs: translated.refs };
+      const text = b.negated ? `-(${translated.text})` : translated.text;
+      (b.value.def as Json).expr = { text, grammar: GRAMMAR, refs: translated.refs };
       named.push(b);
     }
     this.bound.length = 0;

@@ -210,6 +210,12 @@ class BodyConverter {
     return this.parameters.value(o, name, mm(v), v, 'length', this.scope);
   }
 
+  /** The negative of a length property, its expression negated with it. */
+  private negatedLength(o: FcObject, name: string): Json {
+    const v = float(o, name);
+    return this.parameters.negatedValue(o, name, mm(-v), v, 'length', this.scope);
+  }
+
   private angle(o: FcObject, name: string, fallback = 0): Json {
     const v = float(o, name, fallback);
     return this.parameters.value(o, name, deg(v), v, 'angle', this.scope);
@@ -693,10 +699,12 @@ class BodyConverter {
     const along = custom
       ? { vector: { v: w.val(vectorText(norm(custom))), reversed: w.flag(pad === bool(o, 'Reversed')) } }
       : direction(reversed);
-    // FreeCAD 26.3's start moves the profile along the feature's own direction, as `start` does here.
+    // FreeCAD 26.3's start moves the profile along the feature's own direction; `start` measures along it
+    // before it is reversed.
     const startType = integer(o, 'StartType');
     if (startType === 2) this.note(o, 'warning', 'its start reference was not imported; it starts on the sketch plane');
-    const start = startType === 1 ? { start: { offset: { d: this.length(o, 'StartOffset') } } } : {};
+    const offset = () => (reversed ? this.negatedLength(o, 'StartOffset') : this.length(o, 'StartOffset'));
+    const start = startType === 1 ? { start: { offset: { d: offset() } } } : {};
     const inputs: Json = {
       profiles,
       sides,
