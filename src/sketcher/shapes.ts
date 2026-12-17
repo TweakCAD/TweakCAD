@@ -266,9 +266,11 @@ export const SHAPES: Record<ShapeTool, ShapeSpec> = {
       lines.forEach((l, i) =>
         d.constrain(i % 2 === 0 ? 'horizontal' : 'vertical', { of: { curve: { id: l.id } } }, true),
       );
-      // The centre holds the middle of a construction diagonal.
+      // The centre holds the middle of a construction diagonal. It is a sketch
+      // point of its own, drawn and picked, unless the click took an existing one.
       const diagonal = d.make.line(ids[0] as string, ids[2] as string, true);
       d.curves.push(diagonal);
+      if (center.kind !== 'point') d.curves.push(d.make.pointCurve(c, ctx.construction));
       d.constrain('midpoint', { point: pointOperand(c), curve: curveOperand(diagonal.id as string) }, false);
       return null;
     },
