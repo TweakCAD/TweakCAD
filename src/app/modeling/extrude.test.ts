@@ -407,6 +407,66 @@ describe('the extrude start', () => {
     );
     expect(back.ok && 'start' in back.inputs).toBe(false);
   });
+
+  it('measures a new offset along the sketch normal, and keeps an offset stored without `along` on the direction', () => {
+    const { editor, ids, row } = setup();
+    const profiles: ExtrudeProfile[] = [{ sketch: ids.sketch, row }];
+    const alongText = (built: ReturnType<typeof buildExtrude>, branch: string) =>
+      built.ok ? at(built.inputs, 'start', branch, 'along', 'def', 'expr', 'text') : 'refused';
+    const fresh = () => newTarget(editor, ids.part);
+    const values = new ValueSlots(() => editor.newId('val'));
+    const xz = { reference: { standard: { name: 'xz' } }, names: {}, label: 'XZ plane' };
+    const offset = { ...FORM, startType: 'offset' as const, startOffset: '3' };
+    expect(alongText(buildExtrude(editor.document, fresh(), offset, profiles, values), 'offset')).toBe('"normal"');
+    const face = { ...FORM, startType: 'face' as const, startFace: xz, startOffset: '1' };
+    expect(alongText(buildExtrude(editor.document, fresh(), face, profiles, values), 'object')).toBe('"normal"');
+
+    // An extrude stored without the field, as files written before it.
+    const target = fresh();
+    const old = buildExtrude(
+      editor.document,
+      target,
+      { ...offset, reversed: true, startAlong: 'direction' },
+      profiles,
+      values,
+    );
+    if (!old.ok) throw new Error(old.message);
+    expect(at(old.inputs, 'start', 'offset')).not.toHaveProperty('along');
+    expect(writeExtrude(editor, target, old, profiles).ok).toBe(true);
+    const read = readExtrude(editor.document, ids.part, target.feature);
+    if (!read) throw new Error('not read');
+    expect(read.form).toMatchObject({ startType: 'offset', startOffset: '3 mm', startAlong: 'direction' });
+
+    // Editing it keeps the field absent; turning Offset follows Flip off writes it.
+    const edit: ExtrudeTarget = { part: ids.part, feature: target.feature, base: read.inputs };
+    const editValues = () => new ValueSlots(() => editor.newId('val'), read.inputs);
+    const kept = buildExtrude(editor.document, edit, { ...read.form, distance: '12' }, read.profiles, editValues());
+    expect(kept.ok && at(kept.inputs, 'start', 'offset')).not.toHaveProperty('along');
+    const normal = buildExtrude(
+      editor.document,
+      edit,
+      { ...read.form, startAlong: 'normal' },
+      read.profiles,
+      editValues(),
+    );
+    expect(alongText(normal, 'offset')).toBe('"normal"');
+    expect(at(normal.ok ? normal.inputs : {}, 'start', 'offset', 'd', 'def', 'expr', 'text')).toBe('3 mm');
+
+    // Saved and reopened, it reads along the normal; checking the box again drops the field.
+    if (!normal.ok) throw new Error(normal.message);
+    expect(writeExtrude(editor, edit, normal, read.profiles).ok).toBe(true);
+    const reopened = readExtrude(editor.document, ids.part, target.feature);
+    if (!reopened) throw new Error('not read');
+    expect(reopened.form).toMatchObject({ startOffset: '3 mm', startAlong: 'normal' });
+    const back = buildExtrude(
+      editor.document,
+      { part: ids.part, feature: target.feature, base: reopened.inputs },
+      { ...reopened.form, startAlong: 'direction' },
+      reopened.profiles,
+      new ValueSlots(() => editor.newId('val'), reopened.inputs),
+    );
+    expect(back.ok && at(back.inputs, 'start', 'offset')).not.toHaveProperty('along');
+  });
 });
 
 describe('adding a sketch', () => {
@@ -454,6 +514,15 @@ describe('the distance arrow', () => {
         display,
         'p',
         { ...FORM, distance: '7', reversed: true, startType: 'offset', startOffset: '2' },
+        profiles,
+      )?.at,
+    ).toEqual([5, 5, -5]);
+    // An extrude stored with its offset along the direction moves its start with Flip.
+    expect(
+      distanceArrow(
+        display,
+        'p',
+        { ...FORM, distance: '7', reversed: true, startType: 'offset', startOffset: '2', startAlong: 'direction' },
         profiles,
       )?.at,
     ).toEqual([5, 5, -9]);

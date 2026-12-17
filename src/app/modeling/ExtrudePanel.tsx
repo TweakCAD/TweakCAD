@@ -525,6 +525,8 @@ export function ExtrudePanel({ services, request, viewport, close }: PanelProps)
     return typeof name === 'string' ? name : 'Sketch';
   })();
   const mode = form.sides ?? 'one';
+  // An extrude stored with its offset along the direction keeps that, shown so it can be turned off.
+  const followsFlip = setup?.form.startAlong === 'direction';
   const startType =
     form.startType ?? (form.startOffset !== undefined && fieldText(form.startOffset) !== '0' ? 'offset' : 'profile');
 
@@ -678,6 +680,17 @@ export function ExtrudePanel({ services, request, viewport, close }: PanelProps)
         />
       )}
       {errorAt('startOffset')}
+      {followsFlip && startType !== 'profile' && (
+        <Check
+          label="Offset follows Flip"
+          checked={form.startAlong === 'direction'}
+          bound={values.boundText(
+            ['start', startType === 'face' ? 'object' : 'offset', 'along'],
+            form.startAlong ?? 'normal',
+          )}
+          onChange={(follows) => set({ startAlong: follows ? 'direction' : 'normal' })}
+        />
+      )}
 
       <ToggleRow
         label="Direction"

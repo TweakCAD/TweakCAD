@@ -274,6 +274,23 @@ describe('the tool catalogue on the kernel', { timeout: 120_000 }, () => {
     expect(close(block.min[2] as number, 3)).toBe(true);
     expect(close(block.max[2] as number, 5)).toBe(true);
 
+    // Reversed, the start stays 3 above the sketch and the extrude runs down from it.
+    const under = await call<{ sketch: string }>(run, 'sketch_create', { on: 'xy' });
+    await call(run, 'sketch_draw_rectangle', { sketch: under.sketch, from: [40, 0], to: [44, 4] });
+    const down = await call<{ status: string }>(run, 'feature_extrude', {
+      sketch: under.sketch,
+      distance: 2,
+      startOffset: 3,
+      reversed: true,
+      operation: 'new',
+    });
+    expect(down.status).toBe('ok');
+    const hanging = (await call<{ bodies: Body[] }>(run, 'list_bodies')).bodies.find(
+      (b) => (b.min[0] as number) > 35,
+    ) as Body;
+    expect(close(hanging.min[2] as number, 1)).toBe(true);
+    expect(close(hanging.max[2] as number, 3)).toBe(true);
+
     const pocket = await call<{ sketch: string }>(run, 'sketch_create', { on: 'xy' });
     await call(run, 'sketch_draw_rectangle', { sketch: pocket.sketch, from: [2, 2], to: [4, 4] });
     const cut = await call<{ status: string }>(run, 'feature_extrude', {

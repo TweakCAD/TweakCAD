@@ -101,13 +101,21 @@ export interface ExtrudeForm {
   targets?: PickedRef[];
   /** Where the extrude starts: on the sketch plane (absent too), offset from it, or on a face or plane. */
   startType?: StartType;
-  /** Expression text: how far the start moves along the direction; absent is 0. */
+  /** Expression text: how far the start moves from the sketch plane or start face; absent is 0. */
   startOffset?: string;
+  /**
+   * What the start offset is measured along: the sketch normal (`along:
+   * normal`; absent here too), so Flip turns only the extent; or the
+   * direction as it runs, so Flip moves the start with it, which the stored
+   * start writes as no `along`.
+   */
+  startAlong?: StartAlong;
   /** The face or plane a `face` start begins on, and a label for it. */
   startFace?: PickedRef | null;
 }
 
 export type StartType = 'profile' | 'offset' | 'face';
+export type StartAlong = 'direction' | 'normal';
 
 /** Which feature the form writes: a new one, or an existing one. */
 export interface ExtrudeTarget {
@@ -349,17 +357,26 @@ export function buildExtrude(
   }
   // The start (appendix A): absent on the sketch plane, an offset from it, or a face or plane with an offset.
   const offsetText = form.startOffset ?? '0';
+  // An offset along the direction is a start with no `along`.
+  const alongOf = (branch: 'offset' | 'object'): Json =>
+    (form.startAlong ?? 'normal') === 'normal' ? { along: values.choice(['start', branch, 'along'], 'normal') } : {};
   let start: Json | undefined;
   if (form.startType === 'face') {
     if (!form.startFace) return { ok: false, message: 'Pick the face or plane to start from', field: 'startFace' };
     const offset = bind(['start', 'object', 'offset'], orZero(offsetText), 'startOffset');
     if (!offset.ok) return offset;
     Object.assign(extra, form.startFace.names);
-    start = { object: { face: form.startFace.reference, offset: offset.value } };
+    start = {
+      object: {
+        face: form.startFace.reference,
+        offset: offset.value,
+        ...alongOf('object'),
+      },
+    };
   } else if (offsetText.trim() !== '' && !isZero(offsetText)) {
     const offset = bind(['start', 'offset', 'd'], offsetText, 'startOffset');
     if (!offset.ok) return offset;
-    start = { offset: { d: offset.value } };
+    start = { offset: { d: offset.value, ...alongOf('offset') } };
   }
 
   const baseThin = at(target.base, 'thin');
@@ -506,6 +523,11 @@ export function regionRowsOf(doc: Doc, part: string, reference: unknown): { sket
   return [];
 }
 
+/** What a stored start offset is measured along: the direction when `along` is absent (appendix A). */
+function storedAlong(along: unknown): StartAlong {
+  return along === undefined ? 'direction' : 'normal';
+}
+
 /** A label for the face, plane or body a stored stop or start names. */
 function stopLabel(reference: Json, extent: ExtentKind | 'start'): string {
   const plane = at(reference, 'standard', 'name');
@@ -584,10 +606,12 @@ export function readExtrude(
   if (isPlainObject(start) && 'offset' in start) {
     form.startType = 'offset';
     form.startOffset = exprText(at(start, 'offset', 'd'));
+    form.startAlong = storedAlong(at(start, 'offset', 'along'));
   } else if (isPlainObject(start) && 'object' in start) {
     const face = at(start, 'object', 'face') as Json;
     form.startType = 'face';
     form.startOffset = exprText(at(start, 'object', 'offset'));
+    form.startAlong = storedAlong(at(start, 'object', 'along'));
     form.startFace = { reference: face, names: {}, label: stopLabel(face, 'start') };
   }
   form.reversed = read.flag(at(inputs, 'direction', 'normal', 'reversed'));

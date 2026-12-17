@@ -693,7 +693,8 @@ class BodyConverter {
     const along = custom
       ? { vector: { v: w.val(vectorText(norm(custom))), reversed: w.flag(pad === bool(o, 'Reversed')) } }
       : direction(reversed);
-    // FreeCAD 26.3's start moves the profile along the feature's own direction, as `start` does here.
+    // FreeCAD 26.3's start moves the profile along the feature's own direction, reversed too, as a start
+    // offset without `along` does here.
     const startType = integer(o, 'StartType');
     if (startType === 2) this.note(o, 'warning', 'its start reference was not imported; it starts on the sketch plane');
     const start = startType === 1 ? { start: { offset: { d: this.length(o, 'StartOffset') } } } : {};
