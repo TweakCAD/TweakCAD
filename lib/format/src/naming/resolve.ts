@@ -144,7 +144,11 @@ export function namesAlias(record: EntityRecord, alias: EntityKey, state: NamedS
   );
 }
 
-/** Resolves a reference against a state by rules 0–6 (9.6). Regions resolve in the sketch module. */
+/**
+ * Resolves a reference against a state by rules 0–6 (9.6). Regions resolve in
+ * the sketch module. Only the `nb` and `side` names something in the state
+ * answers to count.
+ */
 export function resolve(
   record: EntityRecord,
   state: NamedState,
@@ -171,14 +175,19 @@ export function resolve(
 
   if (candidates.length === 0) return { outcome: 'gone' };
   const n = record.n;
+  // A neighbour name nothing in this state answers to (a face of a feature
+  // suppressed or later in the timeline, or one consumed since) tells no
+  // candidate apart.
+  const nb = record.nb.set.filter((h) => state.answers(h));
+  const sides = record.side.filter((s) => state.answers(s.of));
 
   const rank = (list: NamedEntity[]): { e: NamedEntity; signs: number; overlap: number }[] =>
     list
       .map((e) => {
         const near = neighbours(e, state, facts);
-        const overlap = record.nb.set.filter((h) => near.some((f) => answersTo(f, h))).length;
+        const overlap = nb.filter((h) => near.some((f) => answersTo(f, h))).length;
         let signs = 0;
-        for (const s of record.side) {
+        for (const s of sides) {
           const face = near.find((f) => answersTo(f, s.of));
           if (face && sideOf(e, face, facts) === s.sign) signs++;
         }
@@ -207,10 +216,10 @@ export function resolve(
 
   // Rule 4: exactly n. Identity is semantic; neighbours and sides decide which of the n.
   let pool = candidates;
-  if (record.nb.set.length > 0) {
+  if (nb.length > 0) {
     pool = candidates.filter((e) => {
       const near = neighbours(e, state, facts);
-      return record.nb.set.some((h) => near.some((f) => answersTo(f, h)));
+      return nb.some((h) => near.some((f) => answersTo(f, h)));
     });
   }
   if (pool.length === 0) return { outcome: 'ask', suggestions: rank(candidates).map((r) => r.e) };

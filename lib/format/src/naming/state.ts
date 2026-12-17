@@ -26,6 +26,7 @@ export interface NamedEntity {
  */
 export class NamedState {
   private index: Map<string, NamedEntity[]> | null = null;
+  private standsForIndex: Set<string> | null = null;
 
   constructor(
     /** Entities by sub-shape key, across every live body. */
@@ -59,6 +60,15 @@ export class NamedState {
       this.index = index;
     }
     return this.index.get(hash) ?? [];
+  }
+
+  /** Whether an entity here answers to `hash`: by its ladder, an alias, or what a blend stands for. */
+  answers(hash: string): boolean {
+    if (this.standsForIndex === null) {
+      this.standsForIndex = new Set();
+      for (const e of this.entities.values()) for (const h of e.standsFor) this.standsForIndex.add(h);
+    }
+    return this.lookup(hash).length > 0 || this.standsForIndex.has(hash);
   }
 
   get(key: ShapeKey): NamedEntity | undefined {
