@@ -371,19 +371,25 @@ export function mentionsInstance(value: unknown, instance: string): boolean {
   return Object.values(value).some((v) => mentionsInstance(v, instance));
 }
 
-/** Whether a reference record's names chain through `instance`: the `chain` in its name table entries says so. */
+/**
+ * Whether a frame stands on `instance`: a fixed frame in its coordinates, or a reference record whose names chain
+ * through it (the `chain` in its name table entries says so).
+ */
 function recordThrough(doc: Doc, value: unknown, instance: string): boolean {
   const names = isPlainObject(doc.names) ? doc.names : {};
   const hashes: string[] = [];
+  let placedIn = false;
   const walk = (v: unknown) => {
     if (Array.isArray(v)) v.forEach(walk);
     else if (isPlainObject(v)) {
       if (isPlainObject(v.entity) && Array.isArray(v.entity.id)) hashes.push(...(v.entity.id as string[]));
+      else if (isPlainObject(v.fixed) && v.fixed.instance !== undefined)
+        placedIn ||= mentionsInstance(v.fixed.instance, instance);
       else Object.values(v).forEach(walk);
     }
   };
   walk(value);
-  return hashes.some((h) => mentionsInstance((names[h] as Json | undefined)?.chain, instance));
+  return placedIn || hashes.some((h) => mentionsInstance((names[h] as Json | undefined)?.chain, instance));
 }
 
 /**

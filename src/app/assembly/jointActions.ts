@@ -11,7 +11,7 @@
  * once, a free slide 20 mm each way), then back to where it stood.
  */
 import { ValueEvaluator, isPlainObject } from '@tweakcad/format';
-import type { Doc, EditorCommand, Json } from '@tweakcad/editor';
+import type { Doc, Json } from '@tweakcad/editor';
 import type { Display, Drive } from '@tweakcad/worker/src/v2/service/types';
 import { flagReader, type FeatureRow } from '../features';
 import type { AppServices } from '../services';
@@ -213,24 +213,33 @@ export function animationStep(
   from?: Record<string, number>,
   pose?: Readonly<Record<string, Record<string, number>>>,
 ): { doc: Doc; drive: Drive } | null {
-  const rows = rowsOf(assemblyOf(doc, assembly), 'joints');
-  const row = rows.find((j) => j.id === joint);
-  const others: EditorCommand[] = rows.flatMap((j) => {
-    const state = pose?.[j.id as string];
-    return j.id === joint || !state || Object.keys(state).length === 0
-      ? []
-      : [{ type: 'editAssemblyRow' as const, row: j.id as string, set: { state: { ...state } } }];
-  });
-  const candidate = candidateOf(doc, [...others, { type: 'editAssemblyRow', row: joint, set: { state: frame } }]);
+  const row = rowsOf(assemblyOf(doc, assembly), 'joints').find((j) => j.id === joint);
+  const candidate = candidateOf(doc, [{ type: 'editAssemblyRow', row: joint, set: { state: frame } }]);
   if (!row || !candidate.ok) return null;
   const start = from ?? (isPlainObject(row.state) ? (row.state as Record<string, number>) : undefined);
-  return { doc: candidate.doc, drive: { assembly, joint, ...(start ? { from: start } : {}) } };
+  return {
+    doc: candidate.doc,
+    drive: { assembly, joint, ...(start ? { from: start } : {}), ...(pose ? { pose: othersOf(pose, joint) } : {}) },
+  };
 }
 
 /** The values every joint of `assembly` shows, by joint; undefined where nothing is shown. */
-function shownPose(display: Display | null, assembly: string): Record<string, Record<string, number>> | undefined {
+export function shownPose(
+  display: Display | null,
+  assembly: string,
+): Record<string, Record<string, number>> | undefined {
   const joints = assemblyDisplay(display, assembly)?.joints;
   return joints ? Object.fromEntries(Object.entries(joints).map(([id, v]) => [id, { ...v }])) : undefined;
+}
+
+/** `pose` without `joint`'s own values: where the joints a drive of `joint` moves start. */
+export function othersOf(
+  pose: Readonly<Record<string, Record<string, number>>>,
+  joint: string,
+): Record<string, Record<string, number>> {
+  return Object.fromEntries(
+    Object.entries(pose).flatMap(([id, v]) => (id === joint || Object.keys(v).length === 0 ? [] : [[id, { ...v }]])),
+  );
 }
 
 /** Plays a joint through its range in the view, writing nothing; a locked joint does not move. */

@@ -47,7 +47,15 @@ import { commitSolved } from '../app/assembly/commit';
 import { outOfDate, updateContext } from '../app/assembly/contexts';
 import { buildDerive, newDeriveForm, type DeriveForm } from '../app/assembly/derive';
 import { assemblyDisplay, shownAssembly } from '../app/assembly/focus';
-import { formDofs, jointCommands, jointEnd, newJointForm, type JointEnd } from '../app/assembly/joints';
+import {
+  asBuiltOffset,
+  componentAt,
+  formDofs,
+  jointCommands,
+  jointEnd,
+  newJointForm,
+  type JointEnd,
+} from '../app/assembly/joints';
 import { writeMultiHole } from '../app/assembly/multiHole';
 import {
   asmTimelineRows,
@@ -300,6 +308,18 @@ async function instanceItem(
   };
 }
 
+/** `{instance}`: a whole component, for a rigid joint made as built. */
+async function componentArg(ctx: AiContext, assembly: string, v: unknown, field: string): Promise<JointEnd> {
+  if (!isPlainObject(v) || v.at !== undefined || v.standard !== undefined)
+    throw invalid(`\`${field}\` of a rigid joint made as built is {instance}: the component, with no geometry`);
+  const instance = rowArg(ctx, assembly, 'instances', v.instance, `${field}.instance`);
+  const display = await settledDisplay(ctx);
+  const index = indicesOf(display, assembly, instance.id as string)[0];
+  const end = index === undefined ? null : componentAt(ctx.services.editor.document, display, assembly, index);
+  if (!end) throw new ToolError('NOT_FOUND', `${String(instance.id)} is not placed (suppressed, or it paused)`);
+  return end;
+}
+
 export async function assemblyJoint(ctx: AiContext, args: Args): Promise<Json> {
   const assembly = assemblyArg(ctx, args.assembly);
   const kind = str(args, 'kind') as JointKind;
@@ -308,8 +328,12 @@ export async function assemblyJoint(ctx: AiContext, args: Args): Promise<Json> {
   if (!['x', 'y', 'z'].includes(slide)) throw invalid('`slide` is x, y or z');
   if (slide !== 'z' && kind !== 'slider') throw invalid('only a slider has `slide`');
   const dofs = formDofs({ kind, slide });
-  const a = await endArg(ctx, assembly, args.a, 'a');
-  const b = await endArg(ctx, assembly, args.b, 'b');
+  const asBuilt = optBool(args, 'asBuilt') ?? false;
+  if (asBuilt && ['faceToFace', 'offsetX', 'offsetY', 'offset', 'angle'].some((f) => args[f] !== undefined))
+    throw invalid('As built, the parts stay where they stand: give no faceToFace, offsets or angle');
+  const whole = asBuilt && kind === 'rigid';
+  const a = whole ? await componentArg(ctx, assembly, args.a, 'a') : await endArg(ctx, assembly, args.a, 'a');
+  const b = whole ? await componentArg(ctx, assembly, args.b, 'b') : await endArg(ctx, assembly, args.b, 'b');
   const limits: Record<string, { min: string; max: string }> = {};
   if (args.limits !== undefined) {
     if (!isPlainObject(args.limits)) throw invalid('`limits` maps a degree of freedom to [min, max]');
@@ -332,6 +356,11 @@ export async function assemblyJoint(ctx: AiContext, args: Args): Promise<Json> {
     slide,
     limits,
   };
+  if (asBuilt) {
+    const worked = await asBuiltOffset(ctx.services, assembly, a, b);
+    if (!worked.ok) throw invalid(worked.message);
+    Object.assign(form, { asBuilt: true, built: { a, b, offset: worked.offset } });
+  }
   const built = jointCommands(ctx.services.editor, assembly, form);
   if (!built.ok) throw invalid(built.message);
   await commit(ctx, `Add ${JOINT_KINDS[kind].label} joint`, built.commands);

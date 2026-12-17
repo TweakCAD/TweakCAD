@@ -21,7 +21,7 @@ import { bootApp, type AppServiceClient, type AppServices } from '../services';
 import { MemoryWorkingCopy } from '../storage/workingCopy';
 import { assemblyOf, driveOutcome, positionRow, rowsOf } from './assembly';
 import { activatePosition } from './commands';
-import { animateJoint, animationFrames, animationStep, driveFrom } from './jointActions';
+import { animateJoint, animationFrames, animationStep, driveFrom, othersOf, shownPose } from './jointActions';
 import { assemblyDisplay } from './focus';
 import { candidateOf, commitSolved, shownDisplay } from './commit';
 import { parametersOf, setParameterText } from '../parameters';
@@ -434,6 +434,51 @@ describe('Drive Joint', { timeout: 180_000 }, () => {
           expect(Math.abs(turn(f.rocker - g.rocker))).toBeLessThan(10);
         }
     expect(pairs).toBeGreaterThan(2);
+  });
+
+  it("previews a four-bar's crank from the last pose that closed, and one it cannot reach leaves that pose shown", async () => {
+    const { s, assembly, joint } = await opened('four-bar.cadjson');
+    const crank = joint('revolute', 1);
+    const p = parametersOf(s.editor.document, { document: true }).find((q) => q.name === 'b');
+    if (!p) throw new Error('no parameter b');
+    expect(setParameterText(s.editor, { document: true }, p, '95 mm').ok).toBe(true);
+    let shown = (await shownDisplay(s)) as Display;
+    const first = driveFrom(shown, s.editor.document, assembly, crank);
+    expect(
+      await commitSolved(s, 'Drive', driveCommands(crank, { rz: 90 }), () => true, {
+        drive: { assembly, joint: crank, from: first },
+      }),
+    ).toEqual({ ok: true });
+    shown = (await shownDisplay(s)) as Display;
+    // The previews a Drive panel makes, each from the pose the one before it closed at.
+    let from = driveFrom(shown, s.editor.document, assembly, crank);
+    let pose = othersOf(shownPose(shown, assembly) ?? {}, crank);
+    const preview = async (rz: number) => {
+      const candidate = candidateOf(s.editor.document, driveCommands(crank, { rz }));
+      if (!candidate.ok) throw new Error(candidate.message);
+      const drive: Drive = { assembly, joint: crank, ...(from ? { from } : {}), pose };
+      s.scheduler.setPreview(candidate.doc, { drive });
+      const d = (await shownDisplay(s)) as Display;
+      return { d, outcome: driveOutcome(candidate.doc, d, drive) };
+    };
+    const good = await preview(150);
+    expect(good.outcome).toEqual({ refusal: null, note: null });
+    const goodPose = shownPose(good.d, assembly) ?? {};
+    expect(goodPose[crank]?.rz).toBeCloseTo(150, 9);
+    from = goodPose[crank];
+    pose = othersOf(goodPose, crank);
+    // 20° is inside the dead zone: refused, and the linkage stays at 150°, every joint closed, the crank on its pin;
+    // no joint is marked as failing, as each holds as shown.
+    const refused = await preview(20);
+    expect(refused.outcome.refusal).toBe('Revolute 1 cannot reach 20°: the joints it moves cannot all hold there');
+    expect(refused.d.pauses).toEqual([]);
+    const after = shownPose(refused.d, assembly) ?? {};
+    for (const [id, values] of Object.entries(goodPose))
+      for (const [dof, v] of Object.entries(values)) expect(after[id]?.[dof]).toBeCloseTo(v, 9);
+    for (const { a, b } of Object.values(assemblyDisplay(refused.d, assembly)?.jointFrames ?? {}))
+      expect(Math.hypot(...a.position.map((v, i) => v - (b.position[i] as number)))).toBeLessThan(1e-6);
+    s.scheduler.setPreview(null);
+    await shownDisplay(s);
   });
 
   it("stops the vise's screw where the jaw reaches its limit, and says so", async () => {

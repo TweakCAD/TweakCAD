@@ -108,9 +108,10 @@ export interface AssemblyResult extends PartResult {
   drive?: DriveOutcome;
   /**
    * An attached frame of this assembly resolved as its joint origins are
-   * (on the instance its supports lie in), in the assembly at the solved
-   * placements, its values read by `values` (one that knows the frame's own
-   * value objects); throws a pause where it does not resolve.
+   * (on the instance its supports lie in, or a fixed frame's instance), in
+   * the assembly at the solved placements, its values read by `values` (one
+   * that knows the frame's own value objects); throws a pause where it does
+   * not resolve.
    */
   frameAt?: (frame: Json, values: ValueEvaluator) => Rigid;
 }
@@ -225,9 +226,17 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
     if (!node) throw new FeaturePause('an instance path names no placed instance');
     return node;
   };
+  /**
+   * The node an attached frame lies on: a fixed frame's instance, whose own coordinates its placement is in; else
+   * the one its references lie in, or the assembly itself.
+   */
+  const frameNode = (frame: Json): Node | null => {
+    const instance = (frame.fixed as Json | undefined)?.instance as Json | undefined;
+    return instance ? nodeAt(instance) : nodeOf(frame);
+  };
   /** An attached frame, in the frame of the node it is attached to. */
   const frameEnd = (frame: Json): { node: Node | null; frame: Rigid } => {
-    const node = nodeOf(frame);
+    const node = frameNode(frame);
     return { node, frame: fromFrame(frameOf(whereOf(node), frame)) };
   };
   const world = (node: Node | null, p: Rigid) => (node ? compose(node.stored, p) : p);
@@ -438,7 +447,13 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
       // An active position sets every joint, a driven one too, which it then holds there;
       // only a lock and the drive being made keep their own value.
       const own = locked.has(jid) || drivenNow;
-      const state = { ...(row.state as Record<string, number>), ...(own ? {} : (activeState?.[jid] ?? {})) };
+      // A drive that starts from a pose shown starts every joint but its own and the locked ones there.
+      const posed = driving && !own ? ev.drive?.pose?.[jid] : undefined;
+      const state = {
+        ...(row.state as Record<string, number>),
+        ...(own ? {} : (activeState?.[jid] ?? {})),
+        ...(posed ?? {}),
+      };
       const rest = row.rest as Json;
       const target = (dof: string) => (dof.startsWith('r') ? ANGLE : LENGTH);
       const atRest = (dof: string) => (rest[dof] !== undefined ? values.number(rest[dof], target(dof)) : 0);
@@ -562,7 +577,10 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
       });
     }
   }
+  // A drive the loop cannot close leaves its joints where they stood, which hold: only a motion link it pulls
+  // against pauses, which names the reason.
   for (const unsatisfied of solved.unsatisfied) {
+    if (driving && joints.some((j) => j.id === unsatisfied)) continue;
     ev.pauses.push({
       feature: unsatisfied,
       message: 'the joints cannot all hold: the loop does not close within its limits',
@@ -594,7 +612,7 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
     exploded: new Map(),
   };
   result.frameAt = (frame: Json, read: ValueEvaluator) => {
-    const node = nodeOf(frame);
+    const node = frameNode(frame);
     const where: Where = { ev: { ...ev, values: read }, part: node ? view(node.variant, node.steps) : ground };
     const local = fromFrame(frameOf(where, frame));
     return node ? compose(node.placement, local) : local;

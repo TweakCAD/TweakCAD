@@ -9,7 +9,7 @@ import { indexItem, readDocument, resolve, writeRecord, type EntityRecord, type 
 import { Docs, instancePath, pathOf } from './assemblyDocs';
 import { evaluateDocument, type AssemblyResult, type Evaluation } from './evaluate';
 import type { Json, V3 } from './context';
-import { applyVector, type Rigid } from './rigid';
+import { applyVector, compose, qaxis, type Rigid } from './rigid';
 import { instanceStep, variantsOf } from './variants';
 
 let k: OcctKernel;
@@ -415,7 +415,8 @@ describe('relations, loops and pauses', () => {
       { frame: d.planeFrame(under, { flip: true }) },
       { state: { rz: 10 } },
     );
-    // A second joint on the same axis, at another angle: the loop closes by moving both as little as it can.
+    // A second joint on the same axis, stored at another angle: it closes the loop where the first places the lid,
+    // which does not move.
     const first = ((a.json.joints as Json[])[0] as Json).id as string;
     const second = a.joint(
       'cylindrical',
@@ -426,8 +427,8 @@ describe('relations, loops and pauses', () => {
     const ev = evaluate(d.document({ assembly: { id: a.id } }));
     expect(ev.pauses).toEqual([]);
     const asm = ev.assemblies.get(a.id) as AssemblyResult;
-    expect(asm.joints.get(first)?.rz).toBeCloseTo(5, 6);
-    expect(asm.joints.get(second)?.rz).toBeCloseTo(5, 6);
+    expect(asm.joints.get(first)?.rz).toBeCloseTo(10, 6);
+    expect(asm.joints.get(second)?.rz).toBeCloseTo(10, 6);
     expect(asm.joints.get(second)?.tz).toBeCloseTo(0, 6);
 
     // A slider held at 5 mm cannot close against the hinge.
@@ -452,6 +453,38 @@ describe('relations, loops and pauses', () => {
     const ev = evaluate(h.doc);
     expect(ev.pauses).toContainEqual({ feature: origin.id, message: expect.stringContaining('several instances') });
     expect(ev.pauses).toContainEqual({ feature: h.joint, message: 'the joint origin did not build' });
+  });
+
+  it("places a fixed frame in its instance's own coordinates, and pauses one whose instance is not placed", () => {
+    const h = hinge({ angle: 30 });
+    const asmJson = (h.doc.assemblies as Json[])[0] as Json;
+    const [, bottom] = asmJson.jointOrigins as Json[];
+    // The arm's joint end 5 mm along the arm's own x and turned a quarter about its z, in place of its face.
+    (bottom as Json).frame = {
+      fixed: { ...(h.d.fixedFrame([5, 0, 0], 90).fixed as Json), instance: pathOf(instancePath(h.arm)) },
+    };
+    const ev = evaluate(h.doc);
+    expect(ev.pauses).toEqual([]);
+    const asm = ev.assemblies.get(h.asm) as AssemblyResult;
+    const arm = asm.nodes.find((n) => n.instance === h.arm) as AssemblyResult['nodes'][number];
+    // The joint's second frame is that placement carried by the arm, on the first frame turned 30 degrees about z.
+    const frames = asm.jointFrames.get(h.joint) as { a: Rigid; b: Rigid };
+    const local: Rigid = { position: [5, 0, 0], rotation: qaxis([0, 0, 1], Math.PI / 2) };
+    const carried = compose(arm.placement, local);
+    expect(close(carried.position, frames.b.position)).toBe(true);
+    expect(close(carried.rotation, frames.b.rotation)).toBe(true);
+    expect(close(frames.b.position, frames.a.position)).toBe(true);
+    expect(close(frames.a.position, [0, 0, 5])).toBe(true);
+    expect(asm.joints.get(h.joint)).toEqual({ rz: 30 });
+    expect(close(applyVector(frames.b, [0, 0, 1]), [0, 0, 1])).toBe(true);
+    // Suppressed, the arm is placed nowhere, and the joint pauses rather than reading the frame in the assembly's coordinates.
+    const row = (asmJson.instances as Json[]).find((r) => r.id === h.arm) as Json;
+    row.suppressed = h.d.flag(true);
+    const off = evaluate(h.doc);
+    expect(off.pauses).toContainEqual({
+      feature: (bottom as Json).id,
+      message: 'an instance path names no placed instance',
+    });
   });
 });
 

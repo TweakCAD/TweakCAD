@@ -1,7 +1,7 @@
 import type { ValueTarget } from '../expr';
 import { child } from './diagnostics';
 import type { Reader } from './reader';
-import { readReference } from './references';
+import { readInstancePath, readReference } from './references';
 import { readValue, type Scope, type ValueIndex } from './values';
 
 /** The shared input shapes of 7.3, and typed value objects, for feature-type readers. */
@@ -107,13 +107,19 @@ export const ATTACHMENT_MODES = [
   'edgeMidpoint',
 ];
 
-/** Attached frame (7.3). */
-export function readAttachedFrame(c: InputContext, v: unknown, path: string): void {
+/**
+ * Attached frame (7.3). In an assembly's joint origins and joint ends
+ * (`inAssembly`, 12.1), a fixed frame may name the `instance` whose own
+ * coordinates its placement is in; elsewhere that key is unknown.
+ */
+export function readAttachedFrame(c: InputContext, v: unknown, path: string, inAssembly = false): void {
   const u = c.r.union(v, path, ['fixed', 'attach']);
   if (!u) return;
   if (u.tag === 'fixed') {
-    const o = c.r.object(u.payload, u.path, { required: ['placement'] });
-    if (o) value(c, o.placement, child(u.path, 'placement'), PLACEMENT);
+    const o = c.r.object(u.payload, u.path, { required: ['placement'], optional: inAssembly ? ['instance'] : [] });
+    if (!o) return;
+    value(c, o.placement, child(u.path, 'placement'), PLACEMENT);
+    if (o.instance !== undefined) readInstancePath(c.r, o.instance, child(u.path, 'instance'));
     return;
   }
   const o = c.r.object(u.payload, u.path, {

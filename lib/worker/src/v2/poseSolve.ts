@@ -9,7 +9,9 @@
  * each joint at its starting state, so a chain or tree of joints is placed
  * exactly and moves nothing it does not have to. A body joined to nothing
  * grounded keeps the first instance of its group where it is stored. The
- * joints left over close loops: their mismatch, with every relation's, is
+ * joints left over close loops: each starts where its ends stand once the
+ * tree is placed (nearest its stored values, which may be stale against
+ * frames edited since), then their mismatch, with every relation's, is
  * driven to zero by Gauss–Newton steps of least norm in the joint states, so
  * an under-constrained mechanism moves as little as it can from where it
  * was. A held joint (a driven or locked one) is not among what the steps
@@ -17,7 +19,8 @@
  * relation carries limits across it (a driven joint's range is what its
  * linked joints' limits allow too), so a held joint past what is reachable
  * stops at the limit that stops it. A loop that does not close pauses its
- * joints.
+ * joints and leaves every joint where it stood, a driven one where its drive
+ * started.
  */
 import { compose, difference, inverse, qaxis, qmul, type Quat, type Rigid } from './rigid';
 
@@ -324,6 +327,54 @@ export function solvePose(input: SolveInput): SolveOutput {
       return at;
     }),
   );
+  const norm = (r: readonly number[]) => Math.max(0, ...r.map(Math.abs));
+  // A joint that closes a loop starts where its ends stand once the tree is placed, nearest its stored values: a state
+  // stored against other ends (its frames edited since) is no guess for the loop, and would start the closing far off.
+  // The tree stands as the parts do: a driven joint where its drive starts.
+  const treePoses = place(
+    q.map((row, i) => {
+      const j = joints[i] as SolveJoint;
+      return j.held && j.from ? j.dofs.map((_, k) => within(i, k, j.from?.[k] ?? 0)) : row;
+    }),
+  );
+  for (const i of closing) {
+    const j = joints[i] as SolveJoint;
+    if (j.held || j.dofs.length === 0) continue;
+    const at = (e: JointEnd) => (e.node === null ? e.frame : compose(nodePose(e.node, treePoses), e.frame));
+    const [ends, endb] = [at(j.a), at(j.b)];
+    const own = (v: readonly number[]) => difference(endb, compose(ends, jointMotion(j.dofs, v)));
+    const row = q[i] as number[];
+    // Least squares in the joint's own values: where the parts placed leave its ends apart, its values still take
+    // the turn and slide that bring them nearest.
+    const squares = (v: readonly number[]) => v.reduce((sum, x) => sum + x * x, 0);
+    let r = own(row);
+    for (let iteration = 0; iteration < ITERATIONS && norm(r) > TOLERANCE; iteration++) {
+      const columns = j.dofs.map((_, k) => {
+        const moved = [...row];
+        moved[k] = (moved[k] as number) + STEP;
+        return own(moved).map((v, n) => (v - (r[n] as number)) / STEP);
+      });
+      const jtj = columns.map((a, x) =>
+        columns.map((b, y) => a.reduce((sum, v, n) => sum + v * (b[n] as number), 0) + (x === y ? 1e-12 : 0)),
+      );
+      const delta = linearSolve(
+        jtj,
+        columns.map((c) => -c.reduce((sum, v, n) => sum + v * (r[n] as number), 0)),
+      );
+      const start = [...row];
+      let accepted = false;
+      for (let tries = 0, factor = 1; tries < 30 && !accepted; tries++, factor /= 2) {
+        const next = start.map((v, k) => within(i, k, v + factor * (delta[k] as number)));
+        const rn = own(next);
+        if (squares(rn) < squares(r)) {
+          row.splice(0, row.length, ...next);
+          r = rn;
+          accepted = true;
+        }
+      }
+      if (!accepted) break;
+    }
+  }
   for (const rel of relations) {
     // A link within one held joint (a screw on the joint being driven): the value the drive moved sets the other.
     // Neither or both moved, the values stay as given, and hold only where they agree with the link.
@@ -353,7 +404,6 @@ export function solvePose(input: SolveInput): SolveOutput {
   const vars: { joint: number; dof: number }[] = joints.flatMap((j, joint) =>
     j.held ? [] : j.dofs.map((_, dof) => ({ joint, dof })),
   );
-  const norm = (r: readonly number[]) => Math.max(0, ...r.map(Math.abs));
   let current = residuals(q);
   // Gauss–Newton steps of least norm in the joints not held, until the mismatch vanishes or stops shrinking.
   // The Jacobian at `q` by forward differences in each joint value not held: a column per value.
@@ -523,8 +573,11 @@ export function solvePose(input: SolveInput): SolveOutput {
   const unsatisfied = [
     ...new Set(current.r.flatMap((v, i) => (Math.abs(v) > TOLERANCE ? [current.owners[i] as string] : []))),
   ];
-  // A loop that does not close leaves every joint where the solve started.
-  const values = unsatisfied.length > 0 ? initial : q;
+  // A loop that does not close leaves every joint where it stood: a driven one where its drive started, not at
+  // the value it was driven to, which would draw what it places off the joints it cannot close.
+  const stood = initial.map((row) => [...row]);
+  for (const { joint, from } of driven) stood[joint] = [...from];
+  const values = unsatisfied.length > 0 ? stood : q;
   const poses = place(values);
   return { placements: nodes.map((_, n) => nodePose(n, poses)), values, unsatisfied, stops };
 }
