@@ -438,7 +438,13 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
       // An active position sets every joint, a driven one too, which it then holds there;
       // only a lock and the drive being made keep their own value.
       const own = locked.has(jid) || drivenNow;
-      const state = { ...(row.state as Record<string, number>), ...(own ? {} : (activeState?.[jid] ?? {})) };
+      // A drive that starts from a pose shown starts every joint but its own and the locked ones there.
+      const posed = driving && !own ? ev.drive?.pose?.[jid] : undefined;
+      const state = {
+        ...(row.state as Record<string, number>),
+        ...(own ? {} : (activeState?.[jid] ?? {})),
+        ...(posed ?? {}),
+      };
       const rest = row.rest as Json;
       const target = (dof: string) => (dof.startsWith('r') ? ANGLE : LENGTH);
       const atRest = (dof: string) => (rest[dof] !== undefined ? values.number(rest[dof], target(dof)) : 0);
@@ -562,7 +568,10 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
       });
     }
   }
+  // A drive the loop cannot close leaves its joints where they stood, which hold: only a motion link it pulls
+  // against pauses, which names the reason.
   for (const unsatisfied of solved.unsatisfied) {
+    if (driving && joints.some((j) => j.id === unsatisfied)) continue;
     ev.pauses.push({
       feature: unsatisfied,
       message: 'the joints cannot all hold: the loop does not close within its limits',

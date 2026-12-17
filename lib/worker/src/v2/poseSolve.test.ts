@@ -157,10 +157,10 @@ describe('the pose solve', () => {
     expect(out.unsatisfied).toEqual([]);
     expect(out.values[0]?.[0]).toBeCloseTo(-20, 12);
     expect(out.values[0]?.[1]).toBeCloseTo(-4800, 9);
-    // Both moved, against the link: no pose holds both, and the solve says so rather than staying put.
+    // Both moved, against the link: no pose holds both; the solve says so, and the screw stays where it stood.
     out = drive([-20, 360], [0, 0]);
     expect(out.unsatisfied).toEqual(['lead']);
-    expect(out.values).toEqual([[-20, 360]]);
+    expect(out.values).toEqual([[0, 0]]);
 
     // A held joint geared to a locked one cannot move at all: reported, not left where it was as if driven.
     const locked = solvePose({
@@ -218,8 +218,12 @@ describe('the pose solve', () => {
     const out = fourBar(90, stood, 0);
     expect(out.unsatisfied).toEqual([]);
     expect(out.values[0]).toEqual([90]);
-    // A target inside the dead zone is refused.
-    expect(fourBar(20, stood, 180).unsatisfied).not.toEqual([]);
+    // A target inside the dead zone is refused, and leaves the linkage where it stood, the crank at 180° and the
+    // loop closed, not the crank at 20° off the coupler.
+    const refused = fourBar(20, stood, 180);
+    expect(refused.unsatisfied).not.toEqual([]);
+    expect(refused.values).toEqual([[180], ...stood.map((v) => [v])]);
+    expect(distance(crankTip(refused), rockerTip(refused))).toBeLessThan(1e-6);
   });
 
   it('drives a joint of a closed loop to the value held, the loop closing around it (a Scotch yoke)', () => {

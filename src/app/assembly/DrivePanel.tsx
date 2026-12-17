@@ -8,6 +8,7 @@
  * slide a screw link ties drives by either: the other follows as it is
  * typed and shows as the linked one.
  */
+import { useEffect } from 'react';
 import { Gauge } from 'lucide-react';
 import type { PanelProps } from '../AppShell';
 import { Actions, ErrorLine, ExprField, Note, PanelCard } from '../modeling/panelKit';
@@ -24,7 +25,7 @@ import {
 import { assemblyDisplay } from './focus';
 import { numberOf } from './joints';
 import { followLink, ownLink, type OwnLink } from './relations';
-import { driveFrom } from './jointActions';
+import { driveFrom, othersOf, shownPose } from './jointActions';
 import { useAssemblyPanel, type AssemblyPanelSpec } from './usePanel';
 import { useSlice } from '../hooks';
 import { T } from '../theme/tokens';
@@ -32,8 +33,10 @@ import { H } from '../theme/hues';
 
 interface DriveForm {
   joint: string;
-  /** Where the joint stands as shown, the drive's start. */
+  /** Where the joint stands as shown, the drive's start: as opened, then the last preview that closed. */
   from: Record<string, number> | undefined;
+  /** Where every other joint stands then, the pose the drive goes on from. */
+  pose: Record<string, Record<string, number>> | undefined;
   values: Record<string, string>;
   /** The screw link tying the joint's own turn and slide, if any. */
   link: OwnLink | null;
@@ -52,9 +55,12 @@ const SPEC: AssemblyPanelSpec<DriveForm> = {
     const solved = assemblyDisplay(services.display.getState().display, assembly)?.joints[joint.id as string] ?? {};
     const dofs = dofsOf(joint);
     const link = ownLink(services.editor.document, assembly, joint.id as string);
+    const display = services.display.getState().display;
+    const pose = shownPose(display, assembly);
     return {
       joint: joint.id as string,
-      from: driveFrom(services.display.getState().display, services.editor.document, assembly, joint.id as string),
+      from: driveFrom(display, services.editor.document, assembly, joint.id as string),
+      pose: pose ? othersOf(pose, joint.id as string) : undefined,
       values: Object.fromEntries(dofs.map((d) => [d, String(Math.round((solved[d] ?? 0) * 1e6) / 1e6)])),
       link,
       derived: link?.slide ?? null,
@@ -72,22 +78,53 @@ const SPEC: AssemblyPanelSpec<DriveForm> = {
       state[dof] = n;
     }
     const asm = assemblyOf(editor.document, assembly);
-    // Driven from where it stands as shown, so the mechanism stays on its branch.
-    const from = form.from;
+    // Driven from the pose shown, so the mechanism stays on its branch, and one it cannot reach leaves it there.
+    const { from, pose } = form;
     return {
       ok: true,
       commands: [{ type: 'editAssemblyRow', row: form.joint, set: { state } }],
       label: `Drive ${asm ? jointLabel(asm, form.joint) : 'joint'}`,
-      drive: { assembly, joint: form.joint, ...(from ? { from } : {}) },
+      drive: { assembly, joint: form.joint, ...(from ? { from } : {}), ...(pose ? { pose } : {}) },
     };
   },
 };
+
+/** Whether two poses give every joint the same values. */
+function samePose(
+  a: Readonly<Record<string, Record<string, number>>>,
+  b: Readonly<Record<string, Record<string, number>>>,
+): boolean {
+  const ids = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...ids].every((id) => {
+    const x = a[id] ?? {};
+    const y = b[id] ?? {};
+    return [...new Set([...Object.keys(x), ...Object.keys(y)])].every(
+      (dof) => Math.abs((x[dof] ?? NaN) - (y[dof] ?? NaN)) <= 1e-9,
+    );
+  });
+}
 
 export function DrivePanel(props: PanelProps) {
   const { services, close } = props;
   const panel = useAssemblyPanel(props, SPEC);
   const shown = useSlice(services.display, (s) => (s.candidate ? s.display : null));
   const shownDoc = useSlice(services.display, (s) => (s.candidate ? s.document : null));
+  // A preview of the values typed that closes is where the next one starts: one out of reach then stays there.
+  const form = panel?.form;
+  const update = panel?.update;
+  const assembly = panel?.assembly;
+  useEffect(() => {
+    if (!form || !update || !assembly || !shown || !shownDoc) return;
+    const row = rowsOf(assemblyOf(shownDoc, assembly), 'joints').find((j) => j.id === form.joint);
+    const typed = row?.state as Record<string, number> | undefined;
+    const asTyped = Object.entries(form.values).every(([dof, text]) => numberOf(text) === typed?.[dof]);
+    const outcome = assemblyDisplay(shown, assembly);
+    if (!asTyped || outcome?.drive?.joint !== form.joint || !outcome.drive.closed) return;
+    const from = outcome.joints[form.joint] ?? {};
+    const pose = othersOf(shownPose(shown, assembly) ?? {}, form.joint);
+    if (!samePose({ [form.joint]: from, ...pose }, { [form.joint]: form.from ?? {}, ...(form.pose ?? {}) }))
+      update({ from, pose });
+  }, [form, update, assembly, shown, shownDoc]);
   if (!panel) return null;
   const asm = assemblyOf(services.editor.document, panel.assembly);
   // How the drive previewed: stopped by a limit, or out of reach.

@@ -137,6 +137,12 @@ export interface Drive {
   joint: string;
   /** Its values before the drive: the solve steps it from there, so the mechanism stays on the branch it is in. */
   from?: Record<string, number>;
+  /**
+   * Where the assembly's other joints stand as the drive starts, by joint:
+   * they close the loop from there rather than from their stored state, so
+   * a drive goes on from the pose shown. A locked joint keeps its own.
+   */
+  pose?: Record<string, Record<string, number>>;
 }
 
 /** How a driven joint's solve came out: whether every joint held, and the degrees of freedom a limit stopped short. */

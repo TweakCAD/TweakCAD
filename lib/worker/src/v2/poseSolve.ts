@@ -17,7 +17,8 @@
  * relation carries limits across it (a driven joint's range is what its
  * linked joints' limits allow too), so a held joint past what is reachable
  * stops at the limit that stops it. A loop that does not close pauses its
- * joints.
+ * joints and leaves every joint where it stood, a driven one where its drive
+ * started.
  */
 import { compose, difference, inverse, qaxis, qmul, type Quat, type Rigid } from './rigid';
 
@@ -523,8 +524,11 @@ export function solvePose(input: SolveInput): SolveOutput {
   const unsatisfied = [
     ...new Set(current.r.flatMap((v, i) => (Math.abs(v) > TOLERANCE ? [current.owners[i] as string] : []))),
   ];
-  // A loop that does not close leaves every joint where the solve started.
-  const values = unsatisfied.length > 0 ? initial : q;
+  // A loop that does not close leaves every joint where it stood: a driven one where its drive started, not at
+  // the value it was driven to, which would draw what it places off the joints it cannot close.
+  const stood = initial.map((row) => [...row]);
+  for (const { joint, from } of driven) stood[joint] = [...from];
+  const values = unsatisfied.length > 0 ? stood : q;
   const poses = place(values);
   return { placements: nodes.map((_, n) => nodePose(n, poses)), values, unsatisfied, stops };
 }
