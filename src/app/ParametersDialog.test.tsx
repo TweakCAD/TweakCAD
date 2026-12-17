@@ -12,7 +12,7 @@ import {
   setConfigurationOverride,
   type ParameterView,
 } from './parameters';
-import { AddParameterRow, ParameterRow } from './ParametersDialog';
+import { AddParameterRow, ParameterRow, ParametersDialog } from './ParametersDialog';
 
 function setup() {
   const ids = seededIds(61);
@@ -93,5 +93,12 @@ describe('the parameters dialog', () => {
     expect(html).toContain('placeholder="param_2"');
     expect(html).toMatch(/aria-label="New parameter value"[^>]*\/><span[^>]*>mm<\/span>/);
     expect(html).toContain('aria-label="New parameter description"');
+  });
+
+  it('renders as a native dialog element, as the other modal dialogs do', () => {
+    const { editor, part } = setup();
+    const html = renderToStaticMarkup(<ParametersDialog editor={editor} part={part} onClose={() => {}} />);
+    expect(html).toMatch(/^<dialog aria-label="Parameters"/);
+    expect(html).not.toContain('role="dialog"');
   });
 });

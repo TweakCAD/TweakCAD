@@ -12,7 +12,7 @@
  * part's tab also lists its model parameters: the numbers its features are
  * built from, by feature, each expression editable.
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Circle, Plus, X } from 'lucide-react';
 import type { Doc, Editor } from '@tweakcad/editor';
 import { useConfirm, type ConfirmOptions } from '../components/ConfirmDialog.tsx';
@@ -62,7 +62,10 @@ const splitOptions = (text: string): string[] =>
     .map((o) => o.trim())
     .filter((o) => o !== '');
 
-/** A text field that commits on Enter or blur, and goes back on Escape. */
+/**
+ * A text field that commits on Enter or blur. Escape drops what is typed and
+ * consumes the key; with nothing typed, Escape is left to close the dialog.
+ */
 function CommitField({
   value,
   onCommit,
@@ -106,7 +109,10 @@ function CommitField({
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === 'Enter') commit();
-        if (e.key === 'Escape') setDraft(null);
+        if (e.key === 'Escape' && draft !== null) {
+          e.preventDefault();
+          setDraft(null);
+        }
       }}
       style={{
         ...styles.input,
@@ -140,6 +146,11 @@ export function ParametersDialog({
   const params = parametersOf(doc, scope);
   const [error, setError] = useState<string | null>(null);
   const { confirm, element: confirmElement } = useConfirm();
+  const ref = useRef<HTMLDialogElement | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (el && !el.open) el.showModal();
+  }, []);
   const run: Run = (what, r) => {
     setError(r.ok ? null : r.error.message);
     return report(r, what);
@@ -147,13 +158,17 @@ export function ParametersDialog({
 
   return (
     <>
-      <div style={styles.backdrop} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-        <div
-          style={styles.dialog}
-          role="dialog"
-          aria-label="Parameters"
-          onKeyDown={(e) => e.key === 'Escape' && onClose()}
-        >
+      <dialog
+        ref={ref}
+        aria-label="Parameters"
+        style={styles.dialog}
+        onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+        onCancel={(e) => {
+          e.preventDefault();
+          onClose();
+        }}
+      >
+        <div style={styles.frame}>
           <div style={styles.header}>
             <span style={styles.title}>Parameters</span>
             <button type="button" style={styles.iconBtn} onClick={onClose} title="Close (Esc)">
@@ -219,7 +234,7 @@ export function ParametersDialog({
             {error && <div style={styles.error}>{error}</div>}
           </div>
         </div>
-      </div>
+      </dialog>
       {confirmElement}
     </>
   );
@@ -754,26 +769,21 @@ function Configurations({
 }
 
 const styles: Record<string, React.CSSProperties> = {
-  backdrop: {
-    position: 'fixed',
-    inset: 0,
-    background: T.backdrop,
-    zIndex: 900,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   dialog: {
+    inset: 0,
+    margin: 'auto',
+    padding: 0,
+    border: 'none',
     background: T.surface,
+    color: T.text,
     borderRadius: 10,
     boxShadow: `0 8px 32px ${T.shadowStrong}`,
     width: 820,
     maxWidth: 'calc(100vw - 40px)',
     maxHeight: 'calc(100vh - 80px)',
-    display: 'flex',
-    flexDirection: 'column',
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
   },
+  frame: { display: 'flex', flexDirection: 'column', maxHeight: 'calc(100vh - 80px)' },
   header: { display: 'flex', alignItems: 'center', padding: '10px 14px', borderBottom: `1px solid ${T.borderSubtle}` },
   title: { flex: 1, fontSize: 13, fontWeight: 600, color: T.text },
   tabs: { display: 'flex', gap: 2, padding: '6px 10px 0', borderBottom: `1px solid ${T.borderSubtle}` },

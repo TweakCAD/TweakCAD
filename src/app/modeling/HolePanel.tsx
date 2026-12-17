@@ -25,6 +25,7 @@ import type { PanelProps } from '../AppShell';
 import {
   buildHole,
   clickEdge,
+  dropEdge,
   clickFace,
   MAX_EDGES,
   fieldLength,
@@ -345,10 +346,6 @@ export function HolePanel(props: PanelProps) {
     set({ positions: form.positions.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
   const setDistance = (i: number, j: number, distance: string) =>
     setPosition(i, { from: (form.positions[i]?.from ?? []).map((f, k) => (k === j ? { ...f, distance } : f)) });
-  const dropEdge = (i: number, j: number) => {
-    const p = form.positions[i];
-    if (p?.from?.[j]) setPosition(i, clickEdge(p, p.from[j].edge, ''));
-  };
   const activeId = form.positions.some((p) => p.id === active)
     ? active
     : (form.positions[form.positions.length - 1]?.id ?? null);
@@ -448,7 +445,12 @@ export function HolePanel(props: PanelProps) {
                   onChange={(e) => setDistance(i, j, e.target.value)}
                 />
                 <span style={styles.unit}>mm</span>
-                <button type="button" style={styles.pickRemove} title="Remove" onClick={() => dropEdge(i, j)}>
+                <button
+                  type="button"
+                  style={styles.pickRemove}
+                  title="Remove"
+                  onClick={() => set({ positions: dropEdge(form.positions, i, j) })}
+                >
                   <X size={11} />
                 </button>
               </div>

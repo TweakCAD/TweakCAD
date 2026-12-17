@@ -71,6 +71,14 @@ export function clickEdge(position: HolePosition, picked: PickedRef, distance: s
   return { ...position, from: [...from, { edge: picked, distance }] };
 }
 
+/** `positions` with position `i` no longer measured from its edge `j`: with no edge left, it has no `from`. */
+export function dropEdge(positions: readonly HolePosition[], i: number, j: number): HolePosition[] {
+  return positions.map((p, k) => {
+    const edge = k === i ? p.from?.[j]?.edge : undefined;
+    return edge ? clickEdge(p, edge, '') : p;
+  });
+}
+
 /**
  * Reads a position's field text as a length in mm, as feature `feature`
  * of `part` evaluates it (a bare number in mm, or an expression of its

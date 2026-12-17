@@ -24,6 +24,8 @@ export interface PartDraft {
   timeline: Json[];
   /** The feature the part is rolled back to, if any: FreeCAD's Tip before the last feature. */
   rollbackBefore?: string;
+  /** Whether the part is hidden: nothing places it, so it is not drawn. */
+  hidden?: boolean;
 }
 
 function base64(bytes: Uint8Array): string {
@@ -121,7 +123,15 @@ export class Writer {
       groups: [],
       sets: [],
       contexts: [],
-      attributes: [],
+      attributes: p.hidden
+        ? [
+            {
+              id: this.ids('attr'),
+              target: { object: { part: { id: p.id } } },
+              properties: { visible: this.flag(false) },
+            },
+          ]
+        : [],
       configurations: [],
       notes: [],
       properties: {},
