@@ -39,7 +39,14 @@ import {
 } from './placement';
 import { componentDesignation } from './designation';
 import { readMate, type DeriveMate } from './derive';
-import { editOverrides, parameterFields, resolvedFields, type ParameterFields, type Resolved } from './parameterFields';
+import {
+  editOverrides,
+  overrideProblem,
+  parameterFields,
+  resolvedFields,
+  type ParameterFields,
+  type Resolved,
+} from './parameterFields';
 
 export { defaults, editOverrides, isOverridden, type ParameterFields, type Resolved } from './parameterFields';
 
@@ -360,6 +367,11 @@ function hostScope(doc: Doc, site: ComponentSite): { part: string; feature: stri
   return 'assembly' in site
     ? { part: site.assembly, feature: '' }
     : { part: partOfFeature(doc, site.feature) ?? '', feature: site.feature };
+}
+
+/** Why the edit's overrides cannot be written, in words, or null (`overrideProblem`, in the host's scope). */
+export function editProblem(doc: Doc, site: ComponentSite, edit: ComponentEdit): string | null {
+  return overrideProblem(doc, edit, hostScope(doc, site));
 }
 
 /**

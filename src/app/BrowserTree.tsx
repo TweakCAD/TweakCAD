@@ -1487,6 +1487,7 @@ export function TreeNode({
   row,
   mark,
   eye,
+  dim: dimmed = false,
 }: {
   label: string;
   icon: React.ReactNode;
@@ -1506,10 +1507,12 @@ export function TreeNode({
   mark?: { icon: React.ReactNode; label: string };
   /** An eye at the row's right end, right of the other controls; hidden dims the row's icon and name. */
   eye?: { hidden: boolean; onClick: () => void; ariaLabel: string };
+  /** Dims the row's icon and name, as a suppressed row is. */
+  dim?: boolean;
 }) {
   const controls = (eye ? 1 : 0) + (trailingAction ? 1 : 0) + (radio ? 1 : 0);
   const trailingRight = eye ? 26 : 4;
-  const dim = eye?.hidden ? { opacity: 0.45 } : {};
+  const dim = eye?.hidden || dimmed ? { opacity: 0.45 } : {};
   return (
     <>
       <div style={{ position: 'relative', ...dropHintStyle(row?.dropHint) }} {...row?.rowProps}>

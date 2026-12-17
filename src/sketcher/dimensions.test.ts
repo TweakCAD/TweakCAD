@@ -110,6 +110,25 @@ describe('placing dimensions', () => {
     expect(readsClean(t.editor)).toBe(true);
   });
 
+  it('refuses a value that is no length in words, led by the dimension, never with where in the text', () => {
+    const t = openTestSession(gcs);
+    line(t, [10, 10], [40, 50]);
+    t.session.setTool('dimension');
+    t.click(25, 30);
+    t.click(10, 40);
+    const dim = lastConstraint(t);
+    const refused = (text: string) => {
+      const r = t.session.setDimension(dim.id as string, text);
+      return r.ok ? null : r.error.message;
+    };
+    // `width` is the part's parameter, a length.
+    expect(refused('width * width')).toBe('Distance: a length is needed here, not an area');
+    expect(refused('nope * 2')).toBe('Distance: nope is not a parameter or named value here');
+    expect(refused('sqrt(width)')).toMatch(/^Distance: sqrt cannot take a scalar of length/);
+    expect(refused('sqrt(width)')).not.toMatch(/offset/);
+    expect(lastConstraint(t)).toMatchObject({ solved: 50 });
+  });
+
   it('Escape drops a dimension being placed', () => {
     const t = openTestSession(gcs);
     line(t, [10, 10], [40, 50]);
@@ -523,7 +542,7 @@ describe('editing dimensions', () => {
     const before = t.editor.save();
     expect(t.session.setDimension(dims[0] as string, 'depth * 2')).toMatchObject({
       ok: false,
-      error: { message: 'depth is not a parameter or named value here' },
+      error: { message: 'Distance: depth is not a parameter or named value here' },
     });
     expect(t.session.setDimension(dims[0] as string, '0 mm')).toMatchObject({
       ok: false,
