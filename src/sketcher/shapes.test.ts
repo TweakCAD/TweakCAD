@@ -51,6 +51,57 @@ describe('shape tools', () => {
     expect(xy(inputs, first.start)).toEqual([5, 12]);
     expect(xy(inputs, first.end)).toEqual([35, 12]);
     expect(t.session.getState().dof).toBe(4);
+    // The centre is a sketch point of its own.
+    const centre = curves.find((c) => c.kind === 'point') as Json;
+    expect(xy(inputs, centre.at)).toEqual([20, 20]);
+    expect(rowsOf(inputs, 'constraints').find((c) => c.kind === 'midpoint')).toMatchObject({
+      point: { point: { id: centre.at } },
+    });
+  });
+
+  it('centre rectangle: Dim H and V clicked on the centre measure to the centre, and move the rectangle by it', () => {
+    const t = openTestSession(gcs);
+    draw(t, 'centerRectangle', [
+      [20, 20],
+      [27, 25],
+    ]);
+    const centre = rowsOf(t.inputs(), 'curves').find((c) => c.kind === 'point') as Json;
+    const placed = (tool: 'dimensionX' | 'dimensionY', label: [number, number]) => {
+      t.session.setTool(tool);
+      t.click(0, 0);
+      t.click(20, 20);
+      t.click(...label);
+      return rowsOf(t.inputs(), 'constraints').at(-1) as Json;
+    };
+    const h = placed('dimensionX', [10, -6]);
+    expect(h).toMatchObject({ kind: 'distanceX', b: { point: { id: centre.at } }, solved: 20 });
+    const v = placed('dimensionY', [-6, 10]);
+    expect(v).toMatchObject({ kind: 'distanceY', b: { point: { id: centre.at } }, solved: 20 });
+    const r = t.session.setDimension(h.id as string, '24');
+    expect(r.ok, r.ok ? '' : r.error.message).toBe(true);
+    const after = t.inputs();
+    expect(xy(after, centre.at)).toEqual([expect.closeTo(24, 6), expect.closeTo(20, 6)]);
+    // Still the middle of the diagonal.
+    const diagonal = rowsOf(after, 'curves').find(
+      (c) => c.kind === 'line' && JSON.stringify(c.construction).includes('true'),
+    ) as Json;
+    const [p, q] = [xy(after, diagonal.start), xy(after, diagonal.end)];
+    expect((p[0] + q[0]) / 2).toBeCloseTo(24, 6);
+    expect((p[1] + q[1]) / 2).toBeCloseTo(20, 6);
+  });
+
+  it('centre rectangle on an existing point: that point is the centre, with no second point on it', () => {
+    const t = openTestSession(gcs);
+    draw(t, 'point', [[20, 20]]);
+    const inputs = draw(t, 'centerRectangle', [
+      [20, 20],
+      [27, 25],
+    ]);
+    const points = rowsOf(inputs, 'curves').filter((c) => c.kind === 'point');
+    expect(points).toHaveLength(1);
+    expect(rowsOf(inputs, 'constraints').find((c) => c.kind === 'midpoint')).toMatchObject({
+      point: { point: { id: points[0]?.at } },
+    });
   });
 
   it('circles by two and three points', () => {

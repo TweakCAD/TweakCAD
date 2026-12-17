@@ -9,6 +9,7 @@ import {
   buildHole,
   clickEdge,
   clickFace,
+  dropEdge,
   newHoleForm,
   fieldLength,
   positionTitles,
@@ -93,6 +94,17 @@ describe('a position measured from edges', () => {
     expect(clickEdge(two, edge('right'), '5')).toBe(two);
     expect(clickEdge(two, edge('left'), '').from).toEqual([{ edge: edge('front'), distance: '20' }]);
     expect(clickEdge(one, edge('left'), '')).toEqual(p);
+  });
+
+  it("drops a position's edge, its only one too, and leaves the other positions", () => {
+    const p = at('hp_a', '30', '20');
+    const q = { ...at('hp_b', '5', '5'), from: [{ edge: edge('front'), distance: '5' }] };
+    const one = clickEdge(p, edge('left'), '30');
+    const two = clickEdge(one, edge('front'), '20');
+    expect(dropEdge([one, q], 0, 0)).toEqual([p, q]);
+    expect(dropEdge([one, q], 0, 0)[0]).not.toHaveProperty('from');
+    expect(dropEdge([two, q], 0, 1)).toEqual([one, q]);
+    expect(dropEdge([two, q], 0, 2)).toEqual([two, q]);
   });
 
   it('writes its edges and distances, with their names, and reads them back', () => {
