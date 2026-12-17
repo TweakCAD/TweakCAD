@@ -10,9 +10,11 @@ const num = (t: string): number | null => {
 
 /**
  * Where the first side of the extrude ends, for its distance arrow: the
- * centre of the picked profiles' outer loops moved along the direction by
- * the start offset and the distance, and that direction. Null when the
- * first side is not a plain distance or the profiles are not shown.
+ * centre of the picked profiles' outer loops moved by the start offset
+ * (along the sketch normal, or along the direction for an extrude whose
+ * offset follows Flip), then by the distance along the direction; and that
+ * direction. Null when the first side is not a plain distance or the
+ * profiles are not shown.
  */
 export function distanceArrow(
   display: Display | null,
@@ -49,9 +51,10 @@ export function distanceArrow(
   if (n === 0 || !normal) return null;
   const s = form.reversed ? -1 : 1;
   const direction: [number, number, number] = [s * normal[0], s * normal[1], s * normal[2]];
-  const along = offset + distance;
+  const start = (form.startAlong ?? 'normal') === 'normal' ? normal : direction;
+  const at = (i: 0 | 1 | 2, c: number) => c / n + start[i] * offset + direction[i] * distance;
   return {
-    at: [x / n + direction[0] * along, y / n + direction[1] * along, z / n + direction[2] * along],
+    at: [at(0, x), at(1, y), at(2, z)],
     direction,
     distance,
   };

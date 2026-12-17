@@ -46,7 +46,11 @@ Standard planes are \`xy\`, \`xz\`, \`yz\` and standard axes \`x\`, \`y\`, \`z\`
   xy: x = +X, y = +Y, normal +Z; xz (the ground): x = +X, y = −Z, normal +Y;
   yz: x = −Z, y = +Y, normal +X. \`sketch_create\` returns the plane's frame
   (origin, x, y, normal in part coordinates) for any support, a face included.
-- An extrude grows along the sketch normal unless \`reversed\`.
+- An extrude grows along the sketch normal unless \`reversed\`. Its start offset
+  (\`start.offset.d\`, \`start.object.offset\`) runs along the sketch normal when
+  the start's \`along\` is "normal", so \`reversed\` leaves the start where it is;
+  with no \`along\` (older documents) it runs along the direction, and
+  \`reversed\` moves the start to the other side too.
 
 ## Order of work
 

@@ -92,6 +92,13 @@ export function readThin(c: InputContext, v: unknown, path: string): void {
   }
 }
 
+/**
+ * What a start offset is measured along (appendix A): `normal`, the sketch
+ * normal, so reversing the direction turns only the sides round. Absent, the
+ * offset runs along the direction as it runs, so reversing moves the start too.
+ */
+export const ALONG = choice('normal');
+
 /** `start` of `core.extrude` (appendix A): the profile plane, an offset from it, or a face or plane the profile is projected onto. */
 export function readExtrudeStart(c: InputContext, v: unknown, path: string): void {
   const { r } = c;
@@ -99,15 +106,18 @@ export function readExtrudeStart(c: InputContext, v: unknown, path: string): voi
   if (!u) return;
   switch (u.tag) {
     case 'offset': {
-      const o = r.object(u.payload, u.path, { required: ['d'] });
-      if (o) value(c, o.d, child(u.path, 'd'), LENGTH);
+      const o = r.object(u.payload, u.path, { required: ['d'], optional: ['along'] });
+      if (!o) return;
+      value(c, o.d, child(u.path, 'd'), LENGTH);
+      if (o.along !== undefined) value(c, o.along, child(u.path, 'along'), ALONG);
       return;
     }
     case 'object': {
-      const o = r.object(u.payload, u.path, { required: ['face', 'offset'] });
+      const o = r.object(u.payload, u.path, { required: ['face', 'offset'], optional: ['along'] });
       if (!o) return;
       readReference(r, o.face, child(u.path, 'face'));
       value(c, o.offset, child(u.path, 'offset'), LENGTH);
+      if (o.along !== undefined) value(c, o.along, child(u.path, 'along'), ALONG);
       return;
     }
     default:
