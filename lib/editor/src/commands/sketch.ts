@@ -219,6 +219,14 @@ function runEditSketch(c: EditSketch, ctx: RunContext): void {
 
   if (c.solved) writeFates(c, ctx, base, inputs, added, removedCurves, retire, mergedCurves);
 
+  // A removed text row a live or retired region still names is retired, deleted (8): its
+  // glyphs bound no region from now on, and a reference to a region it bounded still resolves.
+  retireNamedText(
+    base,
+    inputs,
+    [...remove].filter((id) => tableOf.get(id) === 'text'),
+  );
+
   // A removed curve something still names is retired, not dropped.
   const stillNamed = named([inputs.curves, inputs.regions, inputs.retired, inputs.text], new Set(removedCurves.keys()));
   for (const id of stillNamed) {
@@ -240,20 +248,27 @@ function runEditSketch(c: EditSketch, ctx: RunContext): void {
       if (named(constraints[i] as Json, dropped).size > 0) constraints.splice(i, 1);
     }
   }
+}
 
-  // Text rows cannot be retired, so text a region still names stays.
-  const removedText = new Set([...remove].filter((id) => tableOf.get(id) === 'text'));
-  if (removedText.size > 0) {
-    for (const region of [
-      ...rows(inputs, 'regions'),
-      ...rows(inputs, 'retired').map((r) => (isPlainObject(r.was) ? r.was.region : undefined)),
-    ]) {
-      if (!isPlainObject(region)) continue;
-      const text = regionKeys(region)
-        .map(glyphText)
-        .find((t) => t !== undefined && removedText.has(t));
-      if (text) throw new CommandError('not-allowed', `text ${text} bounds a region, so it cannot be removed`);
+/** Moves the removed text rows `ids` that a live or retired region names into `retired`, fate deleted. */
+function retireNamedText(base: Json, inputs: Json, ids: readonly string[]): void {
+  if (ids.length === 0) return;
+  const named = new Set<string>();
+  for (const region of [
+    ...rows(inputs, 'regions'),
+    ...rows(inputs, 'retired').map((r) => (isPlainObject(r.was) ? r.was.region : undefined)),
+  ]) {
+    if (!isPlainObject(region)) continue;
+    for (const key of regionKeys(region)) {
+      const text = glyphText(key);
+      if (text !== undefined && ids.includes(text)) named.add(text);
     }
+  }
+  const retired = rows(inputs, 'retired');
+  for (const row of rows(base, 'text')) {
+    if (!named.has(row.id as string)) continue;
+    const { id, ...was } = row;
+    retired.push({ id, was: { text: JSON.parse(JSON.stringify(was)) as Json }, fate: { deleted: {} } });
   }
 }
 
