@@ -29,20 +29,9 @@ export interface Live {
   handle: ShapeHandle;
 }
 
-/** Each evaluation's measured volumes, by kernel handle: a handle names one shape while the evaluation runs. */
-const measuredVolumes = new WeakMap<BuildContext['ev'], Map<ShapeHandle, number>>();
-
-/**
- * The kernel's signed volume of `handle`, measured once per evaluation: a
- * body one feature checks after its step is the body the next feature
- * checks before its own.
- */
+/** The kernel's signed volume of `handle`, measured once while the evaluation's adapter lives (`NamingAdapter.volume`). */
 export function volumeOf(ctx: BuildContext, handle: ShapeHandle): number {
-  let volumes = measuredVolumes.get(ctx.ev);
-  if (!volumes) measuredVolumes.set(ctx.ev, (volumes = new Map()));
-  let v = volumes.get(handle);
-  if (v === undefined) volumes.set(handle, (v = ctx.ev.kernel.getVolume(handle)));
-  return v;
+  return ctx.ev.adapter.volume(handle);
 }
 
 /** Gives each solid of `shape` a shape of its own, so one can be used without the others. */

@@ -127,6 +127,8 @@ interface Entry {
   sample?: Vec3 | null;
   /** A face's plane, or null off a plane; read once. */
   plane?: { point: Vec3; normal: Vec3 } | null;
+  /** What `measures` read of it; read once, as a body's volume can take seconds. */
+  measures?: Measures;
 }
 
 interface ShapeRecord {
@@ -180,6 +182,11 @@ export class NamingAdapter implements KernelFacts {
   private readonly byHash = new Map<number, Entry[]>();
   /** The solid most recently registered with each face. */
   private readonly solidOfFace = new Map<ShapeKey, Entry>();
+  /**
+   * Volumes measured, by handle: the kernel never hands out a handle twice
+   * while the shapes the adapter holds live, so one names one shape.
+   */
+  private readonly volumes = new Map<ShapeHandle, number>();
   private nextKey = 1;
   /** Shapes registered without a name of their own, which numbers their default names. */
   private unnamed = 0;
@@ -202,6 +209,12 @@ export class NamingAdapter implements KernelFacts {
     this.shapes.set(name, { ...walk, root });
     for (const solid of walk.entries.solid) {
       for (const face of this.descendants(solid, 'face')) this.solidOfFace.set(face.key, solid);
+    }
+    // A shape measured before it was registered is its one solid's volume, when every face it has is that solid's.
+    const volume = this.volumes.get(shape);
+    const [solid, ...others] = walk.entries.solid;
+    if (volume !== undefined && solid && others.length === 0 && !this.volumes.has(solid.handle)) {
+      if (this.descendants(solid, 'face').length === walk.entries.face.length) this.volumes.set(solid.handle, volume);
     }
     return name;
   }
@@ -391,6 +404,23 @@ export class NamingAdapter implements KernelFacts {
 
   measures(entity: ShapeKey): Measures {
     const entry = this.entry(entity);
+    entry.measures ??= this.measured(entry);
+    return entry.measures;
+  }
+
+  /**
+   * The kernel's signed volume of `shape`, measured once for as long as the
+   * adapter lives, registered or not: a body one feature checks after its
+   * step is the body the next feature checks before its own, in this build
+   * or a later one that takes it over, and the body a pick writes a record of.
+   */
+  volume(shape: ShapeHandle): number {
+    let v = this.volumes.get(shape);
+    if (v === undefined) this.volumes.set(shape, (v = this.k.getVolume(shape)));
+    return v;
+  }
+
+  private measured(entry: Entry): Measures {
     switch (entry.kind) {
       case 'vertex':
         return { point: this.vertexPoint(entry) };
@@ -403,7 +433,7 @@ export class NamingAdapter implements KernelFacts {
       case 'shell':
         return { area: this.k.getSurfaceArea(entry.handle), bbox: this.bbox(entry) };
       default:
-        return { volume: this.k.getVolume(entry.handle), bbox: this.bbox(entry) };
+        return { volume: this.volume(entry.handle), bbox: this.bbox(entry) };
     }
   }
 
@@ -477,6 +507,7 @@ export class NamingAdapter implements KernelFacts {
     for (const [key, entry] of this.keys) {
       if (held.has(key)) continue;
       this.k.release(entry.handle);
+      this.volumes.delete(entry.handle);
       if (entry.boundary !== undefined) this.k.release(entry.boundary);
       this.keys.delete(key);
       const bucket = (this.byHash.get(entry.hash) ?? []).filter((e) => e !== entry);
@@ -500,6 +531,7 @@ export class NamingAdapter implements KernelFacts {
     this.byHash.clear();
     this.shapes.clear();
     this.solidOfFace.clear();
+    this.volumes.clear();
   }
 
   /**
