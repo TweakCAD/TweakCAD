@@ -72,6 +72,61 @@ describe('attachment modes', () => {
     expect(frame.x).toEqual(close([1, 0, 0]));
   });
 
+  it('keeps a plane on a face picked beside a fillet when the fillet is suppressed, moved after it or back', () => {
+    const d = new DocBuilder();
+    box(d, 20, 20, 10);
+    const topOf = (ev: Evaluation) =>
+      [...(ev.parts.get(d.partId)?.state.entities.values() ?? [])].find(
+        (e) =>
+          e.kind === 'face' &&
+          ev.adapter.measures(e.key).surface === 'plane' &&
+          Math.abs((ev.adapter.measures(e.key).centroid as number[])[2] - 5) < 1e-9,
+      ) as NamedEntity;
+    const pick = (ev: Evaluation, e: NamedEntity) => {
+      for (const name of Object.values(ev.names.toJson())) d.names.intern(name);
+      return writeRecord(e, ev.parts.get(d.partId)!.state, ev.adapter);
+    };
+    const plain = run(d);
+    const top = topOf(plain);
+    const edges = plain.adapter.topology(top.body).edges.filter((e) => e.faces.some((f) => f.face === top.key));
+    expect(edges).toHaveLength(4);
+    const state = plain.parts.get(d.partId)!.state;
+    const fillet = d.feature('core.fillet', {
+      sets: [
+        {
+          targets: makeSet(edges.map((e) => ({ entity: pick(plain, state.get(e.edge) as NamedEntity) }))),
+          radius: { constant: { s: d.val('2 mm') } },
+          setback: d.val('0 mm'),
+        },
+      ],
+    });
+    // Picked after the fillet, the top face's neighbours are all blends.
+    const filleted = run(d);
+    expect(filleted.pauses).toEqual([]);
+    const record = pick(filleted, topOf(filleted));
+    expect(record.nb.set.map((h) => (d.names.get(h) as Json).role)).toEqual(['blend', 'blend', 'blend', 'blend']);
+    const plane = frameFeature(d, attach(d, 'plane', [{ entity: record }]));
+
+    const timeline = ((d.document().parts as Json[])[0] as Json).timeline as Json[];
+    const at = (id: string) => timeline.findIndex((f) => f.id === id);
+    const suppress = (on: boolean) => {
+      (((timeline[at(fillet)] as Json).suppressed as Json).def as Json).expr = { grammar: 1, refs: {}, text: `${on}` };
+    };
+    const onTop = () => {
+      const frame = frameOfFeature(d, plane);
+      expect(frame.origin).toEqual(close([0, 0, 5]));
+      expect(frame.normal).toEqual(close([0, 0, 1]));
+    };
+    onTop();
+    suppress(true);
+    onTop();
+    suppress(false);
+    timeline.splice(at(fillet), 0, ...timeline.splice(at(plane), 1));
+    onTop();
+    timeline.splice(at(fillet) + 1, 0, ...timeline.splice(at(plane), 1));
+    onTop();
+  });
+
   it('puts the origin of planeAtPoint at the point projected onto the plane', () => {
     const d = new DocBuilder();
     const p = point(d, [3, 4, 9]);
