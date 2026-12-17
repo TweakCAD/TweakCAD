@@ -88,6 +88,35 @@ describe('the pose solve', () => {
     expect(apply(rocker, [20, 0, 0])[1]).toBeGreaterThan(0);
   });
 
+  it('closes a loop from where its parts stand, whatever the state stored on the joint that closes it', () => {
+    // A crank held at 90° about the origin carries a pin 8 mm out; an arm turning about (0, 35) carries a slot 25 mm
+    // down it, turned a quarter turn since the slot's state was stored (its frame edited). The pin is in the slot with
+    // the arm at -12.88°, or on the slot's line beyond the pivot at 167.12°; from -62.57° the nearest is -12.88°.
+    const slot: Rigid = { position: [0, -25, 0], rotation: [0, 0, Math.SQRT1_2, Math.SQRT1_2] };
+    const out = solvePose({
+      bodies: [0, 1].map(() => ({ stored: IDENTITY, grounded: false })),
+      nodes: [0, 1].map((body) => ({ body, offset: IDENTITY })),
+      joints: [
+        { ...revolute('crank', { node: null, frame: IDENTITY }, { node: 0, frame: IDENTITY }, 90), held: true },
+        revolute('arm', { node: null, frame: at(0, 35) }, { node: 1, frame: IDENTITY }, -62.57),
+        {
+          id: 'pinSlot',
+          dofs: ['tx', 'rz'],
+          a: { node: 1, frame: slot },
+          b: { node: 0, frame: at(0, 8) },
+          start: [26.46, 152.57],
+          limits: [null, null],
+        },
+      ],
+      relations: [],
+    });
+    expect(out.unsatisfied).toEqual([]);
+    // The pin at (-8, 0) on the arm's line from (0, 35): the arm turned atan(8 / 35) from straight down.
+    expect(out.values[1]?.[0]).toBeCloseTo((-Math.atan2(8, 35) * 180) / Math.PI, 6);
+    const [crank, arm] = out.placements as [Rigid, Rigid];
+    expect(distance(apply(crank, [0, 8, 0]), apply(arm, [0, -35 * Math.hypot(1, 8 / 35), 0]))).toBeLessThan(1e-6);
+  });
+
   it('drives a screw and a rack from their relations, and reports a loop that cannot close', () => {
     const screw: SolveJoint = {
       id: 's',

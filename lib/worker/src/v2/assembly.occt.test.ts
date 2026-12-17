@@ -415,7 +415,8 @@ describe('relations, loops and pauses', () => {
       { frame: d.planeFrame(under, { flip: true }) },
       { state: { rz: 10 } },
     );
-    // A second joint on the same axis, at another angle: the loop closes by moving both as little as it can.
+    // A second joint on the same axis, stored at another angle: it closes the loop where the first places the lid,
+    // which does not move.
     const first = ((a.json.joints as Json[])[0] as Json).id as string;
     const second = a.joint(
       'cylindrical',
@@ -426,8 +427,8 @@ describe('relations, loops and pauses', () => {
     const ev = evaluate(d.document({ assembly: { id: a.id } }));
     expect(ev.pauses).toEqual([]);
     const asm = ev.assemblies.get(a.id) as AssemblyResult;
-    expect(asm.joints.get(first)?.rz).toBeCloseTo(5, 6);
-    expect(asm.joints.get(second)?.rz).toBeCloseTo(5, 6);
+    expect(asm.joints.get(first)?.rz).toBeCloseTo(10, 6);
+    expect(asm.joints.get(second)?.rz).toBeCloseTo(10, 6);
     expect(asm.joints.get(second)?.tz).toBeCloseTo(0, 6);
 
     // A slider held at 5 mm cannot close against the hinge.
