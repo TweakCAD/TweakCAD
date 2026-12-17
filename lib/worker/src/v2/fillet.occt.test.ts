@@ -827,6 +827,73 @@ describe('variable fillet', () => {
   });
 });
 
+describe('Tangent chain off', () => {
+  /** The block with its front right vertical edge rounded R2, the top front edge then tangent to the round. */
+  function rounded() {
+    const p = blockPicks();
+    const make = () => {
+      const d = block();
+      fillet(d, [p.verticals[1]!], '2 mm');
+      return d;
+    };
+    const d0 = make();
+    const ev0 = build(d0);
+    const edge = (at: Vec3) => pick(ev0, d0, edgeAt(ev0, d0, at));
+    return {
+      make,
+      before: volumeOf(ev0, d0),
+      topFront: edge([9, 0, 5]),
+      arc: edge([18 + Math.SQRT2, 2 - Math.SQRT2, 5]),
+      topRight: edge([20, 6, 5]),
+      topBack: edge([10, 10, 5]),
+    };
+  }
+  const blend = (d: DocBuilder, type: 'fillet' | 'chamfer', records: readonly EntityRecord[], chain?: string) =>
+    d.feature(`core.${type}`, {
+      sets: [
+        {
+          targets: targets(records),
+          ...(type === 'fillet'
+            ? { radius: { constant: { s: d.val('1 mm') } }, setback: d.val('0 mm') }
+            : { size: { distance: { d: d.val('1 mm') } } }),
+          ...(chain === undefined ? {} : { chain: d.val(chain) }),
+        },
+      ],
+    });
+
+  it('pauses where the blend would carry on past its edge, naming the tangent edges', () => {
+    const r = rounded();
+    for (const type of ['fillet', 'chamfer'] as const) {
+      const d = r.make();
+      blend(d, type, [r.topFront], 'false');
+      const ev = evaluate(d.document());
+      expect(ev.pauses.map((x) => x.message)).toEqual([
+        `the ${type} cannot stop where its edges meet 2 tangent edges: add them to the ${type}, or turn Tangent chain on`,
+      ]);
+      const named = (ev.pauses[0]!.entities ?? []).map((e) => ev.adapter.measures(e).midpoint as Vec3);
+      expect(named.some((m) => near(m, [18 + Math.SQRT2, 2 - Math.SQRT2, 5]))).toBe(true);
+      expect(named.some((m) => near(m, [20, 6, 5]))).toBe(true);
+      expect(volumeOf(ev, d)).toBeCloseTo(r.before, 6);
+    }
+  });
+
+  it('builds the whole chain when it is picked, as with Tangent chain on, and an edge with no tangent neighbour alone', () => {
+    const r = rounded();
+    for (const type of ['fillet', 'chamfer'] as const) {
+      const on = r.make();
+      blend(on, type, [r.topFront]);
+      const chained = volumeOf(build(on), on);
+      const off = r.make();
+      blend(off, type, [r.topFront, r.arc, r.topRight], 'false');
+      expect(volumeOf(build(off), off)).toBeCloseTo(chained, 6);
+      const alone = r.make();
+      blend(alone, type, [r.topBack], 'false');
+      const removed = (type === 'fillet' ? ROUND : 0.5) * 20;
+      expect(volumeOf(build(alone), alone)).toBeCloseTo(r.before - removed, 6);
+    }
+  });
+});
+
 describe('chamfer', () => {
   const distance = (d: DocBuilder, v = '1 mm') => ({ distance: { d: d.val(v) } });
 

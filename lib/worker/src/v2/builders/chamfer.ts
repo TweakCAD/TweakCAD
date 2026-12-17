@@ -4,7 +4,7 @@
  * different kernel call from the other sizes, so mixing them pauses.
  */
 import { HASH_BOUND } from '@tweakcad/kernel/src/namingAdapter.ts';
-import { buildBlends, referenceFace, targetEdges } from '../blend';
+import { buildBlends, chainOf, referenceFace, targetEdges } from '../blend';
 import { ANGLE, FLAG, FeaturePause, LENGTH, registerBuilder, type BuildContext, type Json } from '../context';
 
 /** A flipped distance-and-angle size puts `d` on the other face, the angle measured from it. */
@@ -33,6 +33,7 @@ registerBuilder('core.chamfer', (ctx) => {
   const sets = (ctx.inputs.sets as Json[]).map((set) => ({
     targets: set.targets as Json,
     size: sizeOf(ctx, set.size as Json),
+    chain: chainOf(ctx, set),
   }));
   const angled = sets.filter((s) => 'angle' in s.size).length;
   if (angled > 0 && angled < sets.length)
