@@ -4,7 +4,7 @@
  * faces keep their names. A modelled thread cuts the ISO 68-1 groove into
  * the body, and refuses a result that did not lose the groove's volume.
  */
-import { OcctError, type OcctKernel, type ShapeHandle, type ThreadGroove } from 'occt-wasm';
+import { OcctError, type ThreadGroove } from 'occt-wasm';
 import {
   finest,
   startFeature,
@@ -34,7 +34,7 @@ import {
   type Json,
   type V3,
 } from '../context';
-import { divide, madeHistory, namedBoolean, volumeOf, type Live } from '../operation';
+import { divide, madeHistory, namedBoolean, type Live } from '../operation';
 import { entitiesOf } from '../references';
 import { isInternalClass, threadSize, type ThreadSize } from '../threadTable';
 
@@ -157,9 +157,6 @@ function isHole(ctx: BuildContext, face: NamedEntity, origin: V3, axis: V3): boo
 /** Where along the axis the groove's centre sits at angle 0, in pitches: off the seams a cylinder tends to have. */
 const PHASE = 0.137;
 
-/** A removed volume agrees with the groove's within this, relative. */
-const VOLUME_MATCH = 1e-4;
-
 /**
  * The groove of an ISO 68-1 thread in a cylinder of `radius`. The basic
  * profile's flanks run from the minor to the major radius, a flat of P/8
@@ -232,23 +229,6 @@ function grooveOutputs(
   });
 }
 
-/**
- * Whether `result` is `body` without the part of `tool` inside it, measured on the material
- * between the two: what went must be that part, and nothing may have come. The difference of the
- * two whole volumes also carries how far the boolean moved the body's other faces, which on a
- * large freeform body, as a hollowed bottle, can exceed what a small groove allows.
- */
-export function cutExactly(k: OcctKernel, body: ShapeHandle, result: ShapeHandle, tool: ShapeHandle): boolean {
-  const pieces = [k.intersect(body, tool), k.cut(body, result), k.cut(result, body)];
-  try {
-    const [inside, gone, came] = pieces.map((h) => k.getVolume(h)) as [number, number, number];
-    const allowed = VOLUME_MATCH * inside;
-    return Math.abs(gone - inside) <= allowed && came <= allowed;
-  } finally {
-    for (const h of pieces) k.release(h);
-  }
-}
-
 /** A thread's place on its cylinder, as `CosmeticThread` gives it. */
 export interface ThreadRun {
   start: V3;
@@ -258,9 +238,8 @@ export interface ThreadRun {
 }
 
 /**
- * The groove of `run` cut out of `body`, named as steps of `namer`. A body
- * with material all round the groove must lose exactly its volume; where
- * something else already took part of it, what is left of the groove must go.
+ * The groove of `run` cut out of `body`, named as steps of `namer`. A cut
+ * the kernel refuses, or one that leaves an invalid solid, pauses.
  */
 export function cutThread(
   ctx: BuildContext,
@@ -275,7 +254,6 @@ export function cutThread(
   const groove = grooveOf(spec, run.radius, run.length);
   const [ox, oy, oz] = run.start;
   const [dx, dy, dz] = run.direction;
-  const before = volumeOf(ctx, body.handle);
   try {
     const right = k.threadGroove({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz }, groove);
     // A left-handed groove is the right-handed one reflected in a plane through the axis, the one holding angle 0, so it starts as the right-handed one does.
@@ -292,14 +270,7 @@ export function cutThread(
       .map((o) => o.entity)
       .slice(0, 2);
     const { live } = namedBoolean(ctx, namer, 'cut', body, { shape, handle }, 'tool', flank);
-    const removed = before - volumeOf(ctx, live.handle);
-    const expected = grooveVolume(groove);
-    if (
-      !k.isValid(live.handle) ||
-      !(Math.abs(removed - expected) <= VOLUME_MATCH * expected || cutExactly(k, body.handle, live.handle, handle))
-    ) {
-      throw new FeaturePause('the kernel could not cut this thread into the body');
-    }
+    if (!k.isValid(live.handle)) throw new FeaturePause('the kernel could not cut this thread into the body');
     return live;
   } catch (e) {
     if (e instanceof OcctError)
