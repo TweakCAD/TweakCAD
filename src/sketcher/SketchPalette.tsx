@@ -115,7 +115,7 @@ export function SketchPalette({ session, onFinish }: SketchPaletteProps) {
 
   if (collapsed) {
     return (
-      <button type="button" style={styles.collapsedTab} onClick={() => setCollapsed(false)}>
+      <button type="button" style={styles.collapsedTab} data-sketch-palette onClick={() => setCollapsed(false)}>
         <ChevronLeft size={14} />
         <span style={styles.collapsedLabel}>SKETCH PALETTE</span>
       </button>
@@ -134,7 +134,7 @@ export function SketchPalette({ session, onFinish }: SketchPaletteProps) {
   };
 
   return (
-    <div style={styles.panel} data-testid="sketch-palette">
+    <div style={styles.panel} data-testid="sketch-palette" data-sketch-palette>
       <button type="button" style={{ ...styles.header, ...styles.headerButton }} onClick={() => setCollapsed(true)}>
         <span>SKETCH PALETTE</span>
         <ChevronRight size={14} />

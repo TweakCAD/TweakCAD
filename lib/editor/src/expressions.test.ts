@@ -1,11 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { bindExpression, freeValueName, visibleNames, withDefaultUnit } from './expressions';
+import { bindExpression, fieldMessage, freeValueName, visibleNames, withDefaultUnit } from './expressions';
 import type { Json } from './rows';
 import { standardDocument } from './testDocs';
 
 const LENGTH = { type: 'number', quantity: 'length' } as const;
 
 describe('bindExpression', () => {
+  it('says why a value is refused in words, never where in the text', () => {
+    const { doc, ids } = standardDocument();
+    const scope = { part: ids.part, feature: ids.extrude2 };
+    const refused = (text: string) => {
+      const bound = bindExpression(doc, scope, text, LENGTH);
+      return bound.ok ? null : bound.message;
+    };
+    // A length is needed: a square root of a length, or a length times a length, is not one.
+    expect(refused('sqrt(width)')).toMatch(/^sqrt cannot take a scalar of length/);
+    expect(refused('width * width')).toBe('a length is needed here, not an area');
+    for (const text of ['sqrt(width)', 'width * width', 'nope * 2', '3 +']) expect(refused(text)).not.toMatch(/offset/);
+  });
+
+  it('leads the refusal of a field with its name, once', () => {
+    expect(fieldMessage('Distance', 'a length is needed here, not an area')).toBe(
+      'Distance: a length is needed here, not an area',
+    );
+    expect(fieldMessage('Height', 'Height is outside its range')).toBe('Height is outside its range');
+  });
+
   it('binds parameters of the part and the document, and earlier named values', () => {
     const { doc, ids } = standardDocument();
     const scope = { part: ids.part, feature: ids.extrude2 };
