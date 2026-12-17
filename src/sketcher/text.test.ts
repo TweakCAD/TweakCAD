@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { GcsWrapper } from '@salusoft89/planegcs';
-import { detectRegions, type SolvedSketch } from '@tweakcad/format';
+import { detectRegions, type SolvedCurve, type SolvedSketch } from '@tweakcad/format';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Json } from './rows';
 import { solvedSketchOf } from './solve';
@@ -142,6 +142,51 @@ describe('region fates of edits that change values', () => {
     const inputs = t.inputs();
     expect(rowsOf(inputs, 'regions')).toEqual([]);
     expect(rowsOf(inputs, 'retired').map((r) => r.id)).toContain(picked);
+  });
+
+  it('removes a text placed over a picked letter it divided: the row is retired and the letter merges back', () => {
+    const t = openTestSession(gcs);
+    placeText(t, 'O', [20, 12]);
+    const [first] = rowsOf(t.inputs(), 'text') as [Json];
+    // The letter's ring picked, as an extrude of the text holds it.
+    const glyphs = (t.session as unknown as { textCurves(): SolvedCurve[] | null }).textCurves();
+    const sketch = solvedSketchOf(t.inputs(), new WorkingValues(t.editor.document), [], glyphs) as SolvedSketch;
+    const ring = detectRegions(sketch).regions.find((r) => JSON.stringify(r.holes).includes('"glyph"'));
+    expect(ring).toBeDefined();
+    const picked = t.editor.newId('reg');
+    expect(
+      t.editor.dispatch({
+        type: 'pickRegion',
+        sketch: t.host.feature,
+        region: { id: picked, loop: ring?.loop, holes: ring?.holes } as unknown as Json,
+      }).ok,
+    ).toBe(true);
+    // A second text whose letter crosses the first one's divides the picked ring.
+    placeText(t, 'O', [16, 8]);
+    const second = rowsOf(t.inputs(), 'text')[1] as Json;
+    expect(second).toBeDefined();
+    const live = () => JSON.stringify(rowsOf(t.inputs(), 'regions'));
+    expect(live()).toContain(second.id as string);
+    expect(rowsOf(t.inputs(), 'retired').find((r) => r.id === picked)?.fate).toEqual({ split: {} });
+    const before = t.editor.save();
+    // Removed from the sketch browser.
+    const result = t.session.deleteRows([second.id as string]);
+    expect(result.ok, result.ok ? '' : result.error.message).toBe(true);
+    const inputs = t.inputs();
+    expect(rowsOf(inputs, 'text').map((r) => r.id)).toEqual([first.id]);
+    const was: Json = { ...second };
+    delete was.id;
+    expect(rowsOf(inputs, 'retired').find((r) => r.id === second.id)).toEqual({
+      id: second.id,
+      was: { text: was },
+      fate: { deleted: {} },
+    });
+    // The ring is one region again, bounded by the first text alone.
+    expect(live()).not.toContain(second.id as string);
+    expect(rowsOf(inputs, 'regions').filter((r) => JSON.stringify(r).includes(first.id as string))).toHaveLength(1);
+    expect(readsClean(t.editor)).toBe(true);
+    expect(t.editor.undo()).toBe(true);
+    expect(t.editor.save()).toBe(before);
   });
 
   it('writes the fates of the text as edited, not as it was', () => {

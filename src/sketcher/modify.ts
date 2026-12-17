@@ -458,9 +458,15 @@ export function chainOf(ctx: ModifyContext, id: string): { pieces: Oriented[]; c
   const start = rowOf(id);
   if (!start || (start.kind !== 'line' && start.kind !== 'arc')) return null;
   const chainable = (r: Json) => (r.kind === 'line' || r.kind === 'arc') && r.start !== r.end;
+  // The chain runs through curves of the picked curve's kind: construction
+  // curves ending on an outline's corner (a centre rectangle's diagonal) don't
+  // part the outline, nor do outline curves a construction chain.
+  const construction = ctx.geometry.curves.get(id)?.construction ?? false;
+  const sameKind = (u: Json) =>
+    u.kind !== 'point' && (ctx.geometry.curves.get(u.id as string)?.construction ?? false) === construction;
   const next = (point: string, from: string): Json | null => {
-    const users = usersOf(ctx.inputs, point).filter((u) => u.id !== from && u.kind !== 'point');
-    const all = usersOf(ctx.inputs, point).filter((u) => u.kind !== 'point');
+    const all = usersOf(ctx.inputs, point).filter(sameKind);
+    const users = all.filter((u) => u.id !== from);
     if (all.length !== 2 || users.length !== 1) return null;
     const u = users[0] as Json;
     return chainable(u) && (u.start === point || u.end === point) && u.center !== point ? u : null;
