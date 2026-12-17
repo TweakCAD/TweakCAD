@@ -30,7 +30,15 @@ export const BODY_COLOR_SWATCHES: readonly { color: string; name: string }[] = [
   { color: '#fafafa', name: 'White' },
 ];
 
-export type AttributeTarget = { feature: string } | { part: string } | { reference: Json; names: Json };
+export type AttributeTarget =
+  | { feature: string }
+  | { part: string }
+  | {
+      reference: Json;
+      names: Json;
+      /** For a body a join made, the identities merged into it, which Show and Hide act on too. */
+      merged?: readonly { reference: Json; names: Json }[];
+    };
 
 function attributesOf(doc: Doc, part: string): Json[] {
   const row = partOf(doc, part);
@@ -116,16 +124,28 @@ export function setProperty(
  * Hides or shows a part, a body or what a feature shows; shown is the
  * default, so showing clears the property. Showing something inside a
  * hidden part shows the part too, in the same undo step, so it is drawn.
+ * A body a join made shows while any identity it holds does, so Hide and
+ * Show act on its own identity and each one `merged` names.
  */
 export function setVisible(editor: Editor, part: string, target: AttributeTarget, visible: boolean): CommandResult {
   const label = visible ? 'Show' : 'Hide';
-  const set = () => setProperty(editor, part, target, 'visible', visible ? null : 'false', label);
-  if (!visible || 'part' in target || !partHidden(editor.document, part)) return set();
+  const targets: AttributeTarget[] = 'reference' in target ? [target, ...(target.merged ?? [])] : [target];
+  const set = (t: AttributeTarget) => setProperty(editor, part, t, 'visible', visible ? null : 'false', label);
+  const showPart = visible && !('part' in target) && partHidden(editor.document, part);
+  if (targets.length === 1 && !showPart) return set(target);
   return editor.transaction(label, () => {
-    const own = set();
-    if (!own.ok) return own;
-    const whole = setProperty(editor, part, { part }, 'visible', null, label);
-    return whole.ok ? { ok: true, label, changed: true } : whole;
+    let changed = false;
+    for (const t of targets) {
+      const r = set(t);
+      if (!r.ok) return r;
+      changed ||= r.changed;
+    }
+    if (showPart) {
+      const whole = setProperty(editor, part, { part }, 'visible', null, label);
+      if (!whole.ok) return whole;
+      changed = true;
+    }
+    return { ok: true, label, changed };
   });
 }
 

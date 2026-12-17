@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readDocument } from '@tweakcad/format';
+import { NameTable, ladderOf, readDocument } from '@tweakcad/format';
 import { Editor, seededIds, type Json } from '@tweakcad/editor';
 import { emptyPart, newDocument } from './document';
 import {
@@ -81,6 +81,43 @@ describe('bill-of-materials kind', () => {
     const before = editor.save();
     expect(setBom(editor, [part, 'part_none'], 'purchased').ok).toBe(false);
     expect(editor.save()).toBe(before);
+  });
+});
+
+describe('joined body visibility', () => {
+  const attributes = (editor: Editor) =>
+    (((editor.document.parts as Json[])[0] as Json).attributes as Json[] | undefined) ?? [];
+  const names = new NameTable();
+  const ids = seededIds(5);
+  /** A body's reference: one feature's body. */
+  const body = (feature: string) => ({
+    reference: {
+      entity: {
+        id: ladderOf({ kind: 'body', chain: [], feature, role: 'body' }, names),
+        branch: [],
+        side: [],
+        nb: { set: [] },
+        n: 1,
+        snapshot: {},
+      },
+    } as Json,
+    names: names.toJson() as unknown as Json,
+  });
+  const block = ids('feat');
+  const bar = ids('feat');
+
+  it('hides and shows each identity a joined body holds, as one undo step', () => {
+    const { editor, part } = setup();
+    const joined = { ...body(block), merged: [body(bar)] };
+    expect(setVisible(editor, part, joined, false)).toMatchObject({ ok: true, changed: true });
+    expect(editor.store.undoLabel()).toBe('Hide');
+    expect(attributes(editor)).toHaveLength(2);
+    editor.undo();
+    expect(attributes(editor)).toEqual([]);
+    editor.redo();
+    // Show clears both, the merged one hidden before the join included.
+    expect(setVisible(editor, part, joined, true)).toMatchObject({ ok: true, changed: true });
+    expect(attributes(editor)).toEqual([]);
   });
 });
 

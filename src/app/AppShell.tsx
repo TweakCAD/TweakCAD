@@ -267,8 +267,14 @@ export function AppShell(props: AppShellProps) {
     // Every body at once, as one undo step (an import node's eye).
     const label =
       action.kind === 'color' ? 'Color' : action.kind === 'rename' ? 'Rename' : action.visible ? 'Show' : 'Hide';
-    void Promise.all(keys.map((k) => services.pick({ key: k }))).then((picks) => {
-      const targets = picks.flatMap((p) => (p && !('region' in p) ? [{ reference: p.reference, names: p.names }] : []));
+    // Hide and Show act on every identity a joined body holds.
+    const merged = action.kind === 'visible';
+    void Promise.all(keys.map((k) => services.pick({ key: k }, merged ? { merged } : undefined))).then((picks) => {
+      const targets = picks.flatMap((p) =>
+        p && !('region' in p)
+          ? [{ reference: p.reference, names: p.names, ...(merged && p.merged ? { merged: p.merged } : {}) }]
+          : [],
+      );
       if (targets.length === 0) return;
       const results = editor.transaction(label, () =>
         targets.map((target) =>

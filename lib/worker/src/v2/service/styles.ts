@@ -6,13 +6,16 @@
  * and that over the part's. After a join an attribute whose
  * target resolves directly wins over one that reaches the body only through
  * an alias; among those, the alias created first wins. An entity is shown
- * when no `visible` along its path is false. A body's own `visible` is the one
- * set on its own identity: one a body merged into it carried went with that
- * body, as in Fusion, where a join's body keeps the target's visibility.
+ * when no `visible` along its path is false. A body a join made holds several
+ * identities, its own and those merged into it: it is hidden of its own only
+ * when each of them is, so it shows while any body that went into it was
+ * shown, and Hide or Show on it acts on all of them.
  */
 import {
   ValuePause,
   finest,
+  namesAlias,
+  namesDirectly,
   resolve,
   type EntityRecord,
   type NamedEntity,
@@ -95,6 +98,8 @@ export class PartStyles {
   /** By sub-shape key: properties set directly, then through aliases ordered by creation. */
   private readonly direct = new Map<ShapeKey, Properties>();
   private readonly aliased = new Map<ShapeKey, { rank: [number, string]; props: Properties }[]>();
+  /** By sub-shape key: the indices of its aliases an attribute hides. */
+  private readonly hiddenAliases = new Map<ShapeKey, Set<number>>();
   private visibleFalse = { part: false };
 
   constructor(
@@ -139,9 +144,16 @@ export class PartStyles {
     if (found.outcome !== 'same') return;
     const hash = finest(record.id);
     for (const e of found.entities) {
-      if (e.ladder.includes(hash)) {
+      if (namesDirectly(record, e, this.state)) {
         this.direct.set(e.key, { ...this.direct.get(e.key), ...props });
         continue;
+      }
+      if (props.visible === false) {
+        const hidden = this.hiddenAliases.get(e.key) ?? new Set<number>();
+        e.aliases.forEach((alias, i) => {
+          if (namesAlias(record, alias, this.state)) hidden.add(i);
+        });
+        this.hiddenAliases.set(e.key, hidden);
       }
       const level = this.ev.names.get(hash) as Json | undefined;
       const feature = ((level?.feature as Json | undefined)?.id as string | undefined) ?? '';
@@ -166,8 +178,9 @@ export class PartStyles {
       this.part,
     );
     // Visibility is not inherited by precedence: any false along the path hides it.
+    const aliasesHidden = this.hiddenAliases.get(body.key);
     const hidden =
-      this.direct.get(body.key)?.visible === false ||
+      (this.direct.get(body.key)?.visible === false && body.aliases.every((_, i) => aliasesHidden?.has(i))) ||
       this.features.get(body.createdBy)?.visible === false ||
       this.visibleFalse.part;
     return { ...props, visible: !hidden };

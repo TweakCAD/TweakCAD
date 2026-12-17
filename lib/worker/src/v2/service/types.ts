@@ -302,6 +302,8 @@ export interface PickedEntity {
   reference: { entity: EntityRecord };
   /** The name-table entries the record uses that the document lacks. */
   names: NameTableJson;
+  /** Asked for with `merged`: for a body a join made, a reference to each identity merged into it. */
+  merged?: PickedEntity[];
 }
 
 /** A detected region that no region row holds yet: the command writes the row, then references it. */
@@ -327,6 +329,8 @@ export interface PickOptions {
    * written in that part's frame, as an in-context reference's is (9.7).
    */
   frameOf?: unknown;
+  /** For a body: also a reference to each identity merged into it (`PickedEntity.merged`), as Hide and Show act on them all. */
+  merged?: boolean;
 }
 
 export type Resolved = { outcome: 'same'; keys: Key[] } | { outcome: 'ask'; suggestions: Key[] } | { outcome: 'gone' };
