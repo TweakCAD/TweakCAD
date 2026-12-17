@@ -3,11 +3,12 @@
  * plane, a construction plane or a planar face, taken as its whole plane).
  * The kept side is the body intersected with a box on that side of the plane
  * that holds all of the body there; the new faces on the plane take the role
- * `split`. Keeping both sides, the positive piece is the body itself so cut,
- * and the negative piece a copy of the body made in place, named with the
- * `split` copy step (9.5), so cut: the kernel's one-boolean split leaves the
- * pieces sharing their faces, edges and vertices on the plane, and two
- * bodies never share a name.
+ * `split`. The positive piece is the body itself so cut, and the negative
+ * piece a copy of the body made in place, named with the `split` copy step
+ * (9.5), so cut, whichever sides are kept: the kernel's one-boolean split
+ * leaves the pieces sharing their faces, edges and vertices on the plane, two
+ * bodies never share a name, and a reference to either piece finds that piece
+ * alone with one side kept.
  */
 import type { ShapeHandle } from 'occt-wasm';
 import { startFeature, type BodyOutcome, type ShapeKey, type ShapeRef } from '@tweakcad/format';
@@ -111,10 +112,12 @@ registerBuilder('core.split', (ctx) => {
   };
   liveBodies(ctx, namer, refs, 'a split target').forEach((body, i) => {
     part.shapes.delete(body.shape);
-    if (keep !== 'both') return keepPiece(body, cut(body, keep, `${i}`));
-    const copy = copyInPlace(ctx, namer, body, { op: { id }, key: { split: {} } });
-    keepPiece(body, cut(body, 'positive', `${i}:positive`));
-    keepPiece(copy, cut(copy, 'negative', `${i}:negative`));
+    // The negative piece is the copy whichever sides are kept, so each side
+    // keeps one identity when the choice changes.
+    const copy = keep === 'positive' ? null : copyInPlace(ctx, namer, body, { op: { id }, key: { split: {} } });
+    if (keep !== 'negative') keepPiece(body, cut(body, 'positive', `${i}:positive`));
+    else namer.retire(body.shape);
+    if (copy) keepPiece(copy, cut(copy, 'negative', `${i}:negative`));
   });
   part.state = namer.finish(outcomes);
 });

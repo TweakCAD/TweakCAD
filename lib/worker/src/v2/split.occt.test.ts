@@ -1,7 +1,7 @@
 /**
  * Split on the real kernel: a body divided by a default plane keeps its
  * identity in the positive piece, the negative piece being its copy under the
- * `split` step; one side can be kept alone; a plane that misses the body,
+ * `split` step whichever sides are kept; one side can be kept alone; a plane that misses the body,
  * and a face target, pause.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -158,6 +158,33 @@ describe('core.split', () => {
       expect(volume(ev, piece as NamedEntity)).toBeCloseTo(500, 6);
       expect(centroid(ev, piece as NamedEntity)[0]).toBeCloseTo(x, 6);
       expect(faces(ev, d).filter((f) => roleOf(ev, f) === 'split')).toHaveLength(1);
+    }
+  });
+
+  it('keeps each side under its own identity whichever sides are kept', () => {
+    const { d } = splitBox({ both: {} });
+    const both = build(d);
+    const pieces = bodies(both, d);
+    const recordOf = (x: number) => {
+      const piece = pieces.find((p) => Math.sign(centroid(both, p)[0]) === x) as NamedEntity;
+      return writeRecord(piece, stateOf(both, d), both.adapter);
+    };
+    const records = { positive: recordOf(1), negative: recordOf(-1) };
+    const timeline = ((d.document().parts as Json[])[0] as Json).timeline as Json[];
+    for (const keep of ['both', 'positive', 'negative'] as const) {
+      ((timeline.at(-1) as Json).inputs as Json).keep = keep === 'both' ? { both: {} } : side(keep, d);
+      const ev = build(d);
+      for (const [sign, record] of Object.entries(records)) {
+        const found = resolve(record, stateOf(ev, d), ev.adapter);
+        if (keep !== 'both' && keep !== sign) {
+          expect(found.outcome).toBe('gone');
+          continue;
+        }
+        expect(found.outcome).toBe('same');
+        const [piece, ...rest] = found.outcome === 'same' ? found.entities : [];
+        expect(rest).toEqual([]);
+        expect(Math.sign(centroid(ev, piece as NamedEntity)[0])).toBe(sign === 'positive' ? 1 : -1);
+      }
     }
   });
 

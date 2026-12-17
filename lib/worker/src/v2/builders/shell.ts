@@ -196,9 +196,11 @@ function meetingFace(
  * walls go in, `inward`, out of it when they go out), is no farther than the depth from another of
  * `faces`, so it lies in that face's wall. A nose thinner than twice the depth between two faces
  * meeting at an acute edge loses its own wall that way. Samples are the centres of a SAMPLES x
- * SAMPLES grid of each face's parameter range, points off the face left out.
+ * SAMPLES grid of each face's parameter range, points off the face left out. A lone face has no
+ * other wall to take its own up.
  */
 function vanishingFaces(ctx: BuildContext, faces: readonly ShapeKey[], depth: number, inward: boolean): ShapeKey[] {
+  if (faces.length < 2) return [];
   const { kernel: k, adapter } = ctx.ev;
   const sense = inward ? -1 : 1;
   return faces.filter((face) => {
