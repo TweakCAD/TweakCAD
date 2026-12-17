@@ -339,6 +339,7 @@ function writeFates(
   const result = writeRegionFates(table, detectRegions(solved), {
     commandCurves: [...keys.values()],
     newRegionId: () => ctx.newId('reg'),
+    ...(c.solvedBefore ? { before: c.solvedBefore } : {}),
   });
   if (canonicalize(result.regions) !== canonicalize(table.regions))
     inputs.regions = result.regions as unknown as Json[];

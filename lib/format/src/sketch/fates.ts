@@ -1,14 +1,28 @@
 import { newId } from '../ids';
-import { keyText } from './arrangement';
+import { buildArrangement, keyText, type Arrangement } from './arrangement';
 import type { DetectedRegion, Detection } from './detect';
 import { isLarger, matchForFates, type RegionMatching } from './match';
-import type { CurveKey, RegionFields, RegionRow, RegionTable, RetiredRow, Use } from './types';
+import type { FormerCrossings } from './stretches';
+import type { CurveKey, RegionFields, RegionRow, RegionTable, RetiredRow, SolvedSketch, Use } from './types';
 
 export interface FateOptions {
   /** Keys of the boundary curves the command added, removed or retired. */
   commandCurves: readonly CurveKey[];
   /** Source of new region ids. */
   newRegionId?: () => string;
+  /**
+   * The sketch as solved before the command. A stored use whose end was a
+   * crossing with one of the command's curves, gone after it, is measured to
+   * where that crossing lay, so pieces a removed curve divided rejoin (8.3).
+   * Absent, such an end does not exist and its use counts nothing.
+   */
+  before?: SolvedSketch;
+}
+
+function formerCrossings(before: SolvedSketch | undefined, keys: ReadonlySet<string>): FormerCrossings | undefined {
+  if (!before) return undefined;
+  let arrangement: Arrangement | undefined;
+  return { keys, arrangement: () => (arrangement ??= buildArrangement(before)) };
 }
 
 function keyOfUse(use: Use): string {
@@ -55,14 +69,16 @@ function largestHeir(matching: RegionMatching, row: number): number | null {
  * - a stored region left unmatched that has one of the command's curves on its
  *   boundary is retired `merged` into the region holding most of its boundary,
  *   or `deleted` when none does; where shared lengths tie, the earliest in the
- *   table keeps its id;
+ *   table keeps its id. Given the sketch before the command, a stretch that
+ *   ended where a removed curve crossed counts up to where it crossed, so the
+ *   pieces it divided merge back rather than share nothing;
  * - a kept region whose boundary carries one of the command's curves takes the
  *   newly detected boundary. Detected regions matched by none are not written.
  */
 export function writeRegionFates(table: RegionTable, detection: Detection, options: FateOptions): RegionTable {
   const makeId = options.newRegionId ?? ((): string => newId('reg'));
   const commandKeys = new Set(options.commandCurves.map(keyText));
-  const matching = matchForFates(detection, table.regions);
+  const matching = matchForFates(detection, table.regions, formerCrossings(options.before, commandKeys));
   const regionIndex = new Map(detection.regions.map((region, i) => [region, i]));
 
   const landed = new Map<number, string>();

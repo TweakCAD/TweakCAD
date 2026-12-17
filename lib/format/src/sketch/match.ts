@@ -4,7 +4,15 @@ import { keyText, type Arrangement } from './arrangement';
 import { at } from './curves';
 import type { DetectedRegion, Detection } from './detect';
 import { regionSamplePoint, sideOfKey } from './sides';
-import { curveKeyOf, layDetected, layRegion, overlapLength, type Interval, type Stretch } from './stretches';
+import {
+  curveKeyOf,
+  layDetected,
+  layRegion,
+  overlapLength,
+  type FormerCrossings,
+  type Interval,
+  type Stretch,
+} from './stretches';
 import type { CurveKey, RegionRow, Use } from './types';
 
 /** Lengths closer than this share of the larger are a tie. */
@@ -157,13 +165,19 @@ function namePiece(
 function layAll(
   arrangement: Arrangement,
   rows: readonly { loop: readonly Use[]; holes: JsonSet<readonly Use[]> }[],
+  former?: FormerCrossings,
 ): { stretches: Stretch[]; length: number }[] {
-  return rows.map((row) => layRegion(arrangement, row.loop, row.holes.set));
+  return rows.map((row) => layRegion(arrangement, row.loop, row.holes.set, former));
 }
 
-function assignRegions(detection: Detection, stored: readonly RegionRow[], ties: TieRule): RegionMatching {
+function assignRegions(
+  detection: Detection,
+  stored: readonly RegionRow[],
+  ties: TieRule,
+  former?: FormerCrossings,
+): RegionMatching {
   const { arrangement, regions } = detection;
-  const laidStored = layAll(arrangement, stored);
+  const laidStored = layAll(arrangement, stored, former);
   const laidDetected = regions.map((region) => layDetected(arrangement, region));
   const shared = shareLengths(arrangement, laidDetected, laidStored);
   const rows = assignRows(shared, ties);
@@ -207,7 +221,14 @@ export function matchRegions(detection: Detection, stored: readonly RegionRow[])
   return assignRegions(detection, stored, 'nothing');
 }
 
-/** The same rule for a fate command, which must name a winner where lengths tie. */
-export function matchForFates(detection: Detection, stored: readonly RegionRow[]): RegionMatching {
-  return assignRegions(detection, stored, 'earliest');
+/**
+ * The same rule for a fate command, which must name a winner where lengths tie,
+ * and places the crossings its own curves took away where they lay before it.
+ */
+export function matchForFates(
+  detection: Detection,
+  stored: readonly RegionRow[],
+  former?: FormerCrossings,
+): RegionMatching {
+  return assignRegions(detection, stored, 'earliest', former);
 }
