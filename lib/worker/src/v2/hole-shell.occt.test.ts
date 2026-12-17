@@ -8,7 +8,7 @@ import { dirname, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { make_gcs_wrapper, type GcsWrapper } from '@salusoft89/planegcs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { OcctKernel } from 'occt-wasm';
+import { OcctError, OcctKernel } from 'occt-wasm';
 import {
   finest,
   idItem,
@@ -931,6 +931,44 @@ describe('shell', () => {
       ]);
       const [named] = ev.pauses[0]!.entities ?? [];
       centroid(ev, named!).forEach((c, i) => expect(c).toBeCloseTo([10, 10, 0][i]!, 6));
+    } finally {
+      k.shellWithHistory = original;
+    }
+  });
+
+  it('pauses in its own words where the kernel fails on a body with one face offset', () => {
+    // A tube: a cylinder with both caps removed, so its side is the one face offset.
+    const cylinder = (d: DocBuilder) => {
+      const s = d.sketch('xy', (x) => x.circle(0, 0, 10));
+      d.extrude({ sketch: s.feature, profiles: [s.region([0, 0])], sides: [{ distance: '20 mm' }] });
+    };
+    const first = new DocBuilder();
+    cylinder(first);
+    const ev0 = build(first);
+    const caps = [...withRole(ev0, first, 'start'), ...withRole(ev0, first, 'end')];
+    expect(caps).toHaveLength(2);
+    const tube = () => {
+      const d = new DocBuilder();
+      cylinder(d);
+      adopt(d, ev0);
+      const remove = caps.map((c) => ({ entity: pick(ev0, first, c) }));
+      shell(d, [{ entity: pick(ev0, first, body(ev0, first)) }], remove, '2 mm');
+      return d;
+    };
+    const original = k.shellWithHistory.bind(k);
+    try {
+      // The kernel refusing the shell.
+      k.shellWithHistory = () => {
+        throw new OcctError('shellWithHistory', 'operation failed, the solid is too thin for this depth');
+      };
+      expect(evaluate(tube()).pauses.map((x) => x.message)).toEqual([
+        'the kernel cannot shell this body at this thickness',
+      ]);
+      // The kernel returning a valid shell that left the side with no wall.
+      k.shellWithHistory = (...args) => ({ ...original(...args), generatedIndexed: [] });
+      expect(evaluate(tube()).pauses.map((x) => x.message)).toEqual([
+        'the kernel cannot shell this body: it left a face with no wall',
+      ]);
     } finally {
       k.shellWithHistory = original;
     }

@@ -14,6 +14,7 @@ import { indexItem, isNameHash, readDocument, type EntityRecord } from '@tweakca
 import { DocBuilder } from '../docBuilder';
 import { Docs, instancePath, pathOf } from '../assemblyDocs';
 import { BASE, attachmentModels } from '../attachmentDocs';
+import { primitive } from '../primitivesDocs';
 import { evaluateDocument, type Evaluation } from '../evaluate';
 import type { Json } from '../context';
 import { EvaluationService } from './service';
@@ -807,6 +808,26 @@ describe('exports', { timeout: 60_000 }, () => {
     const count = new DataView(stl.buffer, stl.byteOffset).getUint32(80, true);
     expect(stl.length).toBe(84 + 50 * count);
     expect(count).toBe(triangles);
+  });
+
+  it("writes a sphere's STL without the zero-area triangles at its poles, as its 3MF", () => {
+    const d = new DocBuilder();
+    primitive(d, 'sphere', { radius: '10 mm' });
+    const own = new EvaluationService(k, gcs);
+    try {
+      own.evaluate(d.document());
+      const part = d.partId;
+      const stl = own.exportFile('stl', { part });
+      const view = new DataView(stl.buffer, stl.byteOffset);
+      const count = view.getUint32(80, true);
+      const corner = (t: number, v: number) =>
+        [0, 1, 2].map((c) => view.getFloat32(84 + 50 * t + 12 + 12 * v + 4 * c, true)).join(',');
+      for (let t = 0; t < count; t++) expect(new Set([0, 1, 2].map((v) => corner(t, v))).size).toBe(3);
+      const model = unzip(own.exportFile('3mf', { part })).get('3D/3dmodel.model')!;
+      expect(count).toBe(model.match(/<triangle /g)!.length);
+    } finally {
+      own.release();
+    }
   });
 
   it('writes STL and 3MF standing on Z, as slicers lay them out', () => {

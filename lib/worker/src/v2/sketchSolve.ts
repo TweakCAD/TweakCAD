@@ -415,6 +415,62 @@ function heldSquare(
   };
 }
 
+/**
+ * Which lines the sketch holds parallel: by Parallel, by Collinear, both
+ * held horizontal or both vertical, or through any chain of those and of
+ * Perpendiculars (two lines square to a third are parallel). A Collinear
+ * counts only for the constraints after it in `active`, so two Collinears
+ * never each take their parallel from the other.
+ */
+function heldDirections(
+  active: readonly Json[],
+  operand: (v: unknown) => Operand,
+  axes: { x: string; y: string },
+): (a: string, b: string, before: number) => boolean {
+  const read = (v: unknown): string | null => {
+    try {
+      const o = operand(v);
+      return o.kind === 'curve' ? o.id : null;
+    } catch {
+      return null;
+    }
+  };
+  // Each relation: two lines, square (1) or parallel (0), and where it stands among the constraints.
+  const relations: { a: string; b: string; square: 0 | 1; at: number; collinear: boolean }[] = [
+    { a: axes.x, b: axes.y, square: 1, at: -1, collinear: false },
+  ];
+  active.forEach((c, at) => {
+    const kind = c.kind as string;
+    if ((kind === 'horizontal' || kind === 'vertical') && 'curve' in (c.of as Json)) {
+      const line = read(c.of);
+      if (line) relations.push({ a: line, b: axes.x, square: kind === 'vertical' ? 1 : 0, at, collinear: false });
+    } else if (kind === 'parallel' || kind === 'perpendicular' || kind === 'collinear') {
+      const [a, b] = [read(c.a), read(c.b)];
+      if (a && b)
+        relations.push({ a, b, square: kind === 'perpendicular' ? 1 : 0, at, collinear: kind === 'collinear' });
+    }
+  });
+  return (a, b, before) => {
+    // Lines joined with each one's turn against its root: 0 the same direction, 1 square to it.
+    const parent = new Map<string, [string, 0 | 1]>();
+    const find = (x: string): [string, 0 | 1] => {
+      const up = parent.get(x);
+      if (!up) return [x, 0];
+      const [root, turn] = find(up[0]);
+      const total = (up[1] ^ turn) as 0 | 1;
+      parent.set(x, [root, total]);
+      return [root, total];
+    };
+    for (const r of relations) {
+      if (r.collinear && r.at >= before) continue;
+      const [[ra, ta], [rb, tb]] = [find(r.a), find(r.b)];
+      if (ra !== rb) parent.set(ra, [rb, (ta ^ tb ^ r.square) as 0 | 1]);
+    }
+    const [[ra, ta], [rb, tb]] = [find(a), find(b)];
+    return ra === rb && ta === tb;
+  };
+}
+
 /** The fewest steps a moved dimension is cut into before the arrangement counts as lost. */
 const MOST_STEPS = 64;
 const DIMENSIONS = new Set(['distance', 'distanceX', 'distanceY', 'length', 'radius', 'diameter', 'angle']);
@@ -966,10 +1022,14 @@ function solveOnce(
     const target = either && off > Math.PI / 2 ? angle + Math.PI : angle;
     push({ type: 'angle_via_point', id, crv1_id: ca.id, crv2_id: cb.id, p_id: p, angle: target });
   };
-  const collinear = (id: string, a: Curve, b: Curve) => {
+  // b's ends on a's line; one end is enough where the sketch holds the two lines parallel already.
+  const collinear = (id: string, a: Curve, b: Curve, parallel: boolean) => {
     const own = endsOf(a);
+    let needed = parallel ? 1 : 2;
     ([b.row.start, b.row.end] as string[]).forEach((p, n) => {
-      if (!own.includes(p)) push({ type: 'point_on_line_pl', id: `${id}:${n}`, p_id: p, l_id: a.id });
+      if (needed === 0 || own.includes(p)) return;
+      push({ type: 'point_on_line_pl', id: `${id}:${n}`, p_id: p, l_id: a.id });
+      needed--;
     });
   };
   // An ellipse's major and minor radius dimensions, by curve: its major is the distance from its centre to its major end.
@@ -983,6 +1043,7 @@ function solveOnce(
   // Parameters of points held on B-splines, checked against the curve's ends after the solve.
   const onSplines: { param: string; curve: Curve }[] = [];
   const squares = heldSquare(active, curves, operand, STANDARD);
+  const heldParallel = heldDirections(active, operand, STANDARD);
 
   for (const c of active) {
     const id = c.id as string;
@@ -1011,9 +1072,11 @@ function solveOnce(
       case 'perpendicular':
         push({ type: 'perpendicular_ll', id, l1_id: curve(c.a, 'line').id, l2_id: curve(c.b, 'line').id });
         break;
-      case 'collinear':
-        collinear(id, curve(c.a, 'line'), curve(c.b, 'line'));
+      case 'collinear': {
+        const [a, b] = [curve(c.a, 'line'), curve(c.b, 'line')];
+        collinear(id, a, b, heldParallel(a.id, b.id, active.indexOf(c)));
         break;
+      }
       case 'equal': {
         const [a, b] = [curve(c.a), curve(c.b)];
         if (a.kind === 'line' && b.kind === 'line') push({ type: 'equal_length', id, l1_id: a.id, l2_id: b.id });
@@ -1073,7 +1136,7 @@ function solveOnce(
         if (internal) throw new SketchSolvePause('internal tangency is for two round curves');
         if (a.kind === 'line' && b.kind === 'line') {
           // Two tangent lines are collinear.
-          collinear(id, a, b);
+          collinear(id, a, b, heldParallel(a.id, b.id, active.indexOf(c)));
           break;
         }
         // At a shared end, the normals there are parallel; elsewhere the curves touch.

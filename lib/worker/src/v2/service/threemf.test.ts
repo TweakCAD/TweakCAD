@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { build3mf, crc32, paletteOf, weldMesh, type ThreeMfBody } from './threemf';
+import { build3mf, crc32, paletteOf, type ThreeMfBody } from './threemf';
 import { edgeAt, faceAt, matrixOf } from './picking';
 import { unzip } from './testKit';
 import type { BodyMesh } from './types';
@@ -11,14 +11,6 @@ const square = (): Pick<ThreeMfBody, 'positions' | 'indices'> => ({
 });
 
 describe('3MF writing', () => {
-  it('welds coincident vertices and drops collapsed triangles', () => {
-    const { positions, indices } = square();
-    const welded = weldMesh(positions, new Uint32Array([...indices, 0, 3, 1]));
-    expect(welded.vertices.length / 3).toBe(4);
-    expect([...welded.triangles]).toEqual([0, 1, 2, 0, 2, 3]);
-    expect(welded.kept).toEqual([0, 1]);
-  });
-
   it('gives each distinct body colour its own slot unless the user chose one', () => {
     const body = (color: string | null, filamentSlot?: number): ThreeMfBody => ({
       name: 'b',

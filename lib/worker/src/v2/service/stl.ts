@@ -1,13 +1,23 @@
 /**
- * STL writing from triangle meshes: binary, or ASCII on request. Each
+ * STL writing from triangle meshes: binary, or ASCII on request. Each mesh
+ * is welded first, so a triangle with two equal corners is left out. Each
  * triangle's normal is worked out from its corners, counter-clockwise
  * outward.
  */
+import { weldMesh } from './weld';
 
 /** One body's mesh: corner positions and three indices per triangle. */
 export interface StlMesh {
-  positions: ArrayLike<number>;
-  indices: ArrayLike<number>;
+  positions: Float32Array;
+  indices: Uint32Array;
+}
+
+/** Each mesh's welded corners and the triangles left. */
+function welded(meshes: readonly StlMesh[]): { positions: Float32Array; indices: Uint32Array }[] {
+  return meshes.map((m) => {
+    const { vertices, triangles } = weldMesh(m.positions, m.indices);
+    return { positions: vertices, indices: triangles };
+  });
 }
 
 function normalOf(p: ArrayLike<number>, a: number, b: number, c: number): [number, number, number] {
@@ -22,8 +32,9 @@ function normalOf(p: ArrayLike<number>, a: number, b: number, c: number): [numbe
   return length > 0 ? [n[0] / length, n[1] / length, n[2] / length] : [0, 0, 0];
 }
 
-/** Binary STL of every triangle of `meshes`, under an 80-byte header naming `name`. */
-export function binaryStl(meshes: readonly StlMesh[], name = 'TweakCAD'): Uint8Array {
+/** Binary STL of the triangles of `input`, under an 80-byte header naming `name`. */
+export function binaryStl(input: readonly StlMesh[], name = 'TweakCAD'): Uint8Array {
+  const meshes = welded(input);
   const count = meshes.reduce((n, m) => n + Math.floor(m.indices.length / 3), 0);
   const out = new Uint8Array(84 + 50 * count);
   const view = new DataView(out.buffer);
@@ -48,8 +59,9 @@ export function binaryStl(meshes: readonly StlMesh[], name = 'TweakCAD'): Uint8A
   return out;
 }
 
-/** ASCII STL of every triangle of `meshes`, as one solid named `name`. */
-export function asciiStl(meshes: readonly StlMesh[], name = 'TweakCAD'): string {
+/** ASCII STL of the triangles of `input`, as one solid named `name`. */
+export function asciiStl(input: readonly StlMesh[], name = 'TweakCAD'): string {
+  const meshes = welded(input);
   const solid = name.replace(/\s+/g, '_') || 'TweakCAD';
   const lines = [`solid ${solid}`];
   for (const { positions: p, indices } of meshes) {
