@@ -500,3 +500,65 @@ describe('constraints on lines already constrained', () => {
     expect(Math.abs(d7[0] * d3[1] - d7[1] * d3[0])).toBeCloseTo(0, 9);
   });
 });
+
+describe('Collinear on lines whose direction is held already', () => {
+  /** Whether line b lies on line a's line. */
+  const onLine = (inputs: Json, a: Json, b: Json) => {
+    const [p, q] = [pointXY(inputs, a.start as string), pointXY(inputs, a.end as string)];
+    const d = [q[0] - p[0], q[1] - p[1]];
+    return [b.start, b.end].every((id) => {
+      const r = pointXY(inputs, id as string);
+      return Math.abs(d[0] * (r[1] - p[1]) - d[1] * (r[0] - p[0])) / Math.hypot(d[0], d[1]) < 1e-9;
+    });
+  };
+  const kinds = (inputs: Json) => rowsOf(inputs, 'constraints').map((c) => c.kind);
+
+  it('takes two lines held horizontal, a degree of freedom fewer', () => {
+    const t = openTestSession(gcs);
+    const a = line(t, [0, 10], [20, 10]);
+    const b = line(t, [30, 14], [50, 14]);
+    expect(kinds(t.inputs()).filter((k) => k === 'horizontal')).toHaveLength(2);
+    const dof = t.session.getState().dof;
+    const inputs = constrain(t, 'collinear', [a.id as string, b.id as string]);
+    expect(onLine(inputs, a, b)).toBe(true);
+    expect(t.session.getState().dof).toBe(dof - 1);
+  });
+
+  it('takes two lines held vertical', () => {
+    const t = openTestSession(gcs);
+    const a = line(t, [10, 0], [10, 20]);
+    const b = line(t, [16, 30], [16, 50]);
+    expect(kinds(t.inputs()).filter((k) => k === 'vertical')).toHaveLength(2);
+    const dof = t.session.getState().dof;
+    const inputs = constrain(t, 'collinear', [a.id as string, b.id as string]);
+    expect(onLine(inputs, a, b)).toBe(true);
+    expect(t.session.getState().dof).toBe(dof - 1);
+  });
+
+  it('takes a line held parallel to the other, and still turns two free lines together', () => {
+    const t = openTestSession(gcs);
+    const a = line(t, [0, 0], [20, 9]);
+    const b = line(t, [30, 20], [50, 28]);
+    constrain(t, 'parallel', [a.id as string, b.id as string]);
+    const dof = t.session.getState().dof;
+    const inputs = constrain(t, 'collinear', [a.id as string, b.id as string]);
+    expect(onLine(inputs, a, b)).toBe(true);
+    expect(t.session.getState().dof).toBe(dof - 1);
+    // Two lines held by nothing lose two degrees of freedom to Collinear: its direction and its offset.
+    const u = openTestSession(gcs);
+    const c = line(u, [0, 0], [20, 9]);
+    const e = line(u, [30, 20], [50, 28]);
+    const free = u.session.getState().dof;
+    expect(onLine(constrain(u, 'collinear', [c.id as string, e.id as string]), c, e)).toBe(true);
+    expect(u.session.getState().dof).toBe(free - 2);
+  });
+
+  it('refuses a second Collinear of the same two lines as over-constraining', () => {
+    const t = openTestSession(gcs);
+    const a = line(t, [0, 10], [20, 10]);
+    const b = line(t, [30, 14], [50, 14]);
+    constrain(t, 'collinear', [a.id as string, b.id as string]);
+    t.session.select([b.id as string, a.id as string]);
+    expect(t.session.applyConstraint('collinear')).toMatchObject({ ok: false });
+  });
+});
