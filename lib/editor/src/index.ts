@@ -34,6 +34,7 @@ export { idIndex, type Doc, type Json, type Path } from './rows';
 export { nameProblem } from './names';
 export {
   bindExpression,
+  fieldMessage,
   freeValueName,
   visibleNames,
   withDefaultUnit,

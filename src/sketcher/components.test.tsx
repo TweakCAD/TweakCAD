@@ -2,7 +2,7 @@ import type { GcsWrapper } from '@salusoft89/planegcs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ConstraintGlyphs } from './ConstraintGlyphs';
-import { DimensionLabels } from './DimensionLabels';
+import { DimensionLabels, errorShift } from './DimensionLabels';
 import { SketchBrowser } from './SketchBrowser';
 import { ToolOptions } from './ToolOptions';
 import { SketchPalette } from './SketchPalette';
@@ -165,5 +165,19 @@ describe('dimension labels', () => {
     t.session.clearEditing();
     expect(render()).toContain('>30 mm</button>');
     expect(render()).not.toContain('Driven dimension');
+  });
+});
+
+describe("a dimension's error box", () => {
+  const view = { left: 0, right: 800 };
+  it('stays put where it fits beside the palette', () => {
+    expect(errorShift({ left: 300, right: 480 }, view, { left: 600, right: 800 })).toBe(0);
+  });
+  it('moves left out from under the palette, or back inside the view', () => {
+    expect(errorShift({ left: 520, right: 700 }, view, { left: 600, right: 800 })).toBe(-104);
+    expect(errorShift({ left: 700, right: 880 }, view, null)).toBe(-84);
+  });
+  it('never moves past the left edge of the view', () => {
+    expect(errorShift({ left: 20, right: 900 }, view, null)).toBe(-20);
   });
 });
