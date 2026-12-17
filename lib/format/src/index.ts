@@ -32,6 +32,8 @@ export {
   type FeatureTypeSpec,
   manifestOf,
   manifestHash,
+  jointDofs,
+  SLIDE_AXES,
 } from './model';
 export * from './expr';
 export * from './sketch';

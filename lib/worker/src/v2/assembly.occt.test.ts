@@ -433,7 +433,7 @@ describe('relations, loops and pauses', () => {
 
 describe('joint kinds with several freedoms, and the screw relation', () => {
   /** The hinge's base and arm joined by a joint of `kind` at `state`, the arm's end face measured. */
-  function joined(kind: string, state: Record<string, number>, screw?: string) {
+  function joined(kind: string, state: Record<string, number>, screw?: string, slide?: string) {
     const d = new Docs();
     const base = d.part('Base');
     const baseBox = base.box('40 mm', '40 mm', '10 mm');
@@ -444,7 +444,7 @@ describe('joint kinds with several freedoms, and the screw relation', () => {
     const m = a.instance({ part: { id: arm.id } }, { at: [100, 50, -20], turnZ: 33 });
     const top = a.origin(d.planeFrame(d.faceThrough(b, baseBox, '+z')));
     const bottom = a.origin(d.planeFrame(d.faceThrough(m, armBox, '-z'), { flip: true }));
-    const joint = a.joint(kind, top, bottom, { state });
+    const joint = a.joint(kind, top, bottom, { state, ...(slide ? { slide } : {}) });
     if (screw) a.relation('screw', [joint], screw);
     const ev = evaluate(d.document({ assembly: { id: a.id } }));
     expect(ev.pauses).toEqual([]);
@@ -473,6 +473,14 @@ describe('joint kinds with several freedoms, and the screw relation', () => {
     const r = joined('pinSlot', { tx: 4, rz: 90 });
     expect(close(r.end.normal, [0, 1, 0])).toBe(true);
     expect(close(r.end.centroid, [4, 30, 7])).toBe(true);
+  });
+
+  it('slides a slider along its slide axis of the joint frame, z when it names none', () => {
+    expect(close(joined('slider', { tz: 4 }).end.centroid, [30, 0, 11])).toBe(true);
+    const x = joined('slider', { tx: 4 }, undefined, 'x');
+    expect(x.state).toEqual({ tx: 4 });
+    expect(close(x.end.centroid, [34, 0, 7])).toBe(true);
+    expect(close(joined('slider', { ty: 4 }, undefined, 'y').end.centroid, [30, 4, 7])).toBe(true);
   });
 
   it('advances a cylindrical joint by the screw lead as it turns', () => {

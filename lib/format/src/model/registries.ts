@@ -50,6 +50,30 @@ export const MEASURE_KINDS: readonly string[] = ['distance', 'length', 'area', '
 export const STANDARD_NAMES: readonly string[] = ['xy', 'xz', 'yz', 'origin', 'x', 'y', 'z'];
 export const SKETCH_STANDARD_NAMES: readonly string[] = ['origin', 'x', 'y'];
 
+/** Initial joint kinds and their degrees of freedom, by name and axis in the joint-origin frame (12.1). */
+export const JOINT_KINDS: Readonly<Record<string, readonly string[]>> = {
+  rigid: [],
+  revolute: ['rz'],
+  slider: ['tz'],
+  cylindrical: ['tz', 'rz'],
+  pinSlot: ['tx', 'rz'],
+  planar: ['tx', 'ty', 'rz'],
+  ball: ['rz', 'ry', 'rx'],
+};
+
+/** The axes of the joint-origin frame a slider may slide along (12.1); absent, `z`. */
+export const SLIDE_AXES: readonly string[] = ['x', 'y', 'z'];
+
+/**
+ * A joint's degrees of freedom (12.1): its kind's, a slider's translation
+ * along its `slide` axis; undefined for an unknown kind.
+ */
+export function jointDofs(kind: unknown, slide?: unknown): readonly string[] | undefined {
+  const dofs = typeof kind === 'string' && Object.hasOwn(JOINT_KINDS, kind) ? JOINT_KINDS[kind] : undefined;
+  if (kind === 'slider' && typeof slide === 'string' && SLIDE_AXES.includes(slide)) return [`t${slide}`];
+  return dofs;
+}
+
 /** Library entry kinds (11). */
 export const LIBRARY_KINDS: readonly string[] = [
   'document',

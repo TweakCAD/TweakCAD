@@ -17,7 +17,7 @@ import { usePicking } from '../modeling/usePanel';
 import { Note, PanelCard, ToggleRow } from '../modeling/panelKit';
 import { flagReader } from '../features';
 import {
-  JOINT_KINDS,
+  dofsOf,
   assemblyOf,
   indicesOf,
   instanceAt,
@@ -26,7 +26,6 @@ import {
   jointLocked,
   rowsOf,
   storedPlacement,
-  type JointKind,
 } from './assembly';
 import { commitSolved } from './commit';
 import { currentAssembly, reported, selectedInstances } from './commands';
@@ -63,15 +62,11 @@ export function MoveInstancePanel(props: PanelProps) {
   const row = rowsOf(asm, 'instances').find((r) => r.id === instance);
   const grounded = row ? flagReader(doc)(row.grounded) : false;
   const moving =
-    assembly && instance
-      ? jointsOf(doc, assembly, instance).filter((j) => (JOINT_KINDS[j.joint.kind as JointKind]?.dofs.length ?? 0) > 0)
-      : [];
+    assembly && instance ? jointsOf(doc, assembly, instance).filter((j) => dofsOf(j.joint).length > 0) : [];
   // A locked joint holds where it stands: the instance moves within another joint, or not at all.
   const held = moving.find((j) => !jointLocked(doc, asm, j.joint.id as string));
   const lockedBy = held ? undefined : moving[0];
-  const dofs: readonly string[] = held
-    ? JOINT_KINDS[held.joint.kind as JointKind].dofs
-    : ['tx', 'ty', 'tz', 'rx', 'ry', 'rz'];
+  const dofs: readonly string[] = held ? dofsOf(held.joint) : ['tx', 'ty', 'tz', 'rx', 'ry', 'rz'];
   const slides = dofs.filter((d) => d.startsWith('t'));
   const turns = dofs.filter((d) => d.startsWith('r'));
   const effectiveMode = slides.length === 0 ? 'rotate' : turns.length === 0 ? 'translate' : mode;
@@ -180,7 +175,7 @@ export function MoveInstancePanel(props: PanelProps) {
           let label: string;
           let command;
           if (joint && ends) {
-            const kindDofs = JOINT_KINDS[joint.joint.kind as JointKind].dofs;
+            const kindDofs = dofsOf(joint.joint);
             const state = joint.side === 'b' ? jointValues(kindDofs, ends.a, now) : jointValues(kindDofs, now, ends.b);
             label = `Drive ${a ? jointLabel(a, joint.joint.id as string) : 'joint'}`;
             command = { type: 'editAssemblyRow' as const, row: joint.joint.id as string, set: { state } };

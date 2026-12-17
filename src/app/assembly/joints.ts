@@ -17,9 +17,9 @@
  * normals end up face to face.
  *
  * A joint made this way can be edited afterwards (Edit Joint): its frames
- * read back into the form (ends, face to face, offset, angle, kind and
- * limits), and the edit rewrites the joint and the joint origins whose end
- * changed.
+ * read back into the form (ends, face to face, offsets, angle, kind, slide
+ * axis and limits), and the edit rewrites the joint and the joint origins
+ * whose end changed.
  */
 import type { EditorCommand, Json } from '@tweakcad/editor';
 import { bindExpression } from '@tweakcad/editor';
@@ -42,8 +42,8 @@ import type { Display } from '@tweakcad/worker/src/v2/service/types';
 import { compose, inverse, qaxis, type Rigid } from '@tweakcad/worker/src/v2/rigid';
 import { jointMotion } from '@tweakcad/worker/src/v2/poseSolve';
 import {
-  JOINT_KINDS,
   instanceOfPath,
+  jointDofs,
   instanceLabel,
   jointOriginRow,
   jointRow,
@@ -51,6 +51,7 @@ import {
   rowsOf,
   assemblyOf,
   type JointKind,
+  type SlideAxis,
 } from './assembly';
 import { assemblyDisplay, instanceIndex } from './focus';
 import { flagReader } from '../features';
@@ -363,33 +364,44 @@ const value = (editor: Editor, text: string, refs: Json = {}): Json => ({
   def: { expr: { text, grammar: GRAMMAR, refs } },
 });
 
+/** A joint end's offsets along its frame's axes, and its turn about z: each an expression. */
+export interface EndOffsets {
+  offsetX?: BoundField | undefined;
+  offsetY?: BoundField | undefined;
+  offset?: BoundField | undefined;
+  angle?: BoundField | undefined;
+}
+
 /**
- * The attached frame of a joint end, moved along its z by the `offset`
- * expression and turned about it by the `angle` expression: the offset is a
- * placement whose translation and turn are those expressions.
+ * The attached frame of a joint end, moved along its x, y and z by the
+ * `offsetX`, `offsetY` and `offset` expressions and turned about its z by
+ * the `angle` expression: the offset is a placement whose translation and
+ * turn are those expressions. A face end kept at a fixed point of its
+ * plane adds the offsets to that point's coordinates.
  */
-export function endFrame(
-  editor: Editor,
-  end: JointEnd,
-  o: { flip?: boolean; offset?: BoundField; angle?: BoundField; placed?: Rigid } = {},
-): Json {
+export function endFrame(editor: Editor, end: JointEnd, o: EndOffsets & { flip?: boolean; placed?: Rigid } = {}): Json {
   const [u, v] = end.mode === 'face' ? (end.centre ?? [0, 0]) : [0, 0];
+  const along = (centre: number, field: BoundField | undefined): PrintNode => {
+    if (!field) return signed(centre, 'mm');
+    return centre === 0 ? treeOf(field) : { kind: 'binary', op: '+', left: signed(centre, 'mm'), right: treeOf(field) };
+  };
   const placement = o.placed
     ? placementTree(o.placed)
     : call(
         'placement',
-        call('vector', signed(u, 'mm'), signed(v, 'mm'), o.offset ? treeOf(o.offset) : numberNode('0', 'mm')),
+        call('vector', along(u, o.offsetX), along(v, o.offsetY), o.offset ? treeOf(o.offset) : numberNode('0', 'mm')),
         call(
           'rotate',
           call('vector', numberNode('0'), numberNode('0'), numberNode('1')),
           o.angle ? treeOf(o.angle) : numberNode('0', 'deg'),
         ),
       );
+  const refs = { ...o.offsetX?.refs, ...o.offsetY?.refs, ...o.offset?.refs, ...o.angle?.refs };
   return {
     attach: {
       support: end.supports,
       mode: value(editor, end.mode === 'face' && end.centre ? '"plane"' : ATTACH_MODES[end.mode]),
-      offset: value(editor, printExpression(placement), { ...o.offset?.refs, ...o.angle?.refs }),
+      offset: value(editor, printExpression(placement), refs),
       flip: value(editor, o.flip ? 'true' : 'false'),
     },
   };
@@ -401,8 +413,14 @@ export interface JointForm {
   b: JointEnd | null;
   /** The second end is turned to face the first. */
   flip: boolean;
+  /** The first end's offsets along its frame's x and y, as expressions. */
+  offsetX: string;
+  offsetY: string;
+  /** Its offset along its z. */
   offset: string;
   angle: string;
+  /** The axis of the joint frame a slider slides along. */
+  slide: SlideAxis;
   /** Limits per degree of freedom, as expressions; both empty: free. */
   limits: Record<string, { min: string; max: string }>;
   /**
@@ -438,6 +456,8 @@ export interface JointEditing {
     a: JointEnd;
     b: JointEnd;
     flip: boolean;
+    offsetX: string;
+    offsetY: string;
     offset: string;
     angle: string;
     asBuilt: boolean;
@@ -463,12 +483,12 @@ const callOf = (node: Node | undefined, name: string, arity: number) =>
 
 /**
  * A joint origin's offset as `endFrame` writes it, read from its expression
- * tree: the centre on the face, and the offset and angle expressions; null
- * for an offset written another way.
+ * tree: the x, y and z of its position, and its angle; null for an offset
+ * written another way.
  */
 function readOffset(
   offset: unknown,
-): { u: number; v: number; offset: Node; angle: Node; text: string; turned: boolean } | null {
+): { x: Node; y: Node; offset: Node; angle: Node; text: string; turned: boolean } | null {
   const text = exprText(offset);
   const expr = isPlainObject(offset) && isPlainObject(offset.def) ? offset.def.expr : undefined;
   const refs = isPlainObject(expr) && isPlainObject(expr.refs) ? expr.refs : {};
@@ -482,11 +502,24 @@ function readOffset(
   const [x, y, z] = callOf(at, 'vector', 3) ?? [];
   const [axis, angle] = callOf(turn, 'rotate', 2) ?? [];
   const direction = callOf(axis, 'vector', 3)?.map((n) => literalIn(n, text, undefined));
-  const u = x ? literalIn(x, text, 'mm') : null;
-  const v = y ? literalIn(y, text, 'mm') : null;
-  if (!z || !angle || u === null || v === null || !direction || direction.some((c) => c === null)) return null;
+  if (!x || !y || !z || !angle || !direction || direction.some((c) => c === null)) return null;
   // Turned about another axis than z: an as-built end's offset.
-  return { u, v, offset: z, angle, text, turned: direction.join() !== '0,0,1' };
+  return { x, y, offset: z, angle, text, turned: direction.join() !== '0,0,1' };
+}
+
+/**
+ * One coordinate of an end's offset position: on a face's plane at a fixed
+ * point (`centred`), that point's coordinate, a literal, plus the offset
+ * along the axis, as `endFrame` writes them; otherwise all offset. Null
+ * for a coordinate written another way.
+ */
+function splitCoordinate(node: Node, text: string, centred: boolean): { centre: number; offset: Node | null } | null {
+  if (!centred) return { centre: 0, offset: node };
+  const whole = literalIn(node, text, 'mm');
+  if (whole !== null) return { centre: whole, offset: null };
+  if (node.kind !== 'binary' || node.op !== '+') return null;
+  const centre = literalIn(node.left, text, 'mm');
+  return centre === null ? null : { centre, offset: node.right };
 }
 
 /** A placement value of literals only, as `placementTree` writes it: the rigid motion it states; null for anything else. */
@@ -523,6 +556,8 @@ function readEnd(
 ): {
   end: JointEnd;
   flip: boolean;
+  offsetX: string;
+  offsetY: string;
   offset: string;
   angle: string;
   moved: boolean;
@@ -543,17 +578,21 @@ function readEnd(
   const placed = readOffset(attach.offset);
   if (!placed) return null;
   const { text } = placed;
-  // Moved off its pick: turned, raised or turned about z, or, in every mode but a face's plane at a fixed point
-  // (whose centre is its in-plane offset), shifted within the plane.
-  const shifted = mode !== 'plane' && (placed.u !== 0 || placed.v !== 0);
+  // On a face's plane at a fixed point, x and y are that point plus the offsets along them.
+  const sx = splitCoordinate(placed.x, text, mode === 'plane');
+  const sy = splitCoordinate(placed.y, text, mode === 'plane');
+  if (!sx || !sy) return null;
+  const off = (node: Node | null) => (node ? literalIn(node, text, 'mm') !== 0 : false);
+  // Moved off its pick: turned, shifted along any of its axes or turned about z.
   const moved =
     placed.turned ||
-    shifted ||
+    off(sx.offset) ||
+    off(sy.offset) ||
     literalIn(placed.offset, text, 'mm') !== 0 ||
     literalIn(placed.angle, text, 'deg') !== 0;
   // An as-built end's offset is its whole motion from its pick, the pick's centre included.
   const asBuilt = moved && whole !== null && flip === 'false';
-  const [u, v] = asBuilt ? [0, 0] : [placed.u, placed.v];
+  const [u, v] = asBuilt ? [0, 0] : [sx.centre, sy.centre];
   const printed = (node: Node) => printExpression(printTreeOf(node, text));
   const asm = assemblyOf(doc, assembly);
   const instances = rowsOf(asm, 'instances').map((r) => r.id as string);
@@ -564,6 +603,8 @@ function readEnd(
     supports,
     names: {},
     flip: flip === 'true',
+    offsetX: sx.offset ? fieldText(printed(sx.offset), 'mm') : '0',
+    offsetY: sy.offset ? fieldText(printed(sy.offset), 'mm') : '0',
     offset: fieldText(printed(placed.offset), 'mm'),
     angle: fieldText(printed(placed.angle), 'deg'),
     // Whether the frame is moved off its pick: anything but a zero offset and angle.
@@ -612,7 +653,9 @@ export function readJoint(doc: Json, display: Display | null, assembly: string, 
   const asm = assemblyOf(doc, assembly);
   const row = rowsOf(asm, 'joints').find((j) => j.id === joint);
   const kind = row?.kind as JointKind | undefined;
-  if (!row || !kind || !JOINT_KINDS[kind]) return null;
+  const dofs = jointDofs(row?.kind, row?.slide);
+  if (!row || !kind || !dofs) return null;
+  const slide: SlideAxis = kind === 'slider' && (row.slide === 'x' || row.slide === 'y') ? row.slide : 'z';
   const originOf = (end: unknown) => (isPlainObject(end) && isPlainObject(end.origin) ? String(end.origin.id) : null);
   const aId = originOf(row.a);
   const bId = originOf(row.b);
@@ -628,20 +671,23 @@ export function readJoint(doc: Json, display: Display | null, assembly: string, 
   const built: Built | undefined = asBuilt ? { a: a.end, b: b.end, offset: b.placed as Rigid } : undefined;
   const limits: JointForm['limits'] = {};
   const stored = isPlainObject(row.limits) ? row.limits : {};
-  for (const dof of JOINT_KINDS[kind].dofs) {
+  for (const dof of dofs) {
     const between = isPlainObject(stored[dof]) ? (stored[dof] as Json).between : undefined;
     if (!isPlainObject(between)) continue;
     const unit = dof.startsWith('t') ? 'mm' : 'deg';
     limits[dof] = { min: fieldText(exprText(between.min), unit), max: fieldText(exprText(between.max), unit) };
   }
-  const { offset, angle } = a;
+  const { offsetX, offsetY, offset, angle } = a;
   return {
     kind,
     a: a.end,
     b: b.end,
     flip: b.flip,
+    offsetX,
+    offsetY,
     offset,
     angle,
+    slide,
     limits,
     editing: {
       joint,
@@ -651,6 +697,8 @@ export function readJoint(doc: Json, display: Display | null, assembly: string, 
         a: a.end,
         b: b.end,
         flip: b.flip,
+        offsetX,
+        offsetY,
         offset,
         angle,
         asBuilt,
@@ -699,7 +747,7 @@ function heldMotion(services: AppServices, assembly: string, edited?: { joint: s
   const row = rowsOf(assemblyOf(services.editor.document, assembly), 'joints').find((j) => j.id === edited.joint);
   if (row?.kind !== edited.kind) return none;
   const values = assemblyDisplay(services.display.getState().display, assembly)?.joints[edited.joint] ?? {};
-  const dofs = JOINT_KINDS[edited.kind].dofs;
+  const dofs = jointDofs(row.kind, row.slide) ?? [];
   return jointMotion(
     dofs,
     dofs.map((dof) => values[dof] ?? 0),
@@ -707,7 +755,18 @@ function heldMotion(services: AppServices, assembly: string, edited?: { joint: s
 }
 
 export function newJointForm(): JointForm {
-  return { kind: 'revolute', a: null, b: null, flip: true, offset: '0', angle: '0', limits: {} };
+  return {
+    kind: 'revolute',
+    a: null,
+    b: null,
+    flip: true,
+    offsetX: '0',
+    offsetY: '0',
+    offset: '0',
+    angle: '0',
+    slide: 'z',
+    limits: {},
+  };
 }
 
 /** The commands that add a joint from the form: two joint origins and the joint; or why the form is not ready. */
@@ -730,16 +789,26 @@ export function jointCommands(
     const field: BoundField = { text: String(expr.text), refs: (expr.refs as Json | undefined) ?? {} };
     return { ok: true as const, field, stored: bound.stored };
   };
-  const boundOffset = bind('Offset', form.offset, 'length');
+  const boundX = bind('Offset X', form.offsetX, 'length');
+  if (!boundX.ok) return boundX;
+  const boundY = bind('Offset Y', form.offsetY, 'length');
+  if (!boundY.ok) return boundY;
+  const boundOffset = bind('Offset Z', form.offset, 'length');
   if (!boundOffset.ok) return boundOffset;
   const boundAngle = bind('Angle', form.angle, 'angle');
   if (!boundAngle.ok) return boundAngle;
   const placed = builtOffset(form);
   if (form.asBuilt && !placed) return { ok: false, message: 'Working out where the parts stand' };
-  const offset = boundOffset.field;
-  const angle = boundAngle.field;
+  // A zero offset along x or y is left out, so the frame reads as its pick's.
+  const nonZero = (b: { field: BoundField; stored: unknown }) => (b.stored === 0 ? undefined : b.field);
+  const offsets: EndOffsets = {
+    offsetX: nonZero(boundX),
+    offsetY: nonZero(boundY),
+    offset: boundOffset.field,
+    angle: boundAngle.field,
+  };
   const limits: Record<string, { min: Json; max: Json }> = {};
-  for (const dof of JOINT_KINDS[form.kind].dofs) {
+  for (const dof of formDofs(form)) {
     const l = form.limits[dof];
     if (!l || (l.min.trim() === '' && l.max.trim() === '')) continue;
     if (l.min.trim() === '' || l.max.trim() === '')
@@ -761,19 +830,15 @@ export function jointCommands(
       editor,
       assembly,
       form as JointForm & { a: JointEnd; b: JointEnd; editing: JointEditing },
-      offset,
-      angle,
+      offsets,
       limits,
     );
-  const a = jointOriginRow(
-    editor,
-    form.asBuilt ? endFrame(editor, form.a) : endFrame(editor, form.a, { offset, angle }),
-  );
+  const a = jointOriginRow(editor, form.asBuilt ? endFrame(editor, form.a) : endFrame(editor, form.a, offsets));
   const b = jointOriginRow(
     editor,
     placed ? endFrame(editor, form.b, { placed }) : endFrame(editor, form.b, { flip: form.flip }),
   );
-  const joint = jointRow(editor, form.kind, a.id as string, b.id as string, { limits });
+  const joint = jointRow(editor, form.kind, a.id as string, b.id as string, { limits, slide: slideOf(form) });
   const names = { ...form.a.names, ...form.b.names };
   return {
     ok: true,
@@ -786,18 +851,26 @@ export function jointCommands(
   };
 }
 
+/** The degrees of freedom the form's joint has: its kind's, a slider's along its slide axis. */
+export const formDofs = (form: Pick<JointForm, 'kind' | 'slide'>): readonly string[] =>
+  jointDofs(form.kind, slideOf(form)) ?? [];
+
+/** The slide axis the joint row is written with: a slider's, when not z (the default). */
+const slideOf = (form: Pick<JointForm, 'kind' | 'slide'>): SlideAxis | undefined =>
+  form.kind === 'slider' && form.slide !== 'z' ? form.slide : undefined;
+
 /**
  * The commands that rewrite an edited joint: each joint origin whose end,
- * offset, angle or flip changed is written again (a new origin when
- * another joint shares it), then the joint's kind and limits. A changed
- * kind starts its state afresh, as its degrees of freedom differ.
+ * offsets, angle or flip changed is written again (a new origin when
+ * another joint shares it), then the joint's kind, slide axis and limits.
+ * A changed kind or slide axis starts its state afresh, as its degrees of
+ * freedom differ.
  */
 function editCommands(
   editor: Editor,
   assembly: string,
   form: JointForm & { a: JointEnd; b: JointEnd; editing: JointEditing },
-  offset: BoundField,
-  angle: BoundField,
+  offsets: EndOffsets,
   limits: Record<string, { min: Json; max: Json }>,
 ): { ok: true; commands: EditorCommand[]; joint: string } {
   const { editing } = form;
@@ -810,11 +883,13 @@ function editCommands(
         [j.a, j.b].some((e) => isPlainObject(e) && isPlainObject(e.origin) && e.origin.id === origin),
     );
   const commands: EditorCommand[] = [];
+  const slide = slideOf(form);
   const set: Json = {
     kind: form.kind,
     limits: Object.fromEntries(Object.entries(limits).map(([dof, r]) => [dof, { between: r }])),
+    ...(slide ? { slide } : {}),
   };
-  if (form.kind !== row.kind) set.state = {};
+  if (form.kind !== row.kind || slide !== row.slide) set.state = {};
   const end = (side: 'a' | 'b', changed: boolean, frame: () => Json, names: Json) => {
     if (!changed) return;
     const origin = editing[side];
@@ -826,12 +901,15 @@ function editCommands(
   };
   const read = editing.read;
   const asBuilt = form.asBuilt === true;
+  const offsetsChanged =
+    form.offsetX !== read.offsetX ||
+    form.offsetY !== read.offsetY ||
+    form.offset !== read.offset ||
+    form.angle !== read.angle;
   end(
     'a',
-    form.a !== read.a ||
-      asBuilt !== read.asBuilt ||
-      (!asBuilt && (form.offset !== read.offset || form.angle !== read.angle)),
-    () => (asBuilt ? endFrame(editor, form.a) : endFrame(editor, form.a, { offset, angle })),
+    form.a !== read.a || asBuilt !== read.asBuilt || (!asBuilt && offsetsChanged),
+    () => (asBuilt ? endFrame(editor, form.a) : endFrame(editor, form.a, offsets)),
     form.a.names,
   );
   end(
@@ -843,7 +921,8 @@ function editCommands(
     },
     form.b.names,
   );
-  commands.push({ type: 'editAssemblyRow', row: editing.joint, set });
+  const unset = !slide && row.slide !== undefined ? { unset: ['slide'] } : {};
+  commands.push({ type: 'editAssemblyRow', row: editing.joint, set, ...unset });
   return { ok: true, commands, joint: editing.joint };
 }
 

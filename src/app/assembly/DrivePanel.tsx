@@ -13,14 +13,13 @@ import type { PanelProps } from '../AppShell';
 import { Actions, ErrorLine, ExprField, Note, PanelCard } from '../modeling/panelKit';
 import {
   DOF_LABELS,
-  JOINT_KINDS,
+  dofsOf,
   assemblyOf,
   driveOutcome,
   isTranslation,
   jointLabel,
   jointLocked,
   rowsOf,
-  type JointKind,
 } from './assembly';
 import { assemblyDisplay } from './focus';
 import { numberOf } from './joints';
@@ -51,7 +50,7 @@ const SPEC: AssemblyPanelSpec<DriveForm> = {
     // A locked joint holds where it stands; it is unlocked first.
     if (!joint || jointLocked(services.editor.document, asm, joint.id as string)) return null;
     const solved = assemblyDisplay(services.display.getState().display, assembly)?.joints[joint.id as string] ?? {};
-    const dofs = JOINT_KINDS[joint.kind as JointKind]?.dofs ?? [];
+    const dofs = dofsOf(joint);
     const link = ownLink(services.editor.document, assembly, joint.id as string);
     return {
       joint: joint.id as string,

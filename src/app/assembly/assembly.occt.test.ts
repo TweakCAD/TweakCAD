@@ -1146,6 +1146,87 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     s.dispose();
   });
 
+  it("moves a joint along its frame's x and y, and slides a slider along the axis it names", async () => {
+    const { s, base, arm } = await boot();
+    const { assembly, armInstance, joint } = await hinged(s, base, arm);
+    let d = await settled(s);
+    const read = readJoint(s.editor.document, d, assembly, joint);
+    if (!read) throw new Error('not read');
+    expect(read).toMatchObject({ offsetX: '0', offsetY: '0', slide: 'z' });
+    const start = stored(s, armInstance).position;
+
+    // Offsets X and Y shift the first end's frame within the base's top face.
+    const shifted = jointCommands(s.editor, assembly, { ...read, offsetX: '7', offsetY: '-3' });
+    if (!shifted.ok) throw new Error(shifted.message);
+    expect(await commitSolved(s, 'Edit Joint', shifted.commands)).toEqual({ ok: true });
+    d = await settled(s);
+    expect(d.pauses).toEqual([]);
+    expect(near(stored(s, armInstance).position, [start[0] + 7, start[1] - 3, start[2]])).toBe(true);
+    const again = readJoint(s.editor.document, d, assembly, joint);
+    expect(again).toMatchObject({ offsetX: '7', offsetY: '-3', offset: '0', angle: '0' });
+    expect(jointCommands(s.editor, assembly, { ...again!, offsetY: '2 deg' })).toEqual({
+      ok: false,
+      message: 'Offset Y: a length is needed here, not an angle',
+    });
+
+    // A face end kept at a fixed point of its plane adds the offsets to that point, and reads them back apart.
+    const centred = { ...again!.a!, centre: [12.5, -4] as [number, number] };
+    const frame = endFrame(s.editor, centred, {
+      offsetX: { text: '3 mm', refs: {} },
+      offset: { text: '1 mm', refs: {} },
+    });
+    const text = ((frame.attach as Json).offset as Json).def as Json;
+    expect((text.expr as Json).text).toBe(
+      'placement(vector(12.5 mm + 3 mm, -4 mm, 1 mm), rotate(vector(0, 0, 1), 0 deg))',
+    );
+    const kept = structuredClone(s.editor.document);
+    const origin = rowsOf(assemblyOf(kept, assembly), 'jointOrigins').find((o) => o.id === again!.editing?.a) as Json;
+    origin.frame = frame;
+    expect(readJoint(kept, d, assembly, joint)).toMatchObject({
+      a: { centre: [12.5, -4] },
+      offsetX: '3',
+      offsetY: '0',
+      offset: '1',
+    });
+
+    // A slider along x: its one freedom is tx, its limits and state are keyed by it.
+    const slider = jointCommands(s.editor, assembly, {
+      ...again!,
+      kind: 'slider',
+      slide: 'x',
+      limits: { tx: { min: '0', max: '20' } },
+    });
+    if (!slider.ok) throw new Error(slider.message);
+    expect(await commitSolved(s, 'Edit Joint', slider.commands)).toEqual({ ok: true });
+    const row = () => rowsOf(assemblyOf(s.editor.document, assembly), 'joints').find((j) => j.id === joint) as Json;
+    expect(row()).toMatchObject({ kind: 'slider', slide: 'x', state: {} });
+    expect(Object.keys(row().limits as Json)).toEqual(['tx']);
+    const drive = { type: 'editAssemblyRow' as const, row: joint, set: { state: { tx: 4 } } };
+    expect(await commitSolved(s, 'Drive', [drive])).toEqual({ ok: true });
+    d = await settled(s);
+    expect(d.pauses).toEqual([]);
+    expect(near(stored(s, armInstance).position, [start[0] + 11, start[1] - 3, start[2]])).toBe(true);
+    expect(readJoint(s.editor.document, d, assembly, joint)).toMatchObject({
+      kind: 'slider',
+      slide: 'x',
+      limits: { tx: { min: '0', max: '20' } },
+    });
+
+    // Back to z: the slide is left out of the row, and the state starts afresh.
+    const z = jointCommands(s.editor, assembly, {
+      ...readJoint(s.editor.document, d, assembly, joint)!,
+      slide: 'z',
+      limits: {},
+    });
+    if (!z.ok) throw new Error(z.message);
+    expect(await commitSolved(s, 'Edit Joint', z.commands)).toEqual({ ok: true });
+    expect(row().slide).toBeUndefined();
+    // The solve writes where the new freedom stands: at 0, the x slide's 4 mm dropped.
+    expect(row().state).toEqual({ tz: 0 });
+    expect(readDocument(s.editor.document).refused).toBe(false);
+    s.dispose();
+  });
+
   it("edits a joint's offset, kind and second end after it is made", async () => {
     const { s, base, arm } = await boot();
     const { assembly, armInstance, joint } = await hinged(s, base, arm);
@@ -1218,7 +1299,7 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     expect(near(followed?.position ?? [], [0, 0, 19])).toBe(true);
     expect(jointCommands(s.editor, assembly, { ...drivenRead!, offset: '5 deg' })).toEqual({
       ok: false,
-      message: 'Offset: a length is needed here, not an angle',
+      message: 'Offset Z: a length is needed here, not an angle',
     });
     // Back to the plain 5 mm offset for what follows.
     const plain = jointCommands(s.editor, assembly, { ...drivenRead!, offset: '5', angle: '0' });

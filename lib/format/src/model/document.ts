@@ -11,7 +11,7 @@ import { checkInContextChains, checkUsedNames } from './nameTable';
 import { checkInputOverrides } from './overrides';
 import { readInstancePath, readReference } from './references';
 import { Reader, type Json } from './reader';
-import { FORMAT, LIBRARY_KINDS, NAMING_RULES, SCHEMA_VERSION } from './registries';
+import { FORMAT, LIBRARY_KINDS, NAMING_RULES, SCHEMA_VERSION, SLIDE_AXES, jointDofs } from './registries';
 import { readParameterTables, readValue, ValueIndex } from './values';
 // Core feature types register their input readers.
 import './sketch';
@@ -661,16 +661,6 @@ function prefixed(pointers: ReadonlySet<string>, prefix: string): Set<string> {
   return out;
 }
 
-/** Initial joint kinds and their degrees of freedom (12.1). */
-const JOINT_KINDS: Record<string, readonly string[]> = {
-  rigid: [],
-  revolute: ['rz'],
-  slider: ['tz'],
-  cylindrical: ['tz', 'rz'],
-  pinSlot: ['tx', 'rz'],
-  planar: ['tx', 'ty', 'rz'],
-  ball: ['rz', 'ry', 'rx'],
-};
 const RELATION_KINDS = ['gear', 'rackPinion', 'screw'];
 const ASSEMBLY_SOLVERS: readonly number[] = [1];
 
@@ -751,17 +741,23 @@ function readAssembly(
       const jp = child(p('joints'), i);
       // `name` is optional (19): absent, an editor labels the joint by its kind and number.
       // `driven` (12.2) marks the joint a drive last set: the solve holds it at its `state`.
+      // `slide` sets the axis a slider slides along.
       const o = r.object(row, jp, {
         required: ['id', 'kind', 'a', 'b', 'limits', 'rest', 'state', 'suppressed'],
-        optional: ['name', 'driven'],
+        optional: ['name', 'driven', 'slide'],
       });
       if (!o || !r.define(o.id, child(jp, 'id'), 'jnt')) return;
       if (o.name !== undefined) r.string(o.name, child(jp, 'name'));
       if (o.driven !== undefined) r.boolean(o.driven, child(jp, 'driven'));
       let dofs: readonly string[] | undefined;
       if (r.string(o.kind, child(jp, 'kind'))) {
-        dofs = JOINT_KINDS[o.kind];
+        dofs = jointDofs(o.kind, o.slide);
         if (!dofs) r.diagnostics.pause('unknown-variant', child(jp, 'kind'), `unknown joint kind "${o.kind}"`);
+      }
+      if (o.slide !== undefined && r.string(o.slide, child(jp, 'slide'))) {
+        if (o.kind !== 'slider') r.diagnostics.refuse('bad-value', child(jp, 'slide'), 'only a slider has "slide"');
+        else if (!SLIDE_AXES.includes(o.slide))
+          r.diagnostics.refuse('bad-value', child(jp, 'slide'), `a slider slides along x, y or z, not "${o.slide}"`);
       }
       readJointEnd(r, c, o.a, child(jp, 'a'));
       readJointEnd(r, c, o.b, child(jp, 'b'));

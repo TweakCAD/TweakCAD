@@ -181,6 +181,38 @@ describe('the assembly tools on the kernel', { timeout: 120_000 }, () => {
     expect(readDocument(s.editor.document).refused).toBe(false);
   });
 
+  it("offsets a joint along its frame's x and y, and slides a slider along the axis it names", async () => {
+    const { s, run, base, arm } = await boot();
+    const made = await call<Assembly>(run, 'assembly_create', { parts: [base] });
+    const inserted = await call<{ instance: string }>(run, 'assembly_insert', { part: arm, position: [100, 0, 0] });
+    const ends = {
+      a: { instance: made.instances[0]?.id as string, at: await faceFacing(run, base, [0, 0, 1]) },
+      b: { instance: inserted.instance, at: await faceFacing(run, arm, [0, 0, -1]) },
+    };
+    expect((await refusal(run, 'assembly_joint', { kind: 'revolute', ...ends, slide: 'x' })).code).toBe(
+      'INVALID_INPUT',
+    );
+    expect((await refusal(run, 'assembly_joint', { kind: 'slider', ...ends, slide: 'w' })).code).toBe('INVALID_INPUT');
+    const joined = await call<{ joint: string; assembly: Assembly }>(run, 'assembly_joint', {
+      kind: 'slider',
+      ...ends,
+      slide: 'x',
+      offsetX: 5,
+      offsetY: 2,
+      limits: { tx: [0, 50] },
+    });
+    expect(joined.assembly.instances.find((i) => i.id === inserted.instance)?.position).toEqual([5, 2, 10]);
+    const driven = await call<Assembly>(run, 'assembly_drive', { joint: joined.joint, values: { tx: 3 } });
+    expect(driven.joints[0]?.values.tx).toBeCloseTo(3, 6);
+    expect(
+      driven.instances.find((i) => i.id === inserted.instance)?.position.map((c) => Math.round(c * 1e6) / 1e6),
+    ).toEqual([8, 2, 10]);
+    expect((await refusal(run, 'assembly_drive', { joint: joined.joint, values: { tz: 1 } })).code).toBe(
+      'INVALID_INPUT',
+    );
+    expect(readDocument(s.editor.document).refused).toBe(false);
+  });
+
   it("drills one hole through two parts and brings the second part's context up to date", async () => {
     const { s, run, base, arm } = await boot();
     const made = await call<Assembly>(run, 'assembly_create', { parts: [base] });

@@ -1230,7 +1230,8 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
       "instance, `{instance, at}` with `at` a face or edge handle listed from that instance's part, or " +
       "`{standard: 'xy' | 'xz' | 'yz'}` for a plane of the assembly. With every value 0 the ends coincide; `faceToFace` (default true) " +
       'turns the second end to face the first, so two faces mate. Kinds and their degrees of freedom: rigid (none), revolute (rz), ' +
-      'slider (tz), cylindrical (tz, rz), pinSlot (tx, rz), planar (tx, ty, rz), ball (rz, ry, rx). The pose solve moves the instances; ' +
+      'slider (tz, or tx / ty with `slide`), cylindrical (tz, rz), pinSlot (tx, rz), planar (tx, ty, rz), ball (rz, ry, rx). ' +
+      'The pose solve moves the instances; ' +
       'returns `{joint, label, assembly}`.',
     inputSchema: {
       type: 'object',
@@ -1243,8 +1244,15 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
           description: '{instance: inst_…, at: handle} or {standard: plane}: the end that moves onto `a`.',
         },
         faceToFace: { type: 'boolean' },
-        offset: { type: 'number', description: "Along the first end's normal, mm. Default 0." },
+        offsetX: { type: 'number', description: "Along the first end's x axis, mm. Default 0." },
+        offsetY: { type: 'number', description: "Along the first end's y axis, mm. Default 0." },
+        offset: { type: 'number', description: "Along the first end's normal (its z), mm. Default 0." },
         angle: { type: 'number', description: "About the first end's normal, deg. Default 0." },
+        slide: {
+          type: 'string',
+          enum: ['x', 'y', 'z'],
+          description: "A slider's slide axis in the joint frame (its degree of freedom tx, ty or tz). Default z.",
+        },
         limits: {
           type: 'object',
           description: 'Optional: degree of freedom → [min, max] (mm or deg), e.g. {"rz": [0, 90]}.',

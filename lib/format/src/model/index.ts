@@ -4,4 +4,5 @@ export { registerFeatureType, featureTypeSpec, type FeatureTypeSpec } from './fe
 export { parseStrictJson, JsonSyntaxError, type ParsedJson } from './json';
 export { Reader, type Json } from './reader';
 export * as registries from './registries';
+export { jointDofs, SLIDE_AXES } from './registries';
 export { manifestOf, manifestHash } from './manifest';

@@ -9,7 +9,7 @@
  * the stored placements and joint states in the same undo step as the edit
  * that moved them (see `commit.ts`).
  */
-import { GRAMMAR, canonicalRotation, isPlainObject, makeSet, type Quaternion } from '@tweakcad/format';
+import { GRAMMAR, canonicalRotation, isPlainObject, jointDofs, makeSet, type Quaternion } from '@tweakcad/format';
 import type { Doc, Editor, EditorCommand, Json } from '@tweakcad/editor';
 import type { AssemblyDisplay, Display, Drive, Placement } from '@tweakcad/worker/src/v2/service/types';
 import { emptyPart } from '../document';
@@ -29,6 +29,14 @@ export const JOINT_KINDS = {
 } as const satisfies Record<string, { label: string; dofs: readonly string[] }>;
 
 export type JointKind = keyof typeof JOINT_KINDS;
+
+/** The axis of its joint frame a slider slides along (12.1). */
+export type SlideAxis = 'x' | 'y' | 'z';
+
+export { jointDofs };
+
+/** A joint row's degrees of freedom: its kind's, a slider's along its slide axis; none for an unknown kind. */
+export const dofsOf = (joint: Json | undefined): readonly string[] => jointDofs(joint?.kind, joint?.slide) ?? [];
 
 export const RELATION_KINDS = {
   gear: { label: 'Gear', joints: 2, unit: '' },
@@ -475,6 +483,8 @@ export interface JointOptions {
   /** Limits per degree of freedom, as value texts (mm, deg); absent: free. */
   limits?: Record<string, { min: Json; max: Json }>;
   state?: Record<string, number>;
+  /** A slider's slide axis, when not z. */
+  slide?: SlideAxis | undefined;
 }
 
 /** A joint row between two joint origins. */
@@ -491,6 +501,7 @@ export function jointRow(editor: Editor, kind: JointKind, a: string, b: string, 
     rest: {},
     state: o.state ?? {},
     suppressed: literal(editor, 'false'),
+    ...(o.slide && o.slide !== 'z' ? { slide: o.slide } : {}),
   };
 }
 
