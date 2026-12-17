@@ -22,6 +22,8 @@ export class ValuePause extends Error {
   constructor(
     readonly valueId: string,
     message: string,
+    /** The reason in words for a field that shows it, without where in the expression text it was found. */
+    readonly detail: string = message,
   ) {
     super(message);
     this.name = 'ValuePause';
@@ -234,7 +236,10 @@ export class ValueEvaluator {
       try {
         toStored(result, { ...target, range });
       } catch (e) {
-        if (e instanceof ExprError) throw new ValuePause(p.id, `${p.name ?? id} is outside its range: ${e.message}`);
+        if (e instanceof ExprError) {
+          const outside = `${p.name ?? id} is outside its range: `;
+          throw new ValuePause(p.id, outside + e.message, outside + e.detail);
+        }
         throw e;
       }
     }
@@ -268,7 +273,7 @@ export class ValueEvaluator {
       if (target) toStored(result, target);
       return result;
     } catch (e) {
-      if (e instanceof ExprError) throw new ValuePause(label, e.message);
+      if (e instanceof ExprError) throw new ValuePause(label, e.message, e.detail);
       throw e;
     }
   }
@@ -316,7 +321,7 @@ export class ValueEvaluator {
     try {
       return toStored(result, target);
     } catch (e) {
-      if (e instanceof ExprError) throw new ValuePause(id, e.message);
+      if (e instanceof ExprError) throw new ValuePause(id, e.message, e.detail);
       throw e;
     }
   }
@@ -340,7 +345,7 @@ export class ValueEvaluator {
       this.results.set(id, result);
       return result;
     } catch (e) {
-      if (e instanceof ExprError) throw new ValuePause(id, e.message);
+      if (e instanceof ExprError) throw new ValuePause(id, e.message, e.detail);
       throw e;
     } finally {
       this.busy.delete(id);

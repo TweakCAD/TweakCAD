@@ -1745,6 +1745,47 @@ export class EvaluationService {
     return Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : 1)));
   }
 
+  /**
+   * A reference to each identity merged into `body` (its aliases, 9.4), each
+   * written as the record of that identity and resolving to `body` alone.
+   */
+  private mergedInto(body: NamedEntity, state: NamedState): PickedEntity[] {
+    const { names, adapter } = this.ev;
+    const out: PickedEntity[] = [];
+    const seen = new Set<string>();
+    for (const alias of body.aliases) {
+      const id = canonicalize(alias as unknown as JsonValue);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const level = names.get(alias.hash) as Json | undefined;
+      const feature = (level?.feature as Json | undefined)?.id;
+      if (!level || typeof feature !== 'string') continue;
+      const ladder = ladderOf(
+        {
+          kind: level.kind as NamedEntity['kind'],
+          chain: (level.chain ?? []) as never,
+          feature,
+          ...(level.role !== undefined ? { role: level.role as string } : {}),
+          ...(level.src !== undefined ? { src: level.src as never } : {}),
+        },
+        names,
+      );
+      if (finest(ladder) !== alias.hash) continue;
+      const record: EntityRecord = {
+        id: ladder,
+        branch: alias.branch.map((b) => ({ split: { id: b.split }, side: b.side })),
+        side: [],
+        nb: { set: [] },
+        n: 1,
+        snapshot: { ...(adapter.measures(body.key) as EntityRecord['snapshot']) },
+      };
+      const found = resolve(record, state, adapter);
+      if (found.outcome !== 'same' || found.entities.length !== 1 || found.entities[0]?.key !== body.key) continue;
+      out.push({ reference: { entity: record }, names: this.namesFor(record) });
+    }
+    return out;
+  }
+
   /** A record naming a sketch row or construction output by its ladder, as the editor writes one. */
   private plainRecord(ladder: readonly string[]): EntityRecord {
     return { id: [...ladder], branch: [], side: [], nb: { set: [] }, n: 1, snapshot: {} };
@@ -1799,7 +1840,12 @@ export class EvaluationService {
           ? this.stateOf(def, options.before).state
           : this.assemblies.get(entry.scope.slice(1))?.result.state;
         const entity = state?.get(entry.key);
-        if (state && entity) return done(writeRecord(entity, state, ev.adapter));
+        if (state && entity) {
+          const picked = done(writeRecord(entity, state, ev.adapter));
+          return options.merged && entity.kind === 'body'
+            ? { ...picked, merged: this.mergedInto(entity, state) }
+            : picked;
+        }
         // An entity of the shown state that the state before the feature holds under another shape (a face or
         // edge the feature changed, picked on its preview): its record as shown, read in the state before.
         const shownEntity = def && options.before !== undefined ? def.shown.state.get(entry.key) : undefined;

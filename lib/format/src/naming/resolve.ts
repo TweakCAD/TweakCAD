@@ -1,6 +1,6 @@
 import { canonicalize, type JsonValue } from '../canonical';
 import type { KernelFacts, ShapeKey } from './facts';
-import { finest, type BranchEntry, type SideEntry } from './names';
+import { finest, type BranchEntry, type EntityKey, type SideEntry } from './names';
 import { describeEntity, tightMatcher } from './snapshot';
 import type { NamedEntity, NamedState } from './state';
 
@@ -117,6 +117,33 @@ export function containsInOrder(candidate: readonly BranchEntry[], wanted: reado
   return at === wanted.length;
 }
 
+/** Rule 0: the record's split entries, those of splits in effect in `state` only. */
+function wantedBranch(record: EntityRecord, state: NamedState): BranchEntry[] {
+  return record.branch.map((b) => ({ split: b.split.id, side: b.side })).filter((b) => state.splits.has(b.split));
+}
+
+/**
+ * Whether `record` names `entity` by the entity's own identity, its ladder and
+ * its branch, rather than only through one of its aliases: a piece of a split
+ * merged back into its sibling answers to the sibling's name only as an alias.
+ */
+export function namesDirectly(record: EntityRecord, entity: NamedEntity, state: NamedState): boolean {
+  return (
+    record.id.length > 0 &&
+    entity.ladder.includes(finest(record.id)) &&
+    containsInOrder(entity.branch, wantedBranch(record, state))
+  );
+}
+
+/** Whether `record` names the identity `alias`, one merged into an entity (9.4): its name and its branch. */
+export function namesAlias(record: EntityRecord, alias: EntityKey, state: NamedState): boolean {
+  return (
+    record.id.length > 0 &&
+    alias.hash === finest(record.id) &&
+    containsInOrder(alias.branch, wantedBranch(record, state))
+  );
+}
+
 /** Resolves a reference against a state by rules 0–6 (9.6). Regions resolve in the sketch module. */
 export function resolve(
   record: EntityRecord,
@@ -127,10 +154,7 @@ export function resolve(
   if (record.id.length === 0) return { outcome: 'gone' };
   const hash = finest(record.id);
 
-  // Rule 0: only splits in effect in this state count.
-  const wanted: BranchEntry[] = record.branch
-    .map((b) => ({ split: b.split.id, side: b.side }))
-    .filter((b) => state.splits.has(b.split));
+  const wanted = wantedBranch(record, state);
 
   // Candidates by name or alias, each with the branch it answers with.
   const found = new Map<NamedEntity, readonly BranchEntry[][]>();

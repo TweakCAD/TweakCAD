@@ -150,7 +150,7 @@ function within(path: unknown, at: unknown): boolean {
 export async function inContextPick(
   services: AppServices,
   item: SelectionItem,
-  options: { before?: string } = {},
+  options: { before?: string; merged?: boolean } = {},
 ): Promise<PickResult | null> {
   const { editor, app } = services;
   const ctx = inContextOf(editor.document, app.getState().focus);

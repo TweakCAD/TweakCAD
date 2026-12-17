@@ -67,6 +67,7 @@ import type { Doc, Json } from '@tweakcad/editor';
 import type {
   BeforeScope,
   BodiesBefore,
+  BuildTimes,
   Display,
   Drive,
   EarlyBody,
@@ -123,6 +124,12 @@ export interface DisplayState {
   stoppable: boolean;
   /** The feature a stopped build was building, while the display shows the build stopped there; null otherwise. */
   stopped: StoppedAt | null;
+  /**
+   * True while the build running is a preview nothing wants any more, and the
+   * display already shows what is wanted (a panel cancelled): no build is
+   * shown as running. A request for anything else ends it.
+   */
+  background: boolean;
 }
 
 /** Where a build was stopped: the feature it was building, and its name as the progress gave it. */
@@ -153,6 +160,7 @@ export function createDisplayStore(): DisplayStore {
     early: null,
     stoppable: false,
     stopped: null,
+    background: false,
   }));
 }
 
@@ -285,6 +293,10 @@ export class RebuildScheduler {
   private kept: { document: Doc; generation: number } | null = null;
   /** The document the `committed` display was built from; null before the first. */
   private committedDoc: Doc | null = null;
+  /** The document of the evaluation the worker keeps beside its previews (the last not built as one); null when unknown. */
+  private workerCommitted: Doc | null = null;
+  /** True while the restart `stopTimer` holds is for an abandoned preview, due by `patience`. */
+  private abandonTimer = false;
   /** Counts listings asked for; only the newest one is published. */
   private listings = 0;
   /** Listings in flight. */
@@ -501,6 +513,7 @@ export class RebuildScheduler {
     } finally {
       this.running = false;
       this.kept = null;
+      this.workerCommitted = null;
       if (!this.disposed && !this.pending) this.pending = this.shown();
       if (this.pending && !this.disposed) void this.drain();
       else this.settle();
@@ -548,6 +561,7 @@ export class RebuildScheduler {
     this.requested = request.document;
     this.pending = request;
     this.startBusy();
+    if (this.store.getState().background) this.store.setState({ background: false });
     this.showCommitted(request);
     if (!this.running) void this.drain();
   }
@@ -563,8 +577,14 @@ export class RebuildScheduler {
     const state = this.store.getState();
     const { document, revision, preview, candidate, stopped } = request;
     if (preview || candidate || stopped || document !== this.committedDoc || !state.committed) return;
-    if (state.display === state.committed) return;
+    // What runs on, an abandoned preview, is then nothing the display waits for.
+    const background = this.evaluatingNow && this.abandoned();
+    if (state.display === state.committed) {
+      if (background) this.store.setState({ background });
+      return;
+    }
     this.store.setState({
+      background,
       display: state.committed,
       document,
       revision,
@@ -597,10 +617,13 @@ export class RebuildScheduler {
             ? { ...restyled, preview: true, ...(candidate && drive ? { drive } : {}) }
             : { ...restyled, ...(expected ? { expected } : {}) };
         this.kept = null;
+        // A build not asked for as a preview replaces the evaluation the worker keeps beside previews.
+        const committing = !options.preview;
+        if (committing) this.workerCommitted = null;
         // Parts shown early belong to the build they came from.
         if (this.store.getState().early) this.store.setState({ early: null });
         // The badge times the build running now, not those before it that a newer one replaced or a restart ended.
-        this.store.setState({ busySince: Date.now() });
+        this.store.setState({ busySince: Date.now(), background: false });
         this.evaluatingNow = true;
         this.current = request;
         this.building = null;
@@ -616,6 +639,7 @@ export class RebuildScheduler {
         }
         if (id !== undefined && !candidate && display.timing?.times) this.times.set(id, display.timing.times);
         this.kept = { document, generation: display.generation };
+        if (committing) this.workerCommitted = document;
         if (this.disposed || this.pending) continue;
         if (request.stopped) display = notComputed(display, document, request.stopped);
         const shown = {
@@ -708,6 +732,7 @@ export class RebuildScheduler {
   /** Restarts the worker: what it keeps goes with it, and the status waits for the next build's first report. */
   private restartWorker(): void {
     this.kept = null;
+    this.workerCommitted = null;
     this.store.setState({ status: null });
     this.evaluator.restart?.();
   }
@@ -746,21 +771,37 @@ export class RebuildScheduler {
     return built === undefined || built !== rowIn(wanted);
   }
 
-  /** Stops an abandoned preview build (`halt`). */
+  /**
+   * Stops an abandoned preview build (`halt`). Each change of what is
+   * wanted while it runs on sets its restart again by `patience`, which
+   * that document decides.
+   */
   private stopIfAbandoned(): void {
-    if (this.stopTimer || !this.abandoned()) return;
-    this.halt(this.current, () => this.abandoned(), false, this.patience(this.current));
+    if (!this.abandoned()) return;
+    const running = this.current;
+    const wait = this.patience(running);
+    if (!this.stopTimer) {
+      this.halt(running, () => this.abandoned(), false, wait);
+      this.abandonTimer = this.stopTimer !== null;
+    } else if (this.abandonTimer) {
+      this.clearStop();
+      this.armRestart(running, () => this.abandoned(), wait);
+      this.abandonTimer = true;
+    }
   }
 
   /**
-   * How long an abandoned build may run on before the worker is restarted.
-   * A restart loses every evaluation the worker keeps, the committed one a
-   * Cancel or the next preview resumes from, so the next build starts
-   * afresh. By the document's last build times (`times`), the build is
-   * waited for: up to twice what it should have left (the feature running,
-   * and placing and meshing, which follow the last feature with no boundary
-   * to stop at), and no longer than that and a build afresh together, past
-   * which a restart costs less. Without times for the feature, `stopAfter`.
+   * How long an abandoned build may run on before the worker is restarted,
+   * by the document's last build times (`times`). Waiting costs what the
+   * build has left: the feature running, and placing and meshing, which
+   * follow the last feature with no boundary to stop at. A restart costs the
+   * features the document to show now would take over from the evaluation
+   * the worker keeps beside previews (`resumable`), which it loses. When
+   * the restart costs less, as for a newer form of the same feature, which
+   * builds it again anyway, the worker is restarted at once; otherwise, as
+   * for Cancel, which takes over all of it, the build is waited for: up to
+   * twice what it has left, and no longer than that and the restart's cost
+   * together. Without times for the feature, `stopAfter`.
    */
   private patience(running: Request | null): number {
     const id = running?.document.id;
@@ -768,10 +809,45 @@ export class RebuildScheduler {
     const at = this.building;
     const took = at ? times?.features[`${at.part}/${at.feature}`] : undefined;
     if (!times || took === undefined) return this.stopAfter;
-    const afresh =
-      Object.values(times.features).reduce((sum, ms) => sum + ms, 0) + (times.placing ?? 0) + (times.meshing ?? 0);
     const left = Math.max(0, took - (Date.now() - this.buildingSince)) + (times.placing ?? 0) + (times.meshing ?? 0);
-    return Math.max(this.stopAfter, Math.min(2 * left, left + afresh) + this.stopAfter);
+    const restart = this.resumable(times);
+    if (left > restart + this.stopAfter) return 0;
+    return Math.max(this.stopAfter, Math.min(2 * left, left + restart) + this.stopAfter);
+  }
+
+  /**
+   * By `times`, how long the features take that the document to show now
+   * would take over from the evaluation the worker keeps beside previews:
+   * in each part, the features from the first on that this evaluation's
+   * document holds as they are, up to the part's rollback. None when the
+   * documents' own values (parameters and the like) differ.
+   */
+  private resumable(times: BuildTimes): number {
+    const wanted = this.shown()?.document;
+    const kept = this.workerCommitted;
+    if (!wanted || !kept) return 0;
+    const { parts: wantedParts, ...wantedOwn } = wanted;
+    const { parts: keptParts, ...keptOwn } = kept;
+    if (canonicalize(wantedOwn as JsonValue) !== canonicalize(keptOwn as JsonValue)) return 0;
+    const listOf = (parts: unknown): Json[] => (Array.isArray(parts) ? (parts as Json[]) : []);
+    let ms = 0;
+    for (const part of listOf(wantedParts)) {
+      const other = listOf(keptParts).find((p) => p.id === part.id);
+      if (!other) continue;
+      // A part's own values: all but its timeline and the rollback, which only says how far it builds.
+      const own = (p: Json) => canonicalize({ ...p, timeline: null, rollback: null } as unknown as JsonValue);
+      if (own(part) !== own(other)) continue;
+      const rows = listOf(part.timeline);
+      const before = ((part.rollback as Json | undefined)?.before as Json | undefined)?.id;
+      const stop = before === undefined ? rows.length : rows.findIndex((r) => r.id === before);
+      const built = listOf(other.timeline);
+      for (let i = 0; i < (stop < 0 ? rows.length : stop) && i < built.length; i++) {
+        const row = rows[i] as Json;
+        if (canonicalize(row as unknown as JsonValue) !== canonicalize(built[i] as unknown as JsonValue)) break;
+        ms += times.features[`${String(part.id)}/${String(row.id)}`] ?? 0;
+      }
+    }
+    return ms;
   }
 
   /**
@@ -788,9 +864,16 @@ export class RebuildScheduler {
       return;
     }
     this.evaluator.stopBuild?.();
-    if (!this.evaluator.restart || this.stopTimer) return;
+    if (this.stopTimer) return;
+    this.armRestart(running, still, wait);
+  }
+
+  /** Restarts the worker `wait` ms from now if the build `running` is still running then and `still` holds. */
+  private armRestart(running: Request | null, still: () => boolean, wait: number): void {
+    if (!this.evaluator.restart) return;
     this.stopTimer = this.after(wait, () => {
       this.stopTimer = null;
+      this.abandonTimer = false;
       if (this.disposed || this.current !== running || !still()) return;
       this.restartWorker();
     });
@@ -799,11 +882,13 @@ export class RebuildScheduler {
   private clearStop(): void {
     this.stopTimer?.();
     this.stopTimer = null;
+    this.abandonTimer = false;
   }
 
   private settle(): void {
     if (this.busy) return;
-    if (this.store.getState().evaluating) this.store.setState({ evaluating: false, status: null, busySince: null });
+    if (this.store.getState().evaluating)
+      this.store.setState({ evaluating: false, status: null, busySince: null, background: false });
     this.heldStatus = null;
     const waiters = this.idleWaiters;
     this.idleWaiters = [];

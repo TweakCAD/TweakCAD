@@ -12,6 +12,7 @@ import type { GcsWrapper } from '@salusoft89/planegcs';
 import { detectRegions, type Detection } from '@tweakcad/format';
 import {
   bindExpression,
+  fieldMessage,
   freeValueName,
   withDefaultUnit,
   type CommandResult,
@@ -1282,7 +1283,8 @@ export class SketchSession {
       text,
       angle ? ANGLE : LENGTH,
     );
-    if (!bound.ok) return this.refuse(bound.message, 'bad-argument');
+    if (!bound.ok)
+      return this.refuse(fieldMessage(KIND_TITLES[row.kind as string] ?? 'Dimension', bound.message), 'bad-argument');
     const signed = row.kind === 'distanceX' || row.kind === 'distanceY' || angle;
     // A value read from a measure has no stored number here; the solve decides it.
     if (!signed && typeof bound.stored === 'number' && !(bound.stored > 0))
@@ -1303,7 +1305,7 @@ export class SketchSession {
       withDefaultUnit(expression, 'mm'),
       LENGTH,
     );
-    if (!bound.ok) return this.refuse(bound.message, 'bad-argument');
+    if (!bound.ok) return this.refuse(fieldMessage('Offset distance', bound.message), 'bad-argument');
     if (typeof bound.stored === 'number' && !(bound.stored > 0))
       return this.refuse('An offset distance is more than 0 mm', 'bad-argument');
     return this.commit({

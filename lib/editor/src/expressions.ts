@@ -117,6 +117,11 @@ export function visibleNames(doc: Doc, scope: ExpressionScope): Map<string, Expr
   return out;
 }
 
+/** A field's refusal as an editor shows it: led by the field's name, unless the reason already starts with it. */
+export function fieldMessage(label: string, message: string): string {
+  return message.startsWith(label) ? message : `${label}: ${message}`;
+}
+
 /**
  * Binds `text` in `scope` and evaluates it against `target`: the `def`
  * to store and its stored literal, or a plain message saying why not.
@@ -150,8 +155,7 @@ export function bindExpression(doc: Doc, scope: ExpressionScope, text: string, t
   } catch (e) {
     if (e instanceof ValuePause && isPlainObject(evaluator.definition(e.valueId)?.measure))
       return { ok: true, def, stored: null };
-    if (e instanceof ValuePause || e instanceof ExprError)
-      return { ok: false, message: e instanceof ExprError ? e.detail : e.message };
+    if (e instanceof ValuePause || e instanceof ExprError) return { ok: false, message: e.detail };
     throw e;
   }
 }
