@@ -259,6 +259,141 @@ describe('extrude start at an offset', () => {
   });
 });
 
+describe('what a start offset is measured along', () => {
+  /** Three 20 × 10 blocks on the XY plane: upper at z 12..15, middle at 2..4, lower at −15..−12. */
+  const blocks = (d: DocBuilder) => {
+    for (const [z, h] of [
+      [12, 3],
+      [2, 2],
+      [-15, 3],
+    ] as const) {
+      const s = d.sketch('xy', (x) => x.rect(0, 0, 20, 10), z);
+      extrude(d, { sketch: s.feature, profiles: [s.region([1, 1])], sides: [side(d, distance(d, `${h} mm`))] });
+    }
+  };
+  const BLOCKS = 600 + 400 + 600;
+
+  type Along = 'absent' | 'normal';
+  type Extent = 'distance' | 'symmetric' | 'to next' | 'to object' | 'through all';
+  /** The post's z range, or for a cut through all the volume left of the blocks. */
+  type Expected = Record<Extent, [number, number] | number>;
+
+  // Flip off, the start is 8 above the sketch whatever the offset is measured along.
+  const UP: Expected = {
+    distance: [8, 10],
+    symmetric: [6, 10],
+    'to next': [8, 12],
+    'to object': [8, 12],
+    'through all': BLOCKS - 48,
+  };
+  // Flip on, along the sketch normal: the start stays 8 above and the post runs down.
+  const NORMAL_DOWN: Expected = {
+    distance: [6, 8],
+    symmetric: [6, 10],
+    'to next': [4, 8],
+    'to object': [-12, 8],
+    'through all': BLOCKS - 32 - 48,
+  };
+  // Flip on, along the direction: the start moves to 8 below with it.
+  const DIRECTION_DOWN: Expected = {
+    distance: [-10, -8],
+    symmetric: [-10, -6],
+    'to next': [-12, -8],
+    'to object': [-12, -8],
+    'through all': BLOCKS - 48,
+  };
+
+  /** A start `by` from the sketch plane, or from `face` when given, measured `along`. */
+  const offsetStart = (d: DocBuilder, along: Along, by = '8 mm', face?: Json): Json => {
+    const field = along === 'absent' ? {} : { along: val(d, `"${along}"`) };
+    return face ? { object: { ...fromFace(d, face, by).object, ...field } } : { offset: { d: val(d, by), ...field } };
+  };
+
+  function check(along: Along, reversed: boolean, expected: Expected): void {
+    const base = new DocBuilder();
+    blocks(base);
+    const ev0 = build(base);
+    // The upper block's underside, or the lower block's top: the face the post runs to.
+    const target = pick(ev0, base, faceAt(ev0, base, reversed ? [10, 5, -12] : [10, 5, 12]));
+    const extents: Record<Extent, (d: DocBuilder) => Json> = {
+      distance: (d) => distance(d, '2 mm'),
+      symmetric: (d) => ({ symmetric: { d: val(d, '4 mm'), measure: val(d, '"total"') } }),
+      'to next': () => ({ upToNext: {} }),
+      'to object': (d) => ({ toFace: { face: { entity: target }, offset: val(d, '0 mm') } }),
+      'through all': () => ({ throughAll: {} }),
+    };
+    for (const [name, extent] of Object.entries(extents) as [Extent, (d: DocBuilder) => Json][]) {
+      const want = expected[name];
+      const cut = typeof want === 'number';
+      const d = withNames(
+        post(
+          blocks,
+          (x) => [side(x, extent(x))],
+          (x) => offsetStart(x, along),
+          { reversed, op: cut ? 'cut' : 'new' },
+        ),
+        ev0,
+      );
+      const ev = build(d);
+      if (cut) {
+        const left = bodies(ev, d).reduce((sum, b) => sum + volume(ev, b), 0);
+        expect(left, `${along} ${reversed ? 'flipped' : ''} ${name}`).toBeCloseTo(want, 6);
+      } else {
+        const [lo, hi] = bbox(ev, postOf(ev, d).key);
+        expect(
+          [lo[2], hi[2]].map((z) => Math.round(z * 1e9) / 1e9),
+          `${along} ${reversed} ${name}`,
+        ).toEqual(want);
+      }
+    }
+  }
+
+  it('without `along`, as before: the offset runs along the direction, Flip off', { timeout: 120_000 }, () => {
+    check('absent', false, UP);
+  });
+
+  it('without `along`, as before: Flip moves the start to the other side', { timeout: 120_000 }, () => {
+    check('absent', true, DIRECTION_DOWN);
+  });
+
+  it('along the sketch normal, Flip off', { timeout: 120_000 }, () => {
+    check('normal', false, UP);
+  });
+
+  it('along the sketch normal, Flip turns only the extent', { timeout: 120_000 }, () => {
+    check('normal', true, NORMAL_DOWN);
+  });
+
+  it('measures an object start’s offset the same way', { timeout: 60_000 }, () => {
+    // The XY plane as the start from a sketch at z = 9; the post runs 5 down from the start.
+    const z = (along: Along) => {
+      const d = post(
+        undefined,
+        (x) => [side(x, distance(x, '5 mm'))],
+        (x) => offsetStart(x, along, '2 mm', { standard: { name: 'xy' } }),
+        { reversed: true },
+        9,
+      );
+      const ev = build(d);
+      const [lo, hi] = bbox(ev, postOf(ev, d).key);
+      return [lo[2], hi[2]].map((v) => Math.round(v * 1e9) / 1e9);
+    };
+    expect(z('absent')).toEqual([-7, -2]);
+    expect(z('normal')).toEqual([-3, 2]);
+  });
+
+  it('pauses any value but normal, a written-out direction too', { timeout: 60_000 }, () => {
+    for (const along of ['direction', 'sideways']) {
+      const d = post(
+        undefined,
+        (x) => [side(x, distance(x, '5 mm'))],
+        (x) => ({ offset: { d: val(x, '8 mm'), along: val(x, `"${along}"`) } }),
+      );
+      expect(pauseOf(d)).toBe(`"${along}" is not among the options`);
+    }
+  });
+});
+
 describe('extrude start on a plane or face parallel to the sketch', () => {
   /** A 20 × 10 plate of thickness `h` on the XY plane. */
   const plate = (h: number) => (d: DocBuilder) => {

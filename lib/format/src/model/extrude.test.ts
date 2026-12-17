@@ -108,6 +108,15 @@ describe('core.extrude start', () => {
     ]);
   });
 
+  it('reads what an offset is measured along, and refuses a value that is not a choice', () => {
+    expect(read(extrude({ offset: { d: val('3 mm'), along: val('"normal"') } })).diagnostics).toEqual([]);
+    const object = { face: { standard: { name: 'xz' } }, offset: val('1 mm'), along: val('"normal"') };
+    expect(read(extrude({ object })).diagnostics).toEqual([]);
+    expect(found(read(extrude({ offset: { d: val('3 mm'), along: val('3 mm') } })), 'refuse')).toEqual([
+      'bad-expression /start/offset/along/def/expr',
+    ]);
+  });
+
   it('pauses a start form it does not know', () => {
     expect(found(read(extrude({ vertex: {} })), 'pause')).toEqual(['unknown-variant /start/vertex']);
   });

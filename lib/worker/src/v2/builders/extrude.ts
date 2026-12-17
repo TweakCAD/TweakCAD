@@ -17,9 +17,12 @@
  * one face per profile curve; otherwise each side has its own walls, and
  * those of the second side carry `index(1)` in `src`.
  *
- * The extrude starts on the sketch plane, at an offset from it along the
- * direction, or on a face or plane (`start`). A plane parallel to the sketch
- * plane moves the profile onto it; any other face is a start surface: the
+ * The extrude starts on the sketch plane, at an offset from it, or on a face
+ * or plane (`start`). An offset runs along the direction as it runs, so
+ * reversing it moves the start too, or, with `along: normal`, along the
+ * sketch normal, so reversing turns only the sides round. A plane parallel to
+ * the sketch plane moves the profile onto it; any other face is a start
+ * surface: the
  * profile is swept far both ways, divided by the surface and kept ahead of
  * it, so the start cap takes the surface's shape, and a side's distance ends
  * on the surface moved by that distance.
@@ -107,6 +110,9 @@ function sidesOf(ctx: BuildContext, sides: Json[]): { forward: Side; back: Side 
 /** Below this angle (rad) two directions are parallel. */
 const PARALLEL = 1e-9;
 
+/** What a start offset is measured along (appendix A `along`). */
+const ALONG = { type: 'choice' as const, options: ['normal'] };
+
 /** Where an extrude starts (appendix A `start`). */
 type Start =
   /** The profile moved `by` along the direction: the sketch plane, an offset, or a plane parallel to the sketch plane. */
@@ -133,14 +139,32 @@ function startPlane(ctx: BuildContext, ref: Json): { point: V3; normal: V3 } | u
   return s.kind === 'plane' ? { point: s.point as V3, normal: unit(s.normal as V3) } : undefined;
 }
 
+/**
+ * How far along the direction, as it runs, a start offset of 1 moves the
+ * start: 1 without `along`, so reversing the direction moves the start too;
+ * with `along: normal`, as far as reaches the plane 1 along the sketch
+ * normal, so reversing turns only the sides round.
+ */
+function offsetScale(ctx: BuildContext, along: unknown, profile: Profile, dir: V3): number {
+  if (along === undefined) return 1;
+  // Any option but `normal` pauses the feature here.
+  ctx.ev.values.literal(along, ALONG);
+  const across = dot(profile.sketch.frame.normal, dir);
+  if (Math.abs(across) <= PARALLEL) throw new FeaturePause('the extrude runs along its sketch plane');
+  return 1 / across;
+}
+
 /** Where a profile's extrude starts. */
 function startOf(ctx: BuildContext, start: Json | undefined, profile: Profile, dir: V3): Start {
   if (start === undefined || 'profilePlane' in start) return { kind: 'shift', by: 0 };
   const { values } = ctx.ev;
-  if ('offset' in start) return { kind: 'shift', by: values.number((start.offset as Json).d, LENGTH) };
+  if ('offset' in start) {
+    const o = start.offset as Json;
+    return { kind: 'shift', by: offsetScale(ctx, o.along, profile, dir) * values.number(o.d, LENGTH) };
+  }
   if (!('object' in start)) throw new FeaturePause('this start is not built yet');
   const o = start.object as Json;
-  const offset = values.number(o.offset, LENGTH);
+  const offset = offsetScale(ctx, o.along, profile, dir) * values.number(o.offset, LENGTH);
   const plane = startPlane(ctx, o.face as Json);
   if (plane && Math.abs(dot(plane.normal, dir)) <= PARALLEL)
     throw new FeaturePause('the extrude runs along its start plane');

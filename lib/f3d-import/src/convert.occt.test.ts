@@ -290,6 +290,19 @@ describe('extrudes', { timeout: 60_000 }, () => {
     expect(r.min[2]).toBeCloseTo(-40);
   });
 
+  it('writes the offset along the sketch normal, as Fusion measures it, so a reversed extrude runs down from it', async () => {
+    const r = await built(
+      design(rectangle(), [extrude({ start: 'offset', profileOffset: parameter(103, 1), reversed: true })]),
+    );
+    expect(r.max[2]).toBeCloseTo(10);
+    expect(r.min[2]).toBeCloseTo(-20);
+    const timeline = ((r.document.parts as Json[])[0] as Json).timeline as Json[];
+    const offset = (((timeline.find((f) => f.type === 'core.extrude') as Json).inputs as Json).start as Json)
+      .offset as Json;
+    expect(((offset.d as Json).def as Json).expr).toEqual({ text: '10 mm', grammar: 1, refs: {} });
+    expect(((offset.along as Json).def as Json).expr).toEqual({ text: '"normal"', grammar: 1, refs: {} });
+  });
+
   it('follows the sketch frame, away from the origin', async () => {
     // Sketch x along model y, sketch y along model z, its origin at x = 5 cm: its normal is model x.
     const r = await built(
@@ -413,6 +426,31 @@ describe('extrudes', { timeout: 60_000 }, () => {
     const after = service.evaluate(taller);
     expect(after.pauses).toEqual([]);
     expect(measured(after).max[2]).toBeCloseTo(60);
+  });
+
+  it('offsets a reversed extrude from a face along the sketch normal, as Fusion does', async () => {
+    // The first extrude's top at z 30 mm; the second starts 10 mm above it and runs 10 mm back down.
+    const faces = new FaceIndex();
+    faces.add([{ tags: [{ token: '1', ops: [7] }], surface: { kind: 'plane', origin: [0, 0, 3], normal: [0, 0, 1] } }]);
+    const above = extrude({
+      id: 110,
+      operation: 'newBody',
+      start: 'face',
+      reversed: true,
+      profileOffset: parameter(103, 1),
+      along: parameter(105, 1),
+      faces: [{ token: '1', ops: [7] }],
+    });
+    const r = await built(design(rectangle(), [extrude(), above], faces));
+    const timeline = ((r.document.parts as Json[])[0] as Json).timeline as Json[];
+    const second = timeline.filter((f) => f.type === 'core.extrude')[1] as Json;
+    const object = ((second.inputs as Json).start as Json).object as Json;
+    expect(((object.offset as Json).def as Json).expr).toMatchObject({ text: '10 mm' });
+    expect(((object.along as Json).def as Json).expr).toEqual({ text: '"normal"', grammar: 1, refs: {} });
+    const bodies = r.display.definitions[0]?.bodies ?? [];
+    expect(bodies).toHaveLength(2);
+    expect(r.max[2]).toBeCloseTo(40);
+    expect(r.volume).toBeCloseTo(20 * 10 * 30 + 20 * 10 * 10, 3);
   });
 
   it('stops on a face that is not parallel to the sketch, found in the model as built', async () => {
