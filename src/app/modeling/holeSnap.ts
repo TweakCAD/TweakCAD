@@ -1,7 +1,8 @@
 /**
  * Where a hole's position snaps on a planar face, as hole placement infers
  * it: to the centre of a circular edge lying in the face's plane when the
- * pointer is near that edge or its centre, to a shown sketch point in the
+ * pointer is near that edge (the arc itself, not the rest of its circle) or
+ * its centre, to a shown sketch point in the
  * plane, or to the face frame's origin; otherwise it stays the point under
  * the pointer. Everything is read from the shown display's meshes, in the
  * face's placement frame (`planarFrame`).
@@ -16,6 +17,8 @@ export interface SnapTarget {
   uv: Vec2;
   /** For a centre: the radius of its circular edge. */
   radius?: number;
+  /** For a centre: its circular edge, whole circle or arc, as points along it in the face frame. */
+  edge?: readonly Vec2[];
 }
 
 /** Screen pixels from a target, or from a circular edge, within which a position snaps. */
@@ -86,7 +89,7 @@ export function circleCentres(mesh: Pick<BodyMesh, 'segments' | 'edges'>, frame:
       else points.push(at.uv);
     }
     const circle = flat ? circleThrough(points) : null;
-    if (circle) out.push({ kind: 'centre', uv: circle.centre, radius: circle.radius });
+    if (circle) out.push({ kind: 'centre', uv: circle.centre, radius: circle.radius, edge: points });
   }
   return out;
 }
@@ -114,17 +117,32 @@ export function snapTargets(display: Display | null, body: number | null, frame:
   return out;
 }
 
+/** How far `uv` lies from the polyline through `points`. */
+function toPolyline(uv: Vec2, points: readonly Vec2[]): number {
+  let best = Infinity;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [a, b] = [points[i] as Vec2, points[i + 1] as Vec2];
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const length = dx * dx + dy * dy;
+    const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((uv[0] - a[0]) * dx + (uv[1] - a[1]) * dy) / length));
+    best = Math.min(best, Math.hypot(uv[0] - a[0] - t * dx, uv[1] - a[1] - t * dy));
+  }
+  return best;
+}
+
 /**
  * The target `uv` snaps to within `tolerance` (face-frame units): a point
  * when `uv` is that near it, a centre when `uv` is that near the centre or
- * its circular edge; the nearest of those, or null.
+ * its circular edge (an arc's own points, not the rest of its circle); the
+ * nearest of those, or null.
  */
 export function snapAt(uv: Vec2, targets: readonly SnapTarget[], tolerance: number): SnapTarget | null {
   let best: SnapTarget | null = null;
   let bestDistance = Infinity;
   for (const t of targets) {
     const toCentre = Math.hypot(uv[0] - t.uv[0], uv[1] - t.uv[1]);
-    const distance = t.radius === undefined ? toCentre : Math.min(toCentre, Math.abs(toCentre - t.radius));
+    const toEdge = t.edge ? toPolyline(uv, t.edge) : t.radius === undefined ? Infinity : Math.abs(toCentre - t.radius);
+    const distance = Math.min(toCentre, toEdge);
     if (distance <= tolerance && distance < bestDistance) {
       best = t;
       bestDistance = distance;
