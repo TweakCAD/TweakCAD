@@ -29,20 +29,9 @@ export interface Live {
   handle: ShapeHandle;
 }
 
-/** Each evaluation's measured volumes, by kernel handle: a handle names one shape while the evaluation runs. */
-const measuredVolumes = new WeakMap<BuildContext['ev'], Map<ShapeHandle, number>>();
-
-/**
- * The kernel's signed volume of `handle`, measured once per evaluation: a
- * body one feature checks after its step is the body the next feature
- * checks before its own.
- */
+/** The kernel's signed volume of `handle`, measured once while the evaluation's adapter lives (`NamingAdapter.volume`). */
 export function volumeOf(ctx: BuildContext, handle: ShapeHandle): number {
-  let volumes = measuredVolumes.get(ctx.ev);
-  if (!volumes) measuredVolumes.set(ctx.ev, (volumes = new Map()));
-  let v = volumes.get(handle);
-  if (v === undefined) volumes.set(handle, (v = ctx.ev.kernel.getVolume(handle)));
-  return v;
+  return ctx.ev.adapter.volume(handle);
 }
 
 /** Gives each solid of `shape` a shape of its own, so one can be used without the others. */
@@ -196,14 +185,23 @@ const SAME_VOLUME = 1e-9;
 /** Coplanar and coaxial faces a join leaves level with each other merge within this angle (radians). */
 export const REFINE_ANGLE = 1e-6;
 
+/** A fuse's kernel result, and the check that it lost no body, run on its history once that is read. */
+interface Fused {
+  evolution: EvolutionData;
+  check(history: OperationHistory): void;
+}
+
 /**
  * `tools` fused onto `targets` in one kernel boolean, merging the faces it
  * leaves level with each other. Where the merge leaves an invalid solid (as it
  * can joining spheres over their seam or poles), the fuse runs again without
  * it. A union is never smaller than the largest body in it, so a smaller
- * result has lost one, and pauses.
+ * result has lost one, and pauses. A body the kernel drops has no face of its
+ * own in the result (`ownFaces`), so the volumes are measured only where a
+ * body has none (lost, or swallowed whole by another), or the result is not a
+ * valid solid: a union's volume on freeform faces can take seconds.
  */
-function refinedFuse(ctx: BuildContext, targets: readonly Live[], tools: readonly Live[]): EvolutionData {
+function refinedFuse(ctx: BuildContext, targets: readonly Live[], tools: readonly Live[]): Fused {
   const { kernel: k, adapter } = ctx.ev;
   const volume = (h: ShapeHandle): number => Math.abs(volumeOf(ctx, h));
   const bodies = [...targets, ...tools];
@@ -219,20 +217,52 @@ function refinedFuse(ctx: BuildContext, targets: readonly Live[], tools: readonl
       },
     );
   let evolution = fuse(true);
-  if (!k.isValid(evolution.result)) {
+  let valid = k.isValid(evolution.result);
+  if (!valid) {
     const plain = fuse(false);
     if (k.isValid(plain.result)) {
       k.release(evolution.result);
       evolution = plain;
+      valid = true;
     } else {
       k.release(plain.result);
     }
   }
-  const largest = Math.max(...bodies.map((b) => volume(b.handle)));
-  if (volume(evolution.result) < 0.99 * largest) {
-    throw new FeaturePause('the kernel lost a body joining these');
-  }
-  return evolution;
+  const result = evolution.result;
+  return {
+    evolution,
+    check(history) {
+      const owning = ownFaces(
+        history,
+        bodies.map((b) => adapter.topology(b.shape).faces),
+      );
+      if (valid && owning.every(Boolean)) return;
+      const largest = Math.max(...bodies.map((b) => volume(b.handle)));
+      if (volume(result) < 0.99 * largest) throw new FeaturePause('the kernel lost a body joining these');
+    },
+  };
+}
+
+/**
+ * For each input, whether a face of the result is its own: one of its faces
+ * kept, or one its faces became that no other input's face became too. A face
+ * a body shares with another (level faces merged, or a face lying on
+ * another's) does not tell that the body is there.
+ */
+function ownFaces(history: OperationHistory, inputs: readonly (readonly ShapeKey[])[]): boolean[] {
+  const kept = new Set(history.faces.kept);
+  const owner = new Map<ShapeKey, number>();
+  inputs.forEach((faces, i) => {
+    for (const face of faces) {
+      for (const image of kept.has(face) ? [face] : (history.faces.modified.get(face) ?? [])) {
+        const was = owner.get(image);
+        if (was === undefined) owner.set(image, i);
+        else if (was !== i) owner.set(image, -1);
+      }
+    }
+  });
+  const owning = new Set(owner.values());
+  return inputs.map((_, i) => owning.has(i));
 }
 
 /**
@@ -251,8 +281,9 @@ export function namedBoolean(
   use: 'tool' | 'target',
   dividers?: readonly ShapeKey[],
 ): { live: Live; history: OperationHistory } {
-  const evolution = kind === 'fuse' ? refinedFuse(ctx, [a], [b]) : cutEvolution(ctx, kind, a, b);
-  return namedStep(ctx, namer, kind, a, b, use, evolution, dividers);
+  if (kind !== 'fuse') return namedStep(ctx, namer, kind, a, b, use, cutEvolution(ctx, kind, a, b), dividers);
+  const fused = refinedFuse(ctx, [a], [b]);
+  return namedStep(ctx, namer, kind, a, b, use, fused.evolution, dividers, fused.check);
 }
 
 /** The kernel cut or intersect of `a` by `b`, not named yet. */
@@ -274,12 +305,14 @@ function namedStep(
   use: 'tool' | 'target',
   evolution: EvolutionData,
   dividers?: readonly ShapeKey[],
+  check?: Fused['check'],
 ): { live: Live; history: OperationHistory } {
   const { adapter } = ctx.ev;
   const history = adapter.history(evolution, [
     { shape: a.shape, use: 'target' },
     { shape: b.shape, use },
   ]);
+  check?.(history);
   namer.step(
     history,
     {
@@ -330,11 +363,12 @@ export function namedFuseAll(
 ): { live: Live; history: OperationHistory } {
   const { adapter } = ctx.ev;
   const [first, ...rest] = tools as [Live, ...Live[]];
-  const evolution = refinedFuse(ctx, [first], rest);
+  const { evolution, check } = refinedFuse(ctx, [first], rest);
   const history = adapter.history(
     evolution,
     tools.map((t) => ({ shape: t.shape, use: 'target' as const })),
   );
+  check(history);
   namer.step(history, { outputs: [], dividers: [] }, 'normal');
   return { live: { shape: history.result, handle: evolution.result }, history };
 }
@@ -342,11 +376,12 @@ export function namedFuseAll(
 /** `tools` fused onto `target` in one kernel boolean (`refinedFuse`), named as one step. */
 export function namedJoin(ctx: BuildContext, namer: FeatureNamer, target: Live, tools: readonly Live[]): Live {
   const { adapter } = ctx.ev;
-  const evolution = refinedFuse(ctx, [target], tools);
+  const { evolution, check } = refinedFuse(ctx, [target], tools);
   const history = adapter.history(evolution, [
     { shape: target.shape, use: 'target' },
     ...tools.map((t) => ({ shape: t.shape, use: 'tool' as const })),
   ]);
+  check(history);
   namer.step(history, { outputs: [], dividers: [] }, 'normal');
   return { shape: history.result, handle: evolution.result };
 }

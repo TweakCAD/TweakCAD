@@ -1094,21 +1094,87 @@ describe('Stop on a build of the document', () => {
     expect(scheduler.store.getState().display?.pauses).toEqual([]);
   });
 
-  it('offers no Stop while meshing, nor for a panel preview, and a stop then does nothing', async () => {
+  it('offers no Stop while meshing, and a stop then does nothing', async () => {
     const evaluator = new ReportingEvaluator();
     const { scheduler } = await building(evaluator);
     evaluator.building('feat_b', 'Shell 1');
     evaluator.meshing();
     expect(scheduler.store.getState().stoppable).toBe(false);
     expect(scheduler.stop()).toBe(false);
-    await evaluator.finish();
+    expect(evaluator.restarts).toBe(0);
+  });
+});
 
+describe('Stop on the preview of a panel still open', () => {
+  /** `threeFeatures` with a slow `feat_new` at the end, its thickness as given. */
+  const withShell = (t: string): Doc => {
+    const doc = threeFeatures();
+    const part = (doc.parts as Json[])[0] as Json;
+    return {
+      ...doc,
+      parts: [{ ...part, timeline: [...(part.timeline as Json[]), { id: 'feat_new', inputs: { t } }] }],
+    } as Doc;
+  };
+  const previewing = async (evaluator: ReportingEvaluator) => {
+    const scheduler = new RebuildScheduler(evaluator);
+    scheduler.attach(fixedSource(threeFeatures()));
+    await evaluator.finish();
     scheduler.setBefore({ part: 'part_1', feature: 'feat_new' });
-    scheduler.setPreview(threeFeatures());
-    evaluator.building('feat_new', 'Shell 2');
+    scheduler.setPreview(withShell('2 mm'));
+    evaluator.building('feat_new', 'Shell 1');
+    return scheduler;
+  };
+
+  it('stops the preview there, and the panel goes on previewing it as not computed', async () => {
+    const evaluator = new ReportingEvaluator();
+    const scheduler = await previewing(evaluator);
+    expect(scheduler.store.getState().stoppable).toBe(true);
+    expect(scheduler.stop()).toBe(true);
+    expect(evaluator.restarts).toBe(1);
+    await new Promise((r) => setTimeout(r, 0));
+    const asked = evaluator.calls.at(-1);
+    // The preview as the form stands, built only up to the feature that was building.
+    expect(asked?.options?.preview).toBe(true);
+    expect(JSON.stringify(asked?.doc)).toContain('2 mm');
+    expect(rollbackOf(asked?.doc)).toEqual({ before: { id: 'feat_new' } });
+    await evaluator.finish();
+    const state = scheduler.store.getState();
+    expect(state).toMatchObject({ evaluating: false, stoppable: false, candidate: true, preview: true });
+    expect(state.stopped).toEqual({ part: 'part_1', feature: 'feat_new', name: 'Shell 1' });
+    expect(state.display?.pauses).toEqual([{ feature: 'feat_new', message: NOT_COMPUTED }]);
+    // The committed display stays the editor's document.
+    expect(state.committed).not.toBe(state.display);
+    expect(scheduler.previewing).toBe(true);
+  });
+
+  it('builds the preview again, all of it, when the form changes or on Recompute', async () => {
+    const evaluator = new ReportingEvaluator();
+    const scheduler = await previewing(evaluator);
+    scheduler.stop();
+    await new Promise((r) => setTimeout(r, 0));
+    await evaluator.finish();
+    scheduler.recompute();
+    expect(rollbackOf(evaluator.calls.at(-1)?.doc)).toEqual({ end: {} });
+    expect(JSON.stringify(evaluator.calls.at(-1)?.doc)).toContain('2 mm');
+    await evaluator.finish();
+    expect(scheduler.store.getState()).toMatchObject({ stopped: null, candidate: true });
+    expect(scheduler.store.getState().display?.pauses).toEqual([]);
+
+    evaluator.building('feat_new', 'Shell 1');
+    scheduler.setPreview(withShell('1 mm'));
+    const asked = evaluator.calls.at(-1);
+    expect(JSON.stringify(asked?.doc)).toContain('1 mm');
+    expect(rollbackOf(asked?.doc)).toEqual({ end: {} });
+  });
+
+  it('offers no Stop for a preview nothing wants any more', async () => {
+    const evaluator = new ReportingEvaluator();
+    const scheduler = await previewing(evaluator);
+    // Cancel: the panel lets go without writing the feature.
+    scheduler.setBefore(null);
+    scheduler.setPreview(null);
     expect(scheduler.store.getState().stoppable).toBe(false);
     expect(scheduler.stop()).toBe(false);
-    expect(evaluator.restarts).toBe(0);
   });
 });
 
@@ -1127,8 +1193,8 @@ describe('Stop after OK on a preview that still builds', () => {
     scheduler.setBefore({ part: 'part_1', feature: 'feat_new' });
     scheduler.setPreview({ ...withShell });
     evaluator.building('feat_new', 'Shell 1');
-    // While the panel is open its preview offers no Stop.
-    expect(scheduler.store.getState().stoppable).toBe(false);
+    // While the panel is open its preview offers Stop as well.
+    expect(scheduler.store.getState().stoppable).toBe(true);
     // OK: the editor's document holds the feature as the preview builds it, and the panel lets go.
     scheduler.request(withShell, 2);
     scheduler.setBefore(null);

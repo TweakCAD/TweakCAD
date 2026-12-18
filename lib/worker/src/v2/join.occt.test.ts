@@ -8,9 +8,10 @@ import { dirname, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { make_gcs_wrapper, type GcsWrapper } from '@salusoft89/planegcs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { OcctKernel } from 'occt-wasm';
+import { BooleanOp, OcctKernel, type BooleanOpOptions, type EvolutionData, type ShapeHandle } from 'occt-wasm';
 import { saveDocument } from '@tweakcad/editor';
 import type { Json } from './context';
+import { DocBuilder } from './docBuilder';
 import { evaluateDocument } from './evaluate';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -44,5 +45,57 @@ describe('joining many bodies', () => {
     } finally {
       ev.adapter.dispose();
     }
+  });
+});
+
+describe('the check that a join lost no body', () => {
+  /** A 40 × 40 × 10 block, and a 10 × 10 × 10 block at `x` joined onto it. */
+  const blocks = (x: number): Json => {
+    const d = new DocBuilder();
+    const big = d.sketch('xy', (s) => s.rect(0, 0, 40, 40));
+    d.extrude({ sketch: big.feature, profiles: [big.region([1, 1])], sides: [{ distance: '10 mm' }] });
+    const small = d.sketch('xy', (s) => s.rect(x, 15, 10, 10));
+    d.extrude({
+      sketch: small.feature,
+      profiles: [small.region([x + 1, 16])],
+      sides: [{ distance: '10 mm' }],
+      op: 'join',
+    });
+    return d.document();
+  };
+  /** Evaluates `doc` with the kernel's fuse as `fuse` gives it, counting the volumes measured. */
+  const evaluated = (
+    doc: Json,
+    fuse?: (args: ShapeHandle[], tools: ShapeHandle[], options?: BooleanOpOptions) => EvolutionData,
+  ) => {
+    const own = { booleanOp: k.booleanOp.bind(k), getVolume: k.getVolume.bind(k) };
+    let measured = 0;
+    if (fuse)
+      k.booleanOp = (op, args, tools, options) =>
+        op === BooleanOp.Fuse ? fuse(args, tools, options) : own.booleanOp(op, args, tools, options);
+    k.getVolume = (h) => (measured++, own.getVolume(h));
+    try {
+      const ev = evaluateDocument(doc, k, { solver: gcs });
+      ev.adapter.dispose();
+      return { pauses: ev.pauses.map((p) => p.message), measured };
+    } finally {
+      Object.assign(k, own);
+    }
+  };
+
+  it('measures no volume where every body keeps a face in the union', () => {
+    expect(evaluated(blocks(35))).toEqual({ pauses: [], measured: 0 });
+  });
+
+  it('measures, and builds, where a body is swallowed whole', () => {
+    const { pauses, measured } = evaluated(blocks(15));
+    expect(pauses).toEqual([]);
+    expect(measured).toBeGreaterThan(0);
+  });
+
+  it('pauses where the union leaves a body out', () => {
+    // The kernel's result holds the small block alone: the block it was joined onto is lost, its every face gone.
+    const lost = evaluated(blocks(15), (args, tools, options) => k.booleanOp(BooleanOp.Common, args, tools, options));
+    expect(lost.pauses).toEqual(['the kernel lost a body joining these']);
   });
 });

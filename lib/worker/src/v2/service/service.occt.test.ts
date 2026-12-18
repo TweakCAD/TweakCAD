@@ -520,7 +520,17 @@ describe('a feature that leaves several solids in one shape', { timeout: 60_000 
     expect(hiding(d, joined, picked).visible).toBe(false);
     // Hide on the joined body, as the app writes it: its own identity and each merged into it.
     const body = service.evaluate(joined).definitions[0]!.bodies[0]!;
-    const pick = service.pick({ key: body.key }, { merged: true }) as PickedEntity;
+    // The body's volume is measured once, for its own record and the one merged into it.
+    let measured = 0;
+    const own = k.getVolume.bind(k);
+    k.getVolume = (h) => (measured++, own(h));
+    let pick: PickedEntity;
+    try {
+      pick = service.pick({ key: body.key }, { merged: true }) as PickedEntity;
+    } finally {
+      k.getVolume = own;
+    }
+    expect(measured).toBe(1);
     expect(pick.merged).toHaveLength(1);
     expect(hiding(d, joined, [pick, ...pick.merged!]).visible).toBe(false);
     // Each merged identity's reference names the joined body itself.
@@ -1778,5 +1788,30 @@ describe('releasing shapes', { timeout: 60_000 }, () => {
     } finally {
       own.release();
     }
+  });
+});
+
+describe('volumes measured once', { timeout: 60_000 }, () => {
+  it("lets a preview of a cut take the body's volume from the build before it", () => {
+    // A square with a hole cut through it: the cut measures the body it leaves, to tell that it took some away.
+    const d = new DocBuilder();
+    const square = d.sketch('xy', (x) => x.rect(0, 0, 20, 20));
+    d.extrude({ sketch: square.feature, profiles: [square.region([1, 1])], sides: [{ distance: '10 mm' }] });
+    const first = d.sketch('xy', (x) => x.rect(12, 12, 4, 4));
+    d.extrude({ sketch: first.feature, profiles: [first.region([13, 13])], sides: [{ distance: '10 mm' }], op: 'cut' });
+    expect(service.evaluate(d.document()).pauses).toEqual([]);
+    // A panel previews a second cut through it.
+    const hole = d.sketch('xy', (x) => x.rect(4, 4, 4, 4));
+    d.extrude({ sketch: hole.feature, profiles: [hole.region([5, 5])], sides: [{ distance: '10 mm' }], op: 'cut' });
+    let measured = 0;
+    const own = k.getVolume.bind(k);
+    k.getVolume = (h) => (measured++, own(h));
+    try {
+      expect(service.evaluate(d.document(), { preview: true }).pauses).toEqual([]);
+    } finally {
+      k.getVolume = own;
+    }
+    // Only the cut's result is measured, to tell that the cut took some away.
+    expect(measured).toBe(1);
   });
 });

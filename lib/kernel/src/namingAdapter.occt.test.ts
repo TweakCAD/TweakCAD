@@ -1728,3 +1728,51 @@ describe('the normal side of a point', () => {
     expect(signs).toBeGreaterThan(0);
   });
 });
+
+describe('volumes', () => {
+  /** Runs `body` counting the kernel's volume measures. */
+  const counting = (body: () => void): number => {
+    let n = 0;
+    const own = k.getVolume.bind(k);
+    k.getVolume = (h: ShapeHandle) => (n++, own(h));
+    try {
+      body();
+    } finally {
+      k.getVolume = own;
+    }
+    return n;
+  };
+
+  it('measures a body once, however often it is asked for', () => {
+    const a = start();
+    const ref = a.addShape(box(0, 0, 0, 10, 20, 30));
+    const [solid] = a.topology(ref).solids;
+    const measures = counting(() => {
+      expect(a.measures(solid!.solid).volume).toBeCloseTo(6000, 6);
+      expect(a.measures(solid!.solid).volume).toBeCloseTo(6000, 6);
+    });
+    expect(measures).toBe(1);
+  });
+
+  it("takes a shape's volume measured before it was registered as its one solid's", () => {
+    const a = start();
+    const shape = k.makeCompound([box(0, 0, 0, 10, 20, 30)]);
+    const measures = counting(() => {
+      expect(a.volume(shape)).toBeCloseTo(6000, 6);
+      const [solid] = a.topology(a.addShape(shape)).solids;
+      expect(a.measures(solid!.solid).volume).toBeCloseTo(6000, 6);
+    });
+    expect(measures).toBe(1);
+  });
+
+  it('measures each solid of a shape that holds several', () => {
+    const a = start();
+    const shape = k.makeCompound([box(0, 0, 0, 10, 10, 10), box(20, 0, 0, 10, 10, 20)]);
+    const measures = counting(() => {
+      expect(a.volume(shape)).toBeCloseTo(3000, 6);
+      const volumes = a.topology(a.addShape(shape)).solids.map((s) => a.measures(s.solid).volume);
+      expect(volumes).toEqual([expect.closeTo(1000, 6), expect.closeTo(2000, 6)]);
+    });
+    expect(measures).toBe(3);
+  });
+});
