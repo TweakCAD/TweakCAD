@@ -23,6 +23,7 @@ import { assemblyOf, driveOutcome, positionRow, rowsOf } from './assembly';
 import { activatePosition } from './commands';
 import { animateJoint, animationFrames, animationStep, driveFrom, othersOf, shownPose } from './jointActions';
 import { assemblyDisplay } from './focus';
+import { drivenState, followLink, ownLink } from './relations';
 import { candidateOf, commitSolved, shownDisplay } from './commit';
 import { parametersOf, setParameterText } from '../parameters';
 import { Docs } from '@tweakcad/worker/src/v2/assemblyDocs';
@@ -322,6 +323,48 @@ describe('Drive Joint', { timeout: 180_000 }, () => {
       message: 'Cylindrical 1 cannot reach 0 mm, 90°: Screw 1 ties its slide to its turn another way',
     });
     expect(stateOf(s, assembly, cylindrical).tz).toBeCloseTo(-20, 6);
+  });
+
+  it('drives a screw by any turn the panel takes, its linked slide written exactly where the field rounds it', async () => {
+    const d = new Docs(7);
+    const frame = d.part('Frame');
+    const plate = frame.box('40 mm', '40 mm', '10 mm');
+    const bolt = d.part('Bolt');
+    const shank = bolt.box('6 mm', '6 mm', '40 mm');
+    const a = d.assembly('Screw');
+    const base = a.instance({ part: { id: frame.id } }, { grounded: true });
+    const screw = a.instance({ part: { id: bolt.id } }, { at: [50, 0, 0] });
+    const top = a.origin(d.planeFrame(d.faceThrough(base, plate, '+z')));
+    const foot = a.origin(d.planeFrame(d.faceThrough(screw, shank, '-z'), { flip: true }));
+    const cylindrical = a.joint('cylindrical', top, foot);
+    // An M8 nut's lead: most turns give a slide with more decimals than the field shows.
+    a.relation('screw', [cylindrical], '1.25 [mm/deg] / 360');
+    const { s, assembly } = await openedWith(d.document({ assembly: { id: a.id } }));
+    const link = ownLink(s.editor.document, assembly, cylindrical);
+    if (!link) throw new Error('no screw link');
+    // As the Drive panel takes them: a value typed, the linked one following in its field, then the state written.
+    const typed = async (dof: string, text: string) => {
+      const { values, derived } = followLink({ rz: '0', tz: '0' }, link, dof, text);
+      const written = drivenState(values, link, derived);
+      if (!('state' in written)) throw new Error(`no number: ${written.wrong}`);
+      return {
+        shown: values,
+        out: await commitSolved(s, 'Drive', driveCommands(cylindrical, written.state), () => true, {
+          drive: driveOf(s, assembly, cylindrical),
+        }),
+      };
+    };
+    for (const rz of [1470, 100, 1440]) {
+      const { shown, out } = await typed('rz', String(rz));
+      expect(out).toEqual({ ok: true });
+      expect(shown.tz).toBe(String(Math.round(((1.25 * rz) / 360) * 1e6) / 1e6));
+      expect(stateOf(s, assembly, cylindrical).rz).toBe(rz);
+      expect(stateOf(s, assembly, cylindrical).tz).toBe((1.25 / 360) * rz);
+    }
+    // A slide typed: the turn follows it exactly.
+    const { out } = await typed('tz', '0.7');
+    expect(out).toEqual({ ok: true });
+    expect(stateOf(s, assembly, cylindrical).rz).toBeCloseTo((0.7 * 360) / 1.25, 9);
   });
 
   it("drives and animates a four-bar's crank to every angle whose pose closes, across its dead zone", async () => {
