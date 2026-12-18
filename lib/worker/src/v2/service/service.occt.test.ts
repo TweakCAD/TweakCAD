@@ -450,7 +450,7 @@ describe('a feature that leaves several solids in one shape', { timeout: 60_000 
     expect(hiding(d, joined, picked).visible).toBe(false);
     // Hide on the joined body, as the app writes it: its own identity and each merged into it.
     const body = service.evaluate(joined).definitions[0]!.bodies[0]!;
-    // The join measured the body it made, so its records measure no volume again.
+    // The body's volume is measured once, for its own record and the one merged into it.
     let measured = 0;
     const own = k.getVolume.bind(k);
     k.getVolume = (h) => (measured++, own(h));
@@ -460,7 +460,7 @@ describe('a feature that leaves several solids in one shape', { timeout: 60_000 
     } finally {
       k.getVolume = own;
     }
-    expect(measured).toBe(0);
+    expect(measured).toBe(1);
     expect(pick.merged).toHaveLength(1);
     expect(hiding(d, joined, [pick, ...pick.merged!]).visible).toBe(false);
     // Each merged identity's reference names the joined body itself.
@@ -1723,14 +1723,14 @@ describe('releasing shapes', { timeout: 60_000 }, () => {
 
 describe('volumes measured once', { timeout: 60_000 }, () => {
   it("lets a preview of a cut take the body's volume from the build before it", () => {
-    // A square and a bar joined onto it: the join measures the body it makes.
+    // A square with a hole cut through it: the cut measures the body it leaves, to tell that it took some away.
     const d = new DocBuilder();
     const square = d.sketch('xy', (x) => x.rect(0, 0, 20, 20));
     d.extrude({ sketch: square.feature, profiles: [square.region([1, 1])], sides: [{ distance: '10 mm' }] });
-    const bar = d.sketch('xy', (x) => x.rect(10, 5, 30, 10));
-    d.extrude({ sketch: bar.feature, profiles: [bar.region([25, 8])], sides: [{ distance: '10 mm' }], op: 'join' });
+    const first = d.sketch('xy', (x) => x.rect(12, 12, 4, 4));
+    d.extrude({ sketch: first.feature, profiles: [first.region([13, 13])], sides: [{ distance: '10 mm' }], op: 'cut' });
     expect(service.evaluate(d.document()).pauses).toEqual([]);
-    // A panel previews a cut through the joined body.
+    // A panel previews a second cut through it.
     const hole = d.sketch('xy', (x) => x.rect(4, 4, 4, 4));
     d.extrude({ sketch: hole.feature, profiles: [hole.region([5, 5])], sides: [{ distance: '10 mm' }], op: 'cut' });
     let measured = 0;
