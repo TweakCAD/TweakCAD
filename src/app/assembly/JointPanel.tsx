@@ -3,7 +3,9 @@
  * join (a flat face's centre, a round face's axis, a sphere's centre, a
  * round edge's centre, a straight edge's midpoint, a vertex, or a default
  * plane of the assembly), an offset and angle between them, and limits per degree of
- * freedom; a rigid joint as built takes the two components only. The
+ * freedom; a rigid joint as built takes the two components only. Under an
+ * axis end it says where the end sits along its axis: at its face's centre
+ * of mass, which moves as the face grows. The
  * preview shows the second instance moved onto the first; OK
  * writes both joint origins and the joint, with the pose it solves to. Opened
  * on an existing joint (Edit Joint), it reads the joint back and rewrites
@@ -16,6 +18,7 @@ import { useClicks, usePicking } from '../modeling/usePanel';
 import {
   Actions,
   Check,
+  Detail,
   ErrorLine,
   ExprField,
   Note,
@@ -38,6 +41,7 @@ import {
 } from './assembly';
 import {
   asBuiltOffset,
+  axisPlace,
   builtOffset,
   componentEnd,
   fitEnds,
@@ -47,6 +51,7 @@ import {
   jointEnd,
   newJointForm,
   readJoint,
+  type JointEnd,
   type JointForm,
 } from './joints';
 import { useAssemblyPanel, type AssemblyPanelSpec } from './usePanel';
@@ -114,6 +119,23 @@ export function JointPanel(props: PanelProps) {
     });
   });
 
+  // Where each axis end sits along its axis, which nothing else shows: it moves as its face grows.
+  const [places, setPlaces] = useState<{ a: string | null; b: string | null }>({ a: null, b: null });
+  const [endA, endB] = [panel?.form.a ?? null, panel?.form.b ?? null];
+  useEffect(() => {
+    if (!panel) return;
+    let live = true;
+    const of = (end: JointEnd | null) => (end ? axisPlace(services, panel.assembly, end) : Promise.resolve(null));
+    void Promise.all([of(endA), of(endB)]).then(([a, b]) => {
+      if (live) setPlaces({ a, b });
+    });
+    return () => {
+      live = false;
+    };
+    // Worked out again only when an end changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [endA, endB]);
+
   // As built: once both ends are picked, the second end's offset is worked out from where the parts stand.
   const pending = panel?.form.asBuilt && panel.form.a && panel.form.b && !builtOffset(panel.form) ? panel.form : null;
   useEffect(() => {
@@ -168,6 +190,7 @@ export function JointPanel(props: PanelProps) {
         onRemove={() => panel.update({ a: null })}
         empty={whole ? 'Click a component' : 'Click a face, an edge or a vertex'}
       />
+      <Detail text={form.a ? places.a : null} />
       <PickList
         label="Component 2"
         single
@@ -177,6 +200,7 @@ export function JointPanel(props: PanelProps) {
         onRemove={() => panel.update({ b: null })}
         empty={whole ? 'Click a component' : 'Click where it joins the first'}
       />
+      <Detail text={form.b ? places.b : null} />
       {/* What a click could not take is said beside the picks, where the eye is. */}
       <Note message={hint} />
       <Check label="As built" checked={!!form.asBuilt} onChange={(asBuilt) => refit({ asBuilt })} />

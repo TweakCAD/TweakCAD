@@ -2,8 +2,13 @@ import { child } from './diagnostics';
 import { registerFeatureType } from './features';
 import type { Json, Reader } from './reader';
 import { readReference } from './references';
-import { LENGTH, RATIO, value, type InputContext } from './shapes';
+import { FLAG, LENGTH, RATIO, value, type InputContext } from './shapes';
 import type { Scope, ValueIndex } from './values';
+
+/** A set's `chain` flag: absent, a blend carries on along its edges' tangent chains. */
+export function readChain(c: InputContext, set: Json, path: string): void {
+  if (set.chain !== undefined) value(c, set.chain, child(path, 'chain'), FLAG);
+}
 
 /** Target set (7.3): a set of edge and face references. */
 export function readTargets(c: InputContext, v: unknown, path: string): void {
@@ -42,9 +47,10 @@ export function readFilletInputs(r: Reader, values: ValueIndex, inputs: Json, pa
   if (o.sets.length === 0) r.diagnostics.refuse('bad-value', sets, 'a fillet has at least one set');
   o.sets.forEach((set, i) => {
     const at = child(sets, i);
-    const s = r.object(set, at, { required: ['targets', 'radius', 'setback'] });
+    const s = r.object(set, at, { required: ['targets', 'radius', 'setback'], optional: ['chain'] });
     if (!s) return;
     readTargets(c, s.targets, child(at, 'targets'));
+    readChain(c, s, at);
     readRadius(c, s.radius, child(at, 'radius'));
     value(c, s.setback, child(at, 'setback'), LENGTH);
   });

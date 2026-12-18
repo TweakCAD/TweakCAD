@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { Editor, seededIds, type Json } from '@tweakcad/editor';
 import { standardDocument } from '../../../lib/editor/src/testDocs';
 import { tangentChainSetting } from './BlendPanels';
-import { BLEND_SIZE, buildChamfer, flipChamfer, newChamferForm, newFilletForm, readChamfer } from './blends';
+import {
+  BLEND_SIZE,
+  buildChamfer,
+  buildFillet,
+  flipChamfer,
+  newChamferForm,
+  newFilletForm,
+  readChamfer,
+  readFillet,
+} from './blends';
 import {
   buildShell,
   newShellForm,
@@ -53,6 +62,30 @@ describe('Fillet and Chamfer', () => {
     expect(exprText(size(built(true)).flipped)).toBe('true');
     expect(readChamfer(editor.document, ids.part, built(true))?.flipped).toBe(true);
     expect(readChamfer(editor.document, ids.part, built(false))?.flipped).toBe(false);
+  });
+
+  it('write Tangent chain off on the set, leave it out when on, and read it back', () => {
+    const { doc, ids } = standardDocument();
+    const editor = new Editor(doc, { ids: seededIds(3) });
+    const target = { part: ids.part, feature: editor.newId('feat'), name: 'Blend 1' };
+    const slots = () => new ValueSlots(() => editor.newId('val'));
+    const inputsOf = (b: ReturnType<typeof buildFillet>) => {
+      if (!b.ok) throw new Error(b.message);
+      return b.inputs;
+    };
+    const fillet = (chain: boolean) =>
+      inputsOf(buildFillet(editor.document, target, { ...newFilletForm(), targets: [edge], chain }, slots()));
+    const chamfer = (chain: boolean) =>
+      inputsOf(buildChamfer(editor.document, target, { ...newChamferForm(), targets: [edge], chain }, slots()));
+    for (const [build, read] of [
+      [fillet, readFillet],
+      [chamfer, readChamfer],
+    ] as const) {
+      expect('chain' in (at(build(true), 'sets', 0) as Json)).toBe(false);
+      expect(exprText(at(build(false), 'sets', 0, 'chain'))).toBe('false');
+      expect(read(editor.document, ids.part, build(false))?.chain).toBe(false);
+      expect(read(editor.document, ids.part, build(true))?.chain).toBe(true);
+    }
   });
 });
 

@@ -42,14 +42,14 @@ import { H } from '../theme/hues';
 const FILLET: PanelSpec<FilletForm> = {
   type: 'core.fillet',
   baseName: 'Fillet',
-  create: newFilletForm,
+  create: () => ({ ...newFilletForm(), chain: tangentChainSetting.on }),
   read: readFillet,
   build: buildFillet,
 };
 const CHAMFER: PanelSpec<ChamferForm> = {
   type: 'core.chamfer',
   baseName: 'Chamfer',
-  create: newChamferForm,
+  create: () => ({ ...newChamferForm(), chain: tangentChainSetting.on }),
   read: readChamfer,
   build: buildChamfer,
 };
@@ -96,16 +96,22 @@ export async function toggleTargets(
   };
 }
 
-/** The Tangent chain setting both panels share, kept from one opening to the next; on until it is turned off. */
+/**
+ * The Tangent chain setting a new fillet or chamfer starts with, kept from one
+ * opening to the next; on until it is turned off. An edited one shows its own.
+ */
 export const tangentChainSetting = { on: true };
 
 /** The edge picking both panels share. */
-function useTargets<F extends { targets: PickedRef[] }>(props: PanelProps, panel: FeaturePanel<F> | null) {
+function useTargets<F extends { targets: PickedRef[]; chain: boolean }>(
+  props: PanelProps,
+  panel: FeaturePanel<F> | null,
+) {
   const { services, viewport } = props;
-  const [chain, setChainState] = useState(tangentChainSetting.on);
+  const chain = panel?.form.chain ?? tangentChainSetting.on;
   const setChain = (on: boolean) => {
     tangentChainSetting.on = on;
-    setChainState(on);
+    panel?.update({ chain: on } as Partial<F>);
   };
   const [hint, setHint] = useState<string | null>(null);
   usePicking(services, { kinds: ['edge', 'face'], standardPlanes: false });

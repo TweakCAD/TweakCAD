@@ -578,14 +578,21 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
     }
   }
   // A drive the loop cannot close leaves its joints where they stood, which hold: only a motion link it pulls
-  // against pauses, which names the reason.
+  // against pauses, which names the reason. Otherwise each joint left open says by how much, and limits are named
+  // only where they are what keeps the loop open: each joint whose limits do pauses too.
+  const limitedBy = new Set(solved.limitedBy);
   for (const unsatisfied of solved.unsatisfied) {
-    if (driving && joints.some((j) => j.id === unsatisfied)) continue;
+    const joint = joints.some((j) => j.id === unsatisfied);
+    if (driving && joint) continue;
     ev.pauses.push({
       feature: unsatisfied,
-      message: 'the joints cannot all hold: the loop does not close within its limits',
+      message: openMessage(solved.open[unsatisfied], joint, limitedBy.has(unsatisfied), limitedBy.size > 0),
     });
   }
+  if (!driving && solved.unsatisfied.some((u) => joints.some((j) => j.id === u)))
+    for (const id of limitedBy)
+      if (!solved.unsatisfied.includes(id))
+        ev.pauses.push({ feature: id, message: 'its limits keep the loop from closing' });
   ordered.forEach((n, i) => {
     n.placement = solved.placements[i] as Rigid;
   });
@@ -754,3 +761,37 @@ export function evaluateAssemblies(ev: Evaluation, doc: Json): void {
 }
 
 registerAssemblyBuilder(buildAssembly);
+
+/** A length or an angle as a pause says it: three significant figures, a vanishing one as under a thousandth. */
+const amount = (v: number, unit: string) =>
+  v < 0.001 ? `less than 0.001${unit}` : `${Number(v.toPrecision(3))}${unit}`;
+
+/**
+ * Why a joint or motion link left open pauses, in its own words: how far its
+ * ends stay apart and turned, and whether limits are what keep the loop open
+ * (`own`: its own; `limited`: some joint's).
+ */
+export function openMessage(
+  gap: { distance: number; angle: number } | undefined,
+  joint: boolean,
+  own: boolean,
+  limited: boolean,
+): string {
+  const { distance = 0, angle = 0 } = gap ?? {};
+  const parts = [
+    ...(distance > 1e-9 ? [`${amount(distance, ' mm')}${joint ? ' apart' : ''}`] : []),
+    ...(angle > 1e-9 ? [joint ? `turned ${amount(angle, '°')}` : amount(angle, '°')] : []),
+  ];
+  const by =
+    parts.length === 0
+      ? ''
+      : joint
+        ? `: its ends stay ${parts.join(' and ')}`
+        : `: its second joint stays ${parts.join(' and ')} off it`;
+  if (!joint)
+    return limited
+      ? `the motion link holds only past a joint's limits${by}`
+      : `the loop does not close with the motion link${by}`;
+  if (own) return `its limits keep the loop from closing${by}`;
+  return limited ? `the loop closes only past another joint's limits${by}` : `the loop does not close${by}`;
+}

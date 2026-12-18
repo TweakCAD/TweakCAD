@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { make_gcs_wrapper, type GcsWrapper } from '@salusoft89/planegcs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { OcctKernel } from 'occt-wasm';
-import { indexItem, isNameHash, readDocument, type EntityRecord } from '@tweakcad/format';
+import { describeEntity, indexItem, isNameHash, readDocument, resolve, type EntityRecord } from '@tweakcad/format';
 import { DocBuilder } from '../docBuilder';
 import { Docs, instancePath, pathOf } from '../assemblyDocs';
 import { BASE, attachmentModels } from '../attachmentDocs';
@@ -414,6 +414,76 @@ describe('a feature that leaves several solids in one shape', { timeout: 60_000 
     expect(triangles(service.exportFile('stl', { part: d.partId }, { bodies: [shownRight.key] }))).toBe(
       right.mesh.indices.length / 3,
     );
+  });
+
+  it('splits a bar with a round cut into two bodies, each with its own row, colour and Hide', () => {
+    const d = new DocBuilder();
+    const bar = d.sketch('xy', (x) => x.rect(-20, -2, 40, 4));
+    d.extrude({ sketch: bar.feature, profiles: [bar.region([0, 0])], sides: [{ distance: '4 mm' }] });
+    const hole = d.sketch('xy', (x) => x.circle(0, 0, 5), -1);
+    const cut = d.extrude({
+      sketch: hole.feature,
+      profiles: [hole.region([0, 0])],
+      sides: [{ distance: '6 mm' }],
+      op: 'cut',
+    });
+    const doc = d.document();
+    const timeline = (doc.parts as Json[])[0]!.timeline as Json[];
+    const suppressCut = (on: boolean) => {
+      ((timeline.find((f) => f.id === cut)!.suppressed as Json).def as Json).expr = {
+        grammar: 1,
+        refs: {},
+        text: `${on}`,
+      };
+    };
+    // The bar is coloured before the cut splits it.
+    suppressCut(true);
+    const whole = service.evaluate(structuredClone(doc)).definitions[0]!.bodies;
+    expect(whole).toHaveLength(1);
+    colour(d, doc, service.pick({ key: whole[0]!.key }) as PickedEntity, '#ff8000');
+    suppressCut(false);
+    readsClean(doc);
+
+    const pieces = service.evaluate(structuredClone(doc)).definitions[0]!.bodies;
+    expect(pieces).toHaveLength(2);
+    expect(new Set(pieces.map((b) => b.id)).size).toBe(2);
+    expect(new Set(pieces.map((b) => b.name)).size).toBe(2);
+    expect(pieces.map((b) => b.color)).toEqual(['#ff8000', '#ff8000']);
+    const right = pieces.find((b) => minX(b.mesh.positions) > 0)!;
+    const left = pieces.find((b) => b !== right)!;
+    const picked = service.pick({ key: right.key }) as PickedEntity;
+    expect(((picked.reference.entity as EntityRecord).branch[0] as { piece?: number }).piece).toBe(2);
+
+    const part = (doc.parts as Json[])[0]!;
+    (part.attributes as Json[]).push({
+      id: d.id('attr'),
+      target: picked.reference,
+      properties: { visible: d.val('false') },
+    });
+    Object.assign(doc.names as Json, picked.names);
+    readsClean(doc);
+    const shown = service.evaluate(structuredClone(doc)).definitions[0]!.bodies;
+    expect(shown.find((b) => b.id === left.id)!.visible).toBe(true);
+    expect(shown.find((b) => b.id === right.id)!.visible).toBe(false);
+
+    // A record written before pieces were numbered (n 2, both pieces one
+    // identity) resolves as it did: its geometry decides, and without one it asks.
+    const record = picked.reference.entity as EntityRecord;
+    const ev = evaluateDocument(structuredClone(doc), k);
+    const state = ev.parts.get(d.partId)!.state;
+    const rightBody = [...state.bodies.keys()].map((key) => state.get(key)!).find((e) => e.branch[0]?.piece === 2)!;
+    const old: EntityRecord = {
+      ...record,
+      branch: record.branch.map(({ split, side }) => ({ split, side })),
+      n: 2,
+      snapshot: { ...record.snapshot, geometry: describeEntity(rightBody, ev.adapter) as never },
+    };
+    const found = resolve(old, state, ev.adapter);
+    expect(found.outcome === 'same' && found.entities).toEqual([rightBody]);
+    const summary = { ...old.snapshot };
+    delete summary.geometry;
+    expect(resolve({ ...old, snapshot: summary }, state, ev.adapter).outcome).toBe('ask');
+    ev.adapter.dispose();
   });
 
   /** `doc` with a `visible: false` attribute on each of `targets`, and its one body. */

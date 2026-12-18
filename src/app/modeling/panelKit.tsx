@@ -434,6 +434,11 @@ export function Note({ message }: { message: string | null }) {
   return message ? <div style={styles.note}>{message}</div> : null;
 }
 
+/** A plain line of fact about the row above it, not a warning: how a pick stands. */
+export function Detail({ text }: { text: string | null }) {
+  return text ? <div style={styles.detail}>{text}</div> : null;
+}
+
 /**
  * Cancel and OK. With `blocked` (why the input is not valid yet) OK is
  * disabled and its tooltip says why; otherwise the tooltip is `okTitle`.
@@ -580,6 +585,7 @@ export const styles: Record<string, React.CSSProperties> = {
   },
   error: { fontSize: 11, color: T.danger, padding: '0 12px 4px' },
   note: { fontSize: 11, color: T.warningText, padding: '0 12px 4px' },
+  detail: { fontSize: 11, color: T.textMuted, padding: '0 12px 4px' },
   toggleGroup: { display: 'flex', gap: 2, flex: 1, justifyContent: 'flex-end', flexWrap: 'wrap' },
   toggleBtn: {
     display: 'inline-flex',

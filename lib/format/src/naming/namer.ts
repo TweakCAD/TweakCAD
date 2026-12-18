@@ -32,6 +32,9 @@ import {
 import { checkShapeMap, readShapeMap, type ShapeMapJson } from './shapeMap';
 import { NamedState, type NamedEntity } from './state';
 
+/** Sample-point coordinates closer than this (mm) do not order tied pieces; the next coordinate does (9.4). */
+const PLACE = 1e-7;
+
 /** A situation the spec resolves by pausing the feature (9.6). */
 export class NamingPause extends Error {
   constructor(message: string) {
@@ -202,6 +205,42 @@ export function startFeature(
     return out.sort((a, b) => (a.of < b.of ? -1 : a.of > b.of ? 1 : 0));
   };
 
+  /**
+   * Pieces of one division that tie on every side entry, numbered by their
+   * sample points: by x, then y, then z, in the part frame (9.4). Only those
+   * among `pieces` with an entry for this feature and no number take part.
+   */
+  const numberTies = (pieces: Iterable<NamedEntity>): NamedEntity[] => {
+    const groups = new Map<string, NamedEntity[]>();
+    for (const e of pieces) {
+      const entry = e.branch.find((b) => b.split === feature);
+      if (!entry || entry.piece !== undefined) continue;
+      const others = e.branch.filter((b) => b.split !== feature);
+      const tie = canonicalize([e.kind, finest(e.ladder), others, entry.side] as unknown as JsonValue);
+      groups.set(tie, [...(groups.get(tie) ?? []), e]);
+    }
+    const out: NamedEntity[] = [];
+    for (const group of groups.values()) {
+      if (group.length < 2) continue;
+      const placed = group.map((e) => {
+        const point = facts.samplePoint(e.key);
+        if (point === null) throw new NamingPause(`no sample point inside sub-shape ${e.key}`);
+        return { e, point };
+      });
+      placed.sort((a, b) => {
+        for (let i = 0; i < 3; i++) {
+          const d = (a.point[i] as number) - (b.point[i] as number);
+          if (Math.abs(d) > PLACE) return d;
+        }
+        return 0;
+      });
+      placed.forEach(({ e }, i) =>
+        out.push({ ...e, branch: e.branch.map((b) => (b.split === feature ? { ...b, piece: i + 1 } : b)) }),
+      );
+    }
+    return out;
+  };
+
   const withBranch = (e: NamedEntity, entry: BranchEntry): NamedEntity => ({
     ...e,
     branch: [...e.branch.filter((b) => b.split !== feature), entry],
@@ -330,6 +369,7 @@ export function startFeature(
           named.set(f, withBranch(e, { split: feature, side: sides(f, dividers(), test) }));
         }
       }
+      for (const e of numberTies(named.values())) named.set(e.key, e);
       if ([...named.values()].some((e) => e.branch.some((b) => b.split === feature))) splits.add(feature);
 
       for (const [from, to] of history.edges.modified) {
@@ -558,6 +598,9 @@ export function startFeature(
           }
           entities.set(edge.edge, entity);
         }
+        for (const e of numberTies(topology.edges.flatMap((edge) => entities.get(edge.edge) ?? []))) {
+          entities.set(e.key, e);
+        }
 
         for (const v of topology.vertices) {
           const around = [...v.faces, ...v.edges]
@@ -618,6 +661,7 @@ export function startFeature(
         entities.set(outcome.solid, entity);
         bodies.set(outcome.solid, shape);
       }
+      for (const e of numberTies(outcomes.flatMap((o) => entities.get(o.solid) ?? []))) entities.set(e.key, e);
       return new NamedState(entities, bodies, splits, producers);
     },
   };

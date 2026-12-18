@@ -49,10 +49,53 @@ describe('sameReference', () => {
     expect(sameReference(piece(1), ref(['a', 'b'], []))).toBe(true);
   });
 
+  it('tells apart pieces that tie on every side by their numbers, where both have one', () => {
+    const piece = (n?: number) => ({
+      entity: {
+        ...ref(['a', 'b'], []).entity,
+        branch: [{ split: { id: 'cut' }, side: [{ of: 'p', sign: 1 }], ...(n === undefined ? {} : { piece: n }) }],
+      },
+    });
+    expect(sameReference(piece(1), piece(2))).toBe(false);
+    expect(sameReference(piece(2), piece(2))).toBe(true);
+    expect(sameReference(piece(2), piece())).toBe(true);
+  });
+
   it('matches one entity picked twice, whatever its coarser names and snapshot', () => {
     const one = { entity: { ...ref(['x', 'b'], []).entity, snapshot: { area: 1 } } };
     expect(sameReference(one, ref(['y', 'b'], []))).toBe(true);
     expect(sameReference(ref(['a', 'b'], []), ref(['a', 'c'], []))).toBe(false);
+  });
+
+  it('tells apart two edges that share a name, between the same two faces, by their snapshots', () => {
+    const edge = (x: number, n = 2) => ({
+      entity: {
+        ...ref(['a', 'b'], [{ of: 'p', sign: -1 }]).entity,
+        n,
+        snapshot: {
+          curve: 'line',
+          length: 20,
+          midpoint: [x, 10, 0],
+          bbox: [
+            [x, 0, 0],
+            [x, 20, 0],
+          ],
+          geometry: { edge: { closed: false, curve: { line: { start: [x, 0, 0], end: [x, 20, 0] } } } },
+        },
+      },
+    });
+    expect(sameReference(edge(-53.3), edge(14.8))).toBe(false);
+    expect(sameReference(edge(-53.3), edge(-53.3))).toBe(true);
+    // One edge picked twice still matches when the second pick ran the line the other way.
+    const back = edge(-53.3);
+    back.entity.snapshot.geometry.edge.curve.line = { start: [-53.3, 20, 0], end: [-53.3, 0, 0] };
+    expect(sameReference(edge(-53.3), back)).toBe(true);
+    // With a name no other entity shares, the snapshot does not matter.
+    expect(sameReference(edge(-53.3, 1), edge(14.8, 1))).toBe(true);
+
+    const first = { reference: edge(-53.3), label: 'Edge 1' };
+    const second = { reference: edge(14.8), label: 'Edge 2' };
+    expect(toggled([first], second).map((t) => t.label)).toEqual(['Edge 1', 'Edge 2']);
   });
 
   it('lets a target list hold both pieces of a split, and drop just the one clicked again', () => {

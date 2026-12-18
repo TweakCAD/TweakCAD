@@ -23,8 +23,7 @@ import {
   rowsOf,
 } from './assembly';
 import { assemblyDisplay } from './focus';
-import { numberOf } from './joints';
-import { followLink, ownLink, type OwnLink } from './relations';
+import { drivenState, followLink, ownLink, type OwnLink } from './relations';
 import { driveFrom, othersOf, shownPose } from './jointActions';
 import { useAssemblyPanel, type AssemblyPanelSpec } from './usePanel';
 import { useSlice } from '../hooks';
@@ -67,16 +66,13 @@ const SPEC: AssemblyPanelSpec<DriveForm> = {
     };
   },
   build(editor, assembly, form) {
-    const state: Record<string, number> = {};
-    for (const [dof, text] of Object.entries(form.values)) {
-      const n = numberOf(text);
-      if (n === null)
-        return {
-          ok: false,
-          message: `${DOF_LABELS[dof] ?? dof} is a number of ${isTranslation(dof) ? 'mm' : 'degrees'}`,
-        };
-      state[dof] = n;
-    }
+    const typed = drivenState(form.values, form.link, form.derived);
+    if ('wrong' in typed)
+      return {
+        ok: false,
+        message: `${DOF_LABELS[typed.wrong] ?? typed.wrong} is a number of ${isTranslation(typed.wrong) ? 'mm' : 'degrees'}`,
+      };
+    const { state } = typed;
     const asm = assemblyOf(editor.document, assembly);
     // Driven from the pose shown, so the mechanism stays on its branch, and one it cannot reach leaves it there.
     const { from, pose } = form;
@@ -117,7 +113,8 @@ export function DrivePanel(props: PanelProps) {
     if (!form || !update || !assembly || !shown || !shownDoc) return;
     const row = rowsOf(assemblyOf(shownDoc, assembly), 'joints').find((j) => j.id === form.joint);
     const typed = row?.state as Record<string, number> | undefined;
-    const asTyped = Object.entries(form.values).every(([dof, text]) => numberOf(text) === typed?.[dof]);
+    const written = drivenState(form.values, form.link, form.derived);
+    const asTyped = 'state' in written && Object.entries(written.state).every(([dof, v]) => v === typed?.[dof]);
     const outcome = assemblyDisplay(shown, assembly);
     if (!asTyped || outcome?.drive?.joint !== form.joint || !outcome.drive.closed) return;
     const from = outcome.joints[form.joint] ?? {};

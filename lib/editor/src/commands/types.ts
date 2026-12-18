@@ -146,6 +146,11 @@ export type SketchTable = 'points' | 'curves' | 'constraints' | 'text';
  *   count by their glyph contours, a changed one as removed and added back. They come from
  *   the format's detection and matching; absent, the region table is left
  *   as it is and evaluation matches it at the next solve.
+ * - `solvedBefore` is the sketch as it stood before this edit, laid out as
+ *   `solved` is. Given it, a stored region stretch that ended where a curve
+ *   this edit removes crossed is measured up to that crossing, so the pieces
+ *   the curve divided merge back into the region they rejoin (8.3); absent,
+ *   such a stretch counts nothing and the pieces are deleted.
  */
 export interface EditSketch {
   type: 'editSketch';
@@ -158,6 +163,7 @@ export interface EditSketch {
   add?: Partial<Record<SketchTable, Json[]>>;
   update?: { id: string; set?: Json; unset?: string[] }[];
   solved?: SolvedSketch;
+  solvedBefore?: SolvedSketch;
   /** Name-table entries the rows' references use (an external curve's `source`), merged as `writeReference` merges them. */
   names?: Json;
 }

@@ -219,6 +219,31 @@ export function followLink(
   return { values: { ...next, [other]: String(Math.round(follows * 1e6) / 1e6 + 0) }, derived: other };
 }
 
+/**
+ * The state drive values write: each as typed, but the one the link sets
+ * (`derived`), which follows the other exactly, its field showing it
+ * rounded: so the link holds at the state written. `wrong` names a value
+ * that is no number.
+ */
+export function drivenState(
+  values: Record<string, string>,
+  link: OwnLink | null,
+  derived: string | null,
+): { state: Record<string, number> } | { wrong: string } {
+  const state: Record<string, number> = {};
+  for (const [dof, text] of Object.entries(values)) {
+    const n = numberOf(text);
+    if (n === null) return { wrong: dof };
+    state[dof] = n;
+  }
+  if (link && derived) {
+    const n = state[derived === link.slide ? link.turn : link.slide];
+    if (n !== undefined && (derived === link.slide || link.ratio !== 0))
+      state[derived] = derived === link.slide ? link.ratio * n : n / link.ratio;
+  }
+  return { state };
+}
+
 const number = (n: number) => String(Number(n.toPrecision(6)));
 const listed = (names: string[]) =>
   names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] as string}`;

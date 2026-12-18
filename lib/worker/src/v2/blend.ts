@@ -15,7 +15,7 @@ import {
   type ShapeRef,
   type ShapeTopology,
 } from '@tweakcad/format';
-import { FeaturePause, norm, sub, unit, type BuildContext, type Json, type V3 } from './context';
+import { FLAG, FeaturePause, norm, sub, unit, type BuildContext, type Json, type V3 } from './context';
 import { entitiesOf } from './references';
 
 /** Outward normals closer than this along an edge, in radians, make it smooth. */
@@ -27,6 +27,13 @@ export interface TargetEdge<S> {
   size: S;
   /** The faces of its set that stand for this edge. */
   through: readonly ShapeKey[];
+  /** Whether its set's blend carries on along the edge's tangent chain (the set's `chain`). */
+  chain: boolean;
+}
+
+/** A set's `chain` flag; absent, the blend carries on along its edges' tangent chains. */
+export function chainOf(ctx: BuildContext, set: Json): boolean {
+  return set.chain === undefined || ctx.ev.values.literal(set.chain, FLAG) !== false;
 }
 
 function targetEntities(ctx: BuildContext, ref: Json): readonly NamedEntity[] {
@@ -64,15 +71,15 @@ function isSmooth(ctx: BuildContext, edge: ShapeTopology['edges'][number]): bool
  */
 export function targetEdges<S>(
   ctx: BuildContext,
-  sets: readonly { targets: Json; size: S }[],
+  sets: readonly { targets: Json; size: S; chain: boolean }[],
 ): Map<ShapeRef, TargetEdge<S>[]> {
   const { part, ev } = ctx;
   const claimed = new Map<ShapeKey, { set: number; target: TargetEdge<S>; body: ShapeRef }>();
-  sets.forEach(({ targets, size }, set) => {
+  sets.forEach(({ targets, size, chain }, set) => {
     const claim = (edge: ShapeKey, body: ShapeRef, face?: ShapeKey) => {
       const held = claimed.get(edge);
       if (held && held.set !== set) throw new FeaturePause('an edge is in two sets');
-      const target = held?.target ?? { edge, size, through: [] };
+      const target = held?.target ?? { edge, size, through: [], chain };
       claimed.set(edge, {
         set,
         body,
@@ -215,6 +222,36 @@ function touchPause(label: 'fillet' | 'chamfer', edges: readonly ShapeKey[]): Fe
   );
 }
 
+/**
+ * The edges a blend ran along past target edges whose set has `chain` false:
+ * edges the kernel blended that are no target, reached from such a target
+ * through the ends of other edges so blended. The kernel carries a blend on
+ * along every edge tangent to a given one.
+ */
+function pastTargets<S>(
+  ctx: BuildContext,
+  shape: ShapeRef,
+  edges: readonly TargetEdge<S>[],
+  history: OperationHistory,
+): ShapeKey[] {
+  if (edges.every((e) => e.chain)) return [];
+  const targets = new Set(edges.map((e) => e.edge));
+  const extra = new Set([...history.facesFromEdge.keys()].filter((e) => !targets.has(e)));
+  if (extra.size === 0) return [];
+  const ends = new Map(ctx.ev.adapter.topology(shape).edges.map((e) => [e.edge, e.ends]));
+  const reached = new Set<ShapeKey>();
+  const queue = edges.filter((e) => !e.chain).map((e) => e.edge);
+  while (queue.length > 0) {
+    const at = new Set(ends.get(queue.pop() as ShapeKey) ?? []);
+    for (const e of extra) {
+      if (reached.has(e) || !(ends.get(e) ?? []).some((v) => at.has(v))) continue;
+      reached.add(e);
+      queue.push(e);
+    }
+  }
+  return [...reached];
+}
+
 /** Blends and chamfer faces under `role` from their edges, corners from the input vertex (9.4). */
 function outputsOf(
   ctx: BuildContext,
@@ -285,6 +322,14 @@ export function buildBlends<S>(
     }
     if (!k.isValid(evolution.result)) throw new FeaturePause(`the kernel built an invalid shape for this ${label}`);
     const history = adapter.history(evolution, [{ shape, use: 'target' }]);
+    const past = pastTargets(ctx, shape, edges, history);
+    if (past.length > 0) {
+      const one = past.length === 1;
+      throw new FeaturePause(
+        `the ${label} cannot stop where its edges meet ${one ? 'a tangent edge' : `${past.length} tangent edges`}: add ${one ? 'it' : 'them'} to the ${label}, or turn Tangent chain on`,
+        past,
+      );
+    }
     namer.step(history, { outputs: outputsOf(ctx, history, shape, role), dividers: [] });
     outcomes.push(...outcomesOf(ctx, history, shape));
     replaced.push({ from: shape, to: history.result, handle: evolution.result });

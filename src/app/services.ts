@@ -113,6 +113,8 @@ export interface Measures {
   center?: readonly [number, number, number];
   point?: readonly [number, number, number];
   bbox?: readonly [readonly [number, number, number], readonly [number, number, number]];
+  /** A face's vertices. */
+  vertices?: readonly (readonly [number, number, number])[];
 }
 
 export interface AppServices {
