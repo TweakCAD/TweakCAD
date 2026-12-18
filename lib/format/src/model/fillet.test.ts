@@ -140,6 +140,21 @@ describe('core.chamfer', () => {
   });
 });
 
+describe("a blend set's chain flag", () => {
+  it('reads an optional chain on fillet and chamfer sets, and refuses one that is not a flag', () => {
+    const fillet = (chain: string) => ({
+      sets: [{ targets, radius: { constant: { s: val('1 mm') } }, setback: val('0 mm'), chain: val(chain) }],
+    });
+    const chamfer = (chain: string) => ({
+      sets: [{ targets, size: { distance: { d: val('1 mm') } }, chain: val(chain) }],
+    });
+    expect(read('core.fillet', fillet('false')).diagnostics).toEqual([]);
+    expect(read('core.chamfer', chamfer('true')).diagnostics).toEqual([]);
+    expect(refused(read('core.fillet', fillet('1 mm')))).toEqual(['bad-expression /sets/0/chain/def/expr']);
+    expect(refused(read('core.chamfer', chamfer('1 mm')))).toEqual(['bad-expression /sets/0/chain/def/expr']);
+  });
+});
+
 describe('core.shell', () => {
   const shell = (extra: Json) => ({
     bodies: { set: targets.set },

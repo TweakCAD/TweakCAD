@@ -94,6 +94,7 @@ export function planSketchCommit(target: SketchCommitTarget, change: Change): Pl
           attempt,
           solved.inputs,
           solvedSketchOf(solved.inputs, values, externals, glyphs),
+          sketchBefore(target, attempt),
         );
         return { ok: true, command, before: attempt.before ?? [], dof: solved.dof };
       }
@@ -107,6 +108,22 @@ export function planSketchCommit(target: SketchCommitTarget, change: Change): Pl
     }
     return { ok: false, message: failure ?? 'The sketch does not solve with that', code: 'not-allowed' };
   }
+}
+
+/**
+ * The sketch as stored, which is as last solved, laid out as the solved one
+ * is: where curves crossed before the edit, for the fates of the regions a
+ * removed curve divided. Only an edit that removes or changes rows can take a
+ * crossing away.
+ */
+function sketchBefore(target: SketchCommitTarget, change: Change): ReturnType<typeof solvedSketchOf> {
+  const { doc, stored } = target;
+  if (table(stored, 'regions').length === 0) return null;
+  const changes = [change.remove, change.retire, change.merge, change.update].some((rows) => (rows?.length ?? 0) > 0);
+  if (!changes) return null;
+  const values = new WorkingValues(doc);
+  const glyphs = table(stored, 'text').length === 0 ? [] : (target.glyphs?.(stored, values) ?? null);
+  return solvedSketchOf(stored, values, target.externals ?? [], glyphs);
 }
 
 /** The definitions of the value objects an edit's row updates write, by value id: what the solve and the glyphs read for them. */
@@ -155,6 +172,7 @@ function sketchCommand(
   change: Change,
   solved: Json,
   sketch: ReturnType<typeof solvedSketchOf>,
+  before: ReturnType<typeof solvedSketchOf>,
 ): EditSketch {
   const byId = new Map<string, Json>();
   for (const name of ['points', 'curves', 'constraints'])
@@ -219,6 +237,7 @@ function sketchCommand(
     ...(Object.keys(add).length > 0 ? { add } : {}),
     ...(update.length > 0 ? { update } : {}),
     ...(sketch ? { solved: sketch } : {}),
+    ...(sketch && before ? { solvedBefore: before } : {}),
     ...(change.names ? { names: change.names } : {}),
   };
 }

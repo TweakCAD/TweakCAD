@@ -55,6 +55,7 @@ import {
   type ShapeRef,
   type SubShape,
   type SolvedCurve,
+  recordBranch,
 } from '@tweakcad/format';
 import { HASH_BOUND, NamingAdapter } from '@tweakcad/kernel/src/namingAdapter.ts';
 import {
@@ -1773,7 +1774,7 @@ export class EvaluationService {
       if (finest(ladder) !== alias.hash) continue;
       const record: EntityRecord = {
         id: ladder,
-        branch: alias.branch.map((b) => ({ split: { id: b.split }, side: b.side })),
+        branch: recordBranch(alias.branch),
         side: [],
         nb: { set: [] },
         n: 1,

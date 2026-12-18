@@ -3,6 +3,7 @@
  * colour or a name on a body tells its references apart.
  */
 import type { Json } from '@tweakcad/editor';
+import { diagonal, loadTolerance, matchesSnapshot, type JsonValue, type Vec3 } from '@tweakcad/format';
 
 /** The value at a path of JSON, or undefined. */
 function at(root: unknown, ...path: string[]): unknown {
@@ -20,21 +21,44 @@ function agree(a: unknown, b: unknown): boolean {
   return empty(a) || empty(b) || JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** The side of each split a `branch` list records, by the split's id. */
-function branchSides(branch: unknown): Map<string, string> {
-  const out = new Map<string, string>();
+/** The side of each split a `branch` list records, and the piece number where it has one, by the split's id. */
+function branchSides(branch: unknown): Map<string, { side: string; piece: unknown }> {
+  const out = new Map<string, { side: string; piece: unknown }>();
   if (!Array.isArray(branch)) return out;
-  for (const b of branch as { split?: { id?: unknown }; side?: unknown }[]) {
-    if (typeof b?.split?.id === 'string') out.set(b.split.id, JSON.stringify(b.side ?? []));
+  for (const b of branch as { split?: { id?: unknown }; side?: unknown; piece?: unknown }[]) {
+    if (typeof b?.split?.id === 'string') out.set(b.split.id, { side: JSON.stringify(b.side ?? []), piece: b.piece });
   }
   return out;
 }
 
-/** Whether two `branch` lists put the entity on the same side of every split both record. */
+/**
+ * Whether two `branch` lists put the entity on the same side of every split
+ * both record, and on the same piece where both number one.
+ */
 function sameBranch(a: unknown, b: unknown): boolean {
   const sb = branchSides(b);
-  for (const [split, side] of branchSides(a)) if (sb.has(split) && sb.get(split) !== side) return false;
+  for (const [split, ours] of branchSides(a)) {
+    const theirs = sb.get(split);
+    if (!theirs) continue;
+    if (theirs.side !== ours.side) return false;
+    if (ours.piece !== undefined && theirs.piece !== undefined && ours.piece !== theirs.piece) return false;
+  }
   return true;
+}
+
+/**
+ * Whether two entity records that share a name and branch with other
+ * entities (`n` above 1, as two edges between the same two faces do) stand
+ * for the same one of them: their snapshots match, as the reference's
+ * resolution tells such entities apart.
+ */
+function sameAmongMany(a: unknown, b: unknown): boolean {
+  const many = (r: unknown) => typeof at(r, 'n') === 'number' && (at(r, 'n') as number) > 1;
+  if (!many(a) && !many(b)) return true;
+  const [sa, sb] = [at(a, 'snapshot'), at(b, 'snapshot')] as (Record<string, JsonValue> | undefined)[];
+  if (!sa || !sb) return true;
+  const size = Math.max(diagonal(sa.bbox as unknown as [Vec3, Vec3]), diagonal(sb.bbox as unknown as [Vec3, Vec3]));
+  return matchesSnapshot(sa, sb, loadTolerance(size));
 }
 
 /**
@@ -42,7 +66,8 @@ function sameBranch(a: unknown, b: unknown): boolean {
  * finest name (two picks of one edge agree there even when written from
  * different evaluations) and, for the pieces of a split, which share it,
  * the side of each split and the sides each lies on, where both record
- * them; anything else by its JSON.
+ * them, and, for entities that share all of that with others, by their
+ * snapshots; anything else by its JSON.
  */
 export function sameReference(a: Json, b: Json): boolean {
   const fa = (at(a, 'entity', 'id') as unknown[] | undefined)?.at(-1);
@@ -51,7 +76,8 @@ export function sameReference(a: Json, b: Json): boolean {
     return (
       fa === fb &&
       sameBranch(at(a, 'entity', 'branch'), at(b, 'entity', 'branch')) &&
-      agree(at(a, 'entity', 'side'), at(b, 'entity', 'side'))
+      agree(at(a, 'entity', 'side'), at(b, 'entity', 'side')) &&
+      sameAmongMany(at(a, 'entity'), at(b, 'entity'))
     );
   return JSON.stringify(a) === JSON.stringify(b);
 }

@@ -88,6 +88,8 @@ export interface SideEntry {
 export interface BranchEntry {
   split: string;
   side: readonly SideEntry[];
+  /** Among pieces of one division that tie on every side entry, this one's place by sample point (9.4). */
+  piece?: number;
 }
 
 /** An entity key `{hash, branch}` (7.2, 9.6). */
