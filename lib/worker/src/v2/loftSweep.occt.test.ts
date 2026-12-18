@@ -347,6 +347,41 @@ describe('core.loft', () => {
     }
   });
 
+  it('lines up a closed loft through circles on planes at right angles into a round ring, whichever way they run', () => {
+    // Ø16 circles round the Y axis at radius 40: on XY at x ±40, on YZ at z ±40, as their sketches draw them.
+    const ring = (order: number[], ruled = false) => {
+      const d = new DocBuilder();
+      const sections = [
+        d.sketch('xy', (s) => s.circle(40, 0, 8)).region([40, 0]),
+        d.sketch('yz', (s) => s.circle(-40, 0, 8)).region([-40, 0]),
+        d.sketch('xy', (s) => s.circle(-40, 0, 8)).region([-40, 0]),
+        d.sketch('yz', (s) => s.circle(40, 0, 8)).region([40, 0]),
+      ];
+      loft(
+        d,
+        order.map((i) => profiles(sections[i] as Json)),
+        { closed: true, ruled },
+      );
+      const ev = build(d);
+      const body = bodies(ev, d)[0] as NamedEntity;
+      const [low, high] = ev.adapter.measures(body.key).bbox as [Vec3, Vec3];
+      return { volume: volume(ev, body), low, high };
+    };
+    const torus = 2 * Math.PI * 40 * Math.PI * 8 ** 2;
+    const first = ring([0, 1, 2, 3]);
+    // Round all the way: no twist flattens the tube out of the ring's plane.
+    expect(first.low[1]).toBeCloseTo(-8, 5);
+    expect(first.high[1]).toBeCloseTo(8, 5);
+    expect(first.volume).toBeGreaterThan(torus);
+    expect(first.volume).toBeLessThan(1.1 * torus);
+    // The same ring listed the other way round, or from another section.
+    expect(ring([3, 2, 1, 0]).volume).toBeCloseTo(first.volume, 3);
+    expect(ring([1, 2, 3, 0]).volume).toBeCloseTo(first.volume, 3);
+    const ruled = ring([0, 1, 2, 3], true);
+    expect(ruled.high[1]).toBeCloseTo(8, 5);
+    expect(ruled.volume).toBeGreaterThan(0.5 * torus);
+  });
+
   it('pauses a closed loft whose sections differ in edges, which it cannot line up', () => {
     const d = new DocBuilder();
     const sections = [

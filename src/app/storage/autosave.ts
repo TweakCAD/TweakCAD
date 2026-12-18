@@ -52,6 +52,8 @@ export class Autosave {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private dirty = false;
+  /** Whether the record must be written again to name where the document is kept now, with no change to the document. */
+  private moved = false;
   private skipReplace = false;
   /** Whether a change waiting to be written is an edit; the write of a document as it was opened is not one, and shows no status. */
   private edited = false;
@@ -119,6 +121,7 @@ export class Autosave {
   reset(localId: string | null, storage: StorageSnapshot, keep = true, cloudProject: string | null = null): void {
     this.clearTimers();
     this.dirty = false;
+    this.moved = false;
     this.localId = localId;
     this.storage = storage;
     this.cloudProject = cloudProject;
@@ -129,8 +132,17 @@ export class Autosave {
     this.setStatus({ kind: 'idle' });
   }
 
+  /**
+   * Where the document is kept from now on (a file saved under another
+   * name). A record already minted is written again at once to say so, so a
+   * reload names the file last saved even when nothing was edited after it.
+   */
   setStorage(storage: StorageSnapshot): void {
+    if (JSON.stringify(storage) === JSON.stringify(this.storage)) return;
     this.storage = storage;
+    if (this.localId === null) return;
+    this.moved = true;
+    void this.flush();
   }
 
   /** The next replacement of the document (a restore read back) is not written. */
@@ -168,9 +180,11 @@ export class Autosave {
   private async flush(): Promise<void> {
     // One write at a time; a change during a write is written after it.
     while (this.writing) await this.writing;
-    if (!this.dirty) return;
+    if (!this.dirty && !this.moved) return;
+    const edited = this.dirty;
     this.dirty = false;
-    this.writing = this.write().finally(() => {
+    this.moved = false;
+    this.writing = (edited ? this.write() : this.writeRecord().then(() => undefined)).finally(() => {
       this.writing = null;
     });
     await this.writing;
@@ -188,19 +202,7 @@ export class Autosave {
     }
     const doc = this.editor.store.liveDocument;
     const edits = this.edits;
-    const name = (doc.metadata as { name?: unknown } | undefined)?.name;
-    try {
-      await this.store.put({
-        id: this.localId,
-        name: typeof name === 'string' ? name : '',
-        text: saveDocument(doc),
-        updatedAt: new Date().toISOString(),
-        storage: this.storage,
-      });
-    } catch (e) {
-      this.setStatus({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
-      return;
-    }
+    if (!(await this.writeRecord())) return;
     const project = this.cloudProject;
     if (project !== null && this.options.cloud) {
       try {
@@ -223,6 +225,26 @@ export class Autosave {
     }
     this.sent = edits;
     if (shown || this.status.kind !== 'idle') this.setStatus({ kind: 'saved', at: Date.now() });
+  }
+
+  /** Writes the live document and its storage to the working-copy record; false, with the error shown, when that fails. */
+  private async writeRecord(): Promise<boolean> {
+    if (this.localId === null) return false;
+    const doc = this.editor.store.liveDocument;
+    const name = (doc.metadata as { name?: unknown } | undefined)?.name;
+    try {
+      await this.store.put({
+        id: this.localId,
+        name: typeof name === 'string' ? name : '',
+        text: saveDocument(doc),
+        updatedAt: new Date().toISOString(),
+        storage: this.storage,
+      });
+      return true;
+    } catch (e) {
+      this.setStatus({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
+      return false;
+    }
   }
 
   private setStatus(status: AutosaveStatus): void {

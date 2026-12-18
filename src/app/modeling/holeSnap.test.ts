@@ -108,6 +108,21 @@ describe('hole position snapping', () => {
     expect(snapAt([0.05, 0], targets, 2)?.kind).toBe('origin');
   });
 
+  it('snaps near an arc itself to its centre, but not near the rest of its circle', () => {
+    // A quarter arc of radius 37 round (31, -17), from angle 0 to 90°: (68, -17) to (31, 20).
+    const [quarter] = circleCentres(edgesMesh([arc(31, -17, 37, 2, Math.PI / 2)]), FRAME);
+    expect(quarter!.edge).toBeDefined();
+    const targets = [quarter!, { kind: 'origin' as const, uv: [100, 100] as Vec2 }];
+    // On the arc, far from its centre: the centre.
+    const on: Vec2 = [31 + 37 * Math.cos(Math.PI / 4) + 0.3, -17 + 37 * Math.sin(Math.PI / 4)];
+    close(snapAt(on, targets, 1)!.uv, [31, -17]);
+    // On the circle where the arc does not run (225° round it): the point clicked.
+    const off: Vec2 = [31 + 37 * Math.cos((5 * Math.PI) / 4), -17 + 37 * Math.sin((5 * Math.PI) / 4)];
+    expect(snapAt(off, targets, 1)).toBeNull();
+    // Just past the arc's end, within the tolerance of it.
+    expect(snapAt([31.5, 20.5], targets, 1)?.kind).toBe('centre');
+  });
+
   it("gathers a face's targets from the shown display: circles of its body, sketch points in its plane, the origin", () => {
     const mesh = {
       ...edgesMesh([arc(5, -3, 10, 2)]),

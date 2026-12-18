@@ -1,3 +1,4 @@
+import { canonicalize } from '../canonical';
 import type { Arrangement, LiveCurve } from './arrangement';
 import { keyText } from './arrangement';
 import { at } from './curves';
@@ -28,12 +29,25 @@ interface Location {
   s: number;
 }
 
-function locate(arrangement: Arrangement, key: string, end: UseEnd): Location[] {
+/**
+ * The sketch as it lay before a fate command, and the keys of the curves the
+ * command added, removed or reshaped: a `cross` end against one of them that
+ * the command took away is placed where that crossing lay (8.3). A solve has
+ * none, and there such an end does not exist.
+ */
+export interface FormerCrossings {
+  arrangement: () => Arrangement;
+  keys: ReadonlySet<string>;
+}
+
+function locate(arrangement: Arrangement, key: string, end: UseEnd, former?: FormerCrossings): Location[] {
   const group = arrangement.byKey.get(key) ?? [];
   if ('cross' in end) {
     const { sense, k, kWith } = end.cross;
-    const hit = arrangement.crossing(key, keyText(end.cross.with), sense, k, kWith);
-    return hit ? [{ curve: hit.curve, s: hit.s }] : [];
+    const withKey = keyText(end.cross.with);
+    const hit = arrangement.crossing(key, withKey, sense, k, kWith);
+    if (hit) return [{ curve: hit.curve, s: hit.s }];
+    return former?.keys.has(withKey) ? formerCrossing(group, former.arrangement(), key, withKey, end) : [];
   }
   if ('extremity' in end) {
     const live = group.find((g) => g.source.anchors.kind === 'extremities');
@@ -41,6 +55,26 @@ function locate(arrangement: Arrangement, key: string, end: UseEnd): Location[] 
     return [{ curve: live.index, s: end.extremity.which === 'start' ? 0 : live.curve.length }];
   }
   return locatePoint(group, end.point.id);
+}
+
+/**
+ * Where a crossing the command took away lay, on the same live curve as it is
+ * now, by its arc length from the curve's start then; the curve is the one with
+ * the same key and end points.
+ */
+function formerCrossing(
+  group: readonly LiveCurve[],
+  before: Arrangement,
+  key: string,
+  withKey: string,
+  end: Extract<UseEnd, { cross: unknown }>,
+): Location[] {
+  const { sense, k, kWith } = end.cross;
+  const hit = before.crossing(key, withKey, sense, k, kWith);
+  if (!hit) return [];
+  const anchors = canonicalize(at(before.curves, hit.curve).source.anchors);
+  const live = group.find((g) => canonicalize(g.source.anchors) === anchors);
+  return live ? [{ curve: live.index, s: Math.min(hit.s, live.curve.length) }] : [];
 }
 
 /** Where a sketch point lies on the live curves that own it; a point not theirs does not exist. */
@@ -119,7 +153,7 @@ function closedReversed(arrangement: Arrangement, group: readonly LiveCurve[], r
  * Lays a use on the current geometry: the parameters where its ends lie in this
  * solve, on the live curves of its key. Null when an end does not exist.
  */
-export function layUse(arrangement: Arrangement, use: Use, role: Role): Stretch | null {
+export function layUse(arrangement: Arrangement, use: Use, role: Role, former?: FormerCrossings): Stretch | null {
   if ('closed' in use) {
     const key = keyText(use.closed.curve);
     const group = arrangement.byKey.get(key);
@@ -131,8 +165,8 @@ export function layUse(arrangement: Arrangement, use: Use, role: Role): Stretch 
   const key = keyText(curve);
   const group = arrangement.byKey.get(key);
   if (!group) return null;
-  const starts = locate(arrangement, key, reversed ? to : from);
-  const stops = locate(arrangement, key, reversed ? from : to);
+  const starts = locate(arrangement, key, reversed ? to : from, former);
+  const stops = locate(arrangement, key, reversed ? from : to, former);
   const pairs = starts
     .flatMap((a) => stops.map((b) => ({ a, b })))
     .sort((x, y) => Number(x.a.curve !== x.b.curve) - Number(y.a.curve !== y.b.curve));
@@ -176,11 +210,12 @@ export function layRegion(
   arrangement: Arrangement,
   loop: Loop,
   holes: readonly Loop[],
+  former?: FormerCrossings,
 ): { stretches: Stretch[]; length: number } {
   const stretches: Stretch[] = [];
   const lay = (cycle: Loop, role: Role): void => {
     for (const use of cycle) {
-      const stretch = layUse(arrangement, use, role);
+      const stretch = layUse(arrangement, use, role, former);
       if (stretch) stretches.push(stretch);
     }
   };
