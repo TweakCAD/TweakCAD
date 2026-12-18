@@ -21,20 +21,28 @@ function agree(a: unknown, b: unknown): boolean {
   return empty(a) || empty(b) || JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** The side of each split a `branch` list records, by the split's id. */
-function branchSides(branch: unknown): Map<string, string> {
-  const out = new Map<string, string>();
+/** The side of each split a `branch` list records, and the piece number where it has one, by the split's id. */
+function branchSides(branch: unknown): Map<string, { side: string; piece: unknown }> {
+  const out = new Map<string, { side: string; piece: unknown }>();
   if (!Array.isArray(branch)) return out;
-  for (const b of branch as { split?: { id?: unknown }; side?: unknown }[]) {
-    if (typeof b?.split?.id === 'string') out.set(b.split.id, JSON.stringify(b.side ?? []));
+  for (const b of branch as { split?: { id?: unknown }; side?: unknown; piece?: unknown }[]) {
+    if (typeof b?.split?.id === 'string') out.set(b.split.id, { side: JSON.stringify(b.side ?? []), piece: b.piece });
   }
   return out;
 }
 
-/** Whether two `branch` lists put the entity on the same side of every split both record. */
+/**
+ * Whether two `branch` lists put the entity on the same side of every split
+ * both record, and on the same piece where both number one.
+ */
 function sameBranch(a: unknown, b: unknown): boolean {
   const sb = branchSides(b);
-  for (const [split, side] of branchSides(a)) if (sb.has(split) && sb.get(split) !== side) return false;
+  for (const [split, ours] of branchSides(a)) {
+    const theirs = sb.get(split);
+    if (!theirs) continue;
+    if (theirs.side !== ours.side) return false;
+    if (ours.piece !== undefined && theirs.piece !== undefined && ours.piece !== theirs.piece) return false;
+  }
   return true;
 }
 

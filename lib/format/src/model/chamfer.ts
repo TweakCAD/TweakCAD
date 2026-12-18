@@ -1,6 +1,6 @@
 import { child } from './diagnostics';
 import { registerFeatureType } from './features';
-import { readTargets } from './fillet';
+import { readChain, readTargets } from './fillet';
 import type { Json, Reader } from './reader';
 import { ANGLE, FLAG, LENGTH, value, type InputContext } from './shapes';
 import type { Scope, ValueIndex } from './values';
@@ -42,9 +42,10 @@ export function readChamferInputs(r: Reader, values: ValueIndex, inputs: Json, p
   if (o.sets.length === 0) r.diagnostics.refuse('bad-value', sets, 'a chamfer has at least one set');
   o.sets.forEach((set, i) => {
     const at = child(sets, i);
-    const s = r.object(set, at, { required: ['targets', 'size'] });
+    const s = r.object(set, at, { required: ['targets', 'size'], optional: ['chain'] });
     if (!s) return;
     readTargets(c, s.targets, child(at, 'targets'));
+    readChain(c, s, at);
     readSize(c, s.size, child(at, 'size'));
   });
 }

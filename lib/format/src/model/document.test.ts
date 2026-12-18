@@ -670,6 +670,20 @@ describe('attributes, sets and names', () => {
     expect(codes(wrong, 'refuse')).toEqual([`bad-hash /names/${hash}`]);
   });
 
+  it("reads a branch entry's piece number, a whole number from 1", () => {
+    const name = { kind: 'face', chain: [], feature: { id: id('feat', 1) } };
+    const hash = nameHash(name);
+    const withPiece = (piece: unknown) => {
+      const branch = [{ split: { id: id('feat', 2) }, side: [], piece }];
+      const record = { entity: { id: [hash], branch, side: [], nb: { set: [] }, n: 1, snapshot: {} } };
+      return read(
+        doc({ names: { [hash]: name } }, { sets: [{ id: id('set', 1), name: 'S', members: { set: [record] } }] }),
+      );
+    };
+    expect(withPiece(2).diagnostics).toEqual([]);
+    for (const bad of [0, 1.5, '1']) expect(withPiece(bad).refused).toBe(true);
+  });
+
   describe('name objects the document uses', () => {
     const using = (hash: string, names: Json) => {
       const record = { entity: { id: [hash], branch: [], side: [], nb: { set: [] }, n: 1, snapshot: {} } };

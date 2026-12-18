@@ -26,6 +26,8 @@ import {
 export interface FilletForm {
   targets: PickedRef[];
   radius: string;
+  /** Tangent chain: the blend carries on along edges tangent to its own. Off, it stops at the end of the picked edges. */
+  chain: boolean;
   /** Sets the panel does not show, kept after the first. */
   kept: Json[];
 }
@@ -42,6 +44,8 @@ export interface ChamferForm {
   angle: string;
   /** A distance and an angle with the distance on the other face. */
   flipped: boolean;
+  /** As a fillet's. */
+  chain: boolean;
   kept: Json[];
 }
 
@@ -49,7 +53,7 @@ export interface ChamferForm {
 export const BLEND_SIZE = '1';
 
 export function newFilletForm(): FilletForm {
-  return { targets: [], radius: BLEND_SIZE, kept: [] };
+  return { targets: [], radius: BLEND_SIZE, chain: true, kept: [] };
 }
 
 /**
@@ -70,8 +74,18 @@ export function newChamferForm(): ChamferForm {
     second: BLEND_SIZE,
     angle: '45',
     flipped: false,
+    chain: true,
     kept: [],
   };
+}
+
+/**
+ * The first set's `chain`: written when off, or when the edited feature
+ * stores one; absent, the blend carries on along the tangent chain.
+ */
+function chainField(values: ValueSlots, on: boolean): Json {
+  const path = ['sets', 0, 'chain'];
+  return !on || values.bound(path) !== null ? { chain: values.flag(path, on) } : {};
 }
 
 function targetSet(
@@ -95,6 +109,7 @@ export function buildFillet(doc: Doc, target: FeatureTarget, form: FilletForm, v
     targets: set.set,
     radius: { constant: { s: r.value } },
     setback: values.literal(['sets', 0, 'setback'], '0 mm'),
+    ...chainField(values, form.chain),
   };
   return { ok: true, inputs: { ...(target.base ?? {}), sets: [first, ...form.kept] }, names: namesOf(form.targets) };
 }
@@ -150,7 +165,10 @@ export function buildChamfer(doc: Doc, target: FeatureTarget, form: ChamferForm,
   }
   return {
     ok: true,
-    inputs: { ...(target.base ?? {}), sets: [{ targets: set.set, size }, ...form.kept] },
+    inputs: {
+      ...(target.base ?? {}),
+      sets: [{ targets: set.set, size, ...chainField(values, form.chain) }, ...form.kept],
+    },
     names: namesOf(form.targets),
   };
 }
@@ -163,12 +181,18 @@ function splitSets(inputs: Json, shown: (set: Json) => boolean): { first: Json |
   return { first: sets[index], kept: sets.filter((_, i) => i !== index) };
 }
 
-export function readFillet(_doc: Doc, _part: string, inputs: Json): FilletForm | null {
+/** A stored set's `chain`; absent, on. */
+function chainOf(doc: Doc, set: Json): boolean {
+  return set.chain === undefined || fieldReader(doc).flag(set.chain);
+}
+
+export function readFillet(doc: Doc, _part: string, inputs: Json): FilletForm | null {
   const { first, kept } = splitSets(inputs, (s) => isPlainObject(s.radius) && 'constant' in s.radius);
   if (!first) return null;
   return {
     targets: picksOf(first.targets, 'Edge'),
     radius: fieldText(exprText(at(first, 'radius', 'constant', 's'))),
+    chain: chainOf(doc, first),
     kept,
   };
 }
@@ -178,6 +202,7 @@ export function readChamfer(doc: Doc, _part: string, inputs: Json): ChamferForm 
   if (!first) return null;
   const form = newChamferForm();
   form.targets = picksOf(first.targets, 'Edge');
+  form.chain = chainOf(doc, first);
   form.kept = kept;
   const size = first.size as Json;
   if ('twoDistances' in size) {

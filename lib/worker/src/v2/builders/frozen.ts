@@ -20,6 +20,7 @@ import {
   type ShapeKey,
   type ShapeRef,
   type ValueTarget,
+  recordBranch,
 } from '@tweakcad/format';
 import {
   FeaturePause,
@@ -83,8 +84,7 @@ interface BodyKey {
   branch: readonly { split: { id: string }; side: readonly unknown[] }[];
 }
 
-const branchText = (branch: NamedEntity['branch']) =>
-  canonicalize(branch.map((b) => ({ split: { id: b.split }, side: b.side })) as unknown as JsonValue);
+const branchText = (branch: NamedEntity['branch']) => canonicalize(recordBranch(branch) as unknown as JsonValue);
 
 /** The one body of `state` a body key names (7.2): its ladder holds the hash and its branch is the key's. */
 function bodyOf(state: NamedState, key: BodyKey): NamedEntity {

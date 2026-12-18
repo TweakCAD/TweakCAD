@@ -7,7 +7,7 @@
 import type { FilletRadius } from 'occt-wasm';
 import { finest, type NamedEntity, type ShapeKey, type ShapeRef } from '@tweakcad/format';
 import { HASH_BOUND } from '@tweakcad/kernel/src/namingAdapter.ts';
-import { buildBlends, targetEdges, type TargetEdge } from '../blend';
+import { buildBlends, chainOf, targetEdges, type TargetEdge } from '../blend';
 import {
   FeaturePause,
   LENGTH,
@@ -79,7 +79,7 @@ registerBuilder('core.fillet', (ctx) => {
   const sets = (ctx.inputs.sets as Json[]).map((set) => {
     const size = radiusOf(ctx, set.radius as Json);
     if (values.number(set.setback, LENGTH) !== 0) throw new FeaturePause('fillet setbacks are not built yet');
-    return { targets: set.targets as Json, size };
+    return { targets: set.targets as Json, size, chain: chainOf(ctx, set) };
   });
   buildBlends(ctx, 'blend', targetEdges(ctx, sets), (handle, shape, edges) =>
     k.filletWithHistory(

@@ -49,6 +49,18 @@ describe('sameReference', () => {
     expect(sameReference(piece(1), ref(['a', 'b'], []))).toBe(true);
   });
 
+  it('tells apart pieces that tie on every side by their numbers, where both have one', () => {
+    const piece = (n?: number) => ({
+      entity: {
+        ...ref(['a', 'b'], []).entity,
+        branch: [{ split: { id: 'cut' }, side: [{ of: 'p', sign: 1 }], ...(n === undefined ? {} : { piece: n }) }],
+      },
+    });
+    expect(sameReference(piece(1), piece(2))).toBe(false);
+    expect(sameReference(piece(2), piece(2))).toBe(true);
+    expect(sameReference(piece(2), piece())).toBe(true);
+  });
+
   it('matches one entity picked twice, whatever its coarser names and snapshot', () => {
     const one = { entity: { ...ref(['x', 'b'], []).entity, snapshot: { area: 1 } } };
     expect(sameReference(one, ref(['y', 'b'], []))).toBe(true);

@@ -968,7 +968,7 @@ class PartWriter {
         .filter((s) => s.kind === 'face')
         .map((s, i) => [s.key, i]),
     );
-    const edges = targetEdges(ctx, [{ targets: set.targets as Json, size: 0 }]).get(shape) ?? [];
+    const edges = targetEdges(ctx, [{ targets: set.targets as Json, size: 0, chain: true }]).get(shape) ?? [];
     const flips = new Set(
       edges.map((e) => {
         const faces =

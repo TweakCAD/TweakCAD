@@ -90,10 +90,11 @@ export function readEntityRecordBranch(r: Reader, value: unknown, path: string):
   if (!r.list(value, path)) return;
   value.forEach((entry, i) => {
     const bp = child(path, i);
-    const b = r.object(entry, bp, { required: ['split', 'side'] });
+    const b = r.object(entry, bp, { required: ['split', 'side'], optional: ['piece'] });
     if (!b) return;
     referenceId(r, b.split, child(bp, 'split'), 'feat');
     readSide(r, b.side, child(bp, 'side'));
+    if (b.piece !== undefined) r.integer(b.piece, child(bp, 'piece'), 1);
   });
 }
 

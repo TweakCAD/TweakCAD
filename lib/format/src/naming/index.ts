@@ -15,6 +15,8 @@ export {
   containsInOrder,
   namesDirectly,
   namesAlias,
+  recordBranch,
+  branchOfRecord,
   type EntityRecord,
   type RecordBranchEntry,
   type Resolution,
