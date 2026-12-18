@@ -170,6 +170,59 @@ describe('merge', () => {
   });
 });
 
+describe('merging back, given the sketch before the command', () => {
+  const across = () => new SketchBuilder().circle('c', 0, 0, 10).segment('m', [-12, 2], [12, 2]);
+  const withBefore = (table: RegionTable, before: SolvedSketch, after: SolvedSketch, removed: CurveKey[]) =>
+    writeRegionFates(table, detectRegions(after), { commandCurves: removed, newRegionId: ids(), before });
+  const holds = (row: RegionRow | undefined, curve: string) => JSON.stringify(row?.loop).includes(`"id":"${curve}"`);
+
+  it('merges the pieces of a circle a removed line divided, which share nothing without it', () => {
+    const before = across().build();
+    const table = tableFrom(before);
+    expect(table.regions).toHaveLength(2);
+    const after = new SketchBuilder().circle('c', 0, 0, 10).build();
+    // Each piece's arc ends where the line crossed: gone, so it counts nothing.
+    expect(write(table, after, [drawn('m')]).retired.map((r) => r.fate)).toEqual([{ deleted: {} }, { deleted: {} }]);
+    const merged = withBefore(table, before, after, [drawn('m')]);
+    // The larger piece, below the line, keeps its id and the other merges into it.
+    const areas = detectRegions(before).regions.map((r) => r.area);
+    const larger = table.regions[areas.indexOf(Math.max(...areas))]!;
+    const smaller = table.regions.find((r) => r !== larger)!;
+    expect(merged.regions.map((r) => r.id)).toEqual([larger.id]);
+    expect(merged.retired.map((r) => [r.id, r.fate])).toEqual([[smaller.id, { merged: { into: { id: larger.id } } }]]);
+    expect(merged.regions[0]!.loop).toEqual(detectRegions(after).regions[0]!.loop);
+  });
+
+  it('keeps the id of the larger piece where the uncut edges alone tie', () => {
+    const before = rectangle().segment('m', [2, -2], [2, 12]).build();
+    const table = tableFrom(before);
+    const wide = table.regions.find((r) => holds(r, 'rr'))!;
+    const narrow = table.regions.find((r) => r !== wide)!;
+    // Without it, the left and right edges tie and the earlier row wins.
+    expect(write(table, rectangle().build(), [drawn('m')]).regions.map((r) => r.id)).toEqual(['s0']);
+    const merged = withBefore(table, before, rectangle().build(), [drawn('m')]);
+    expect(merged.regions.map((r) => r.id)).toEqual([wide.id]);
+    expect(merged.retired.map((r) => [r.id, r.fate])).toEqual([[narrow.id, { merged: { into: { id: wide.id } } }]]);
+  });
+
+  it('still deletes an island bounded by the removed curve alone', () => {
+    const before = rectangle().circle('c', 5, 5, 2).build();
+    const table = tableFrom(before);
+    const disc = table.regions.find((r) => holds(r, 'c') && r.holes.set.length === 0)!;
+    const outer = table.regions.find((r) => r !== disc)!;
+    const merged = withBefore(table, before, rectangle().build(), [drawn('c')]);
+    expect(merged.regions.map((r) => r.id)).toEqual([outer.id]);
+    expect(merged.regions[0]!.holes.set).toEqual([]);
+    expect(merged.retired.map((r) => [r.id, r.fate])).toEqual([[disc.id, { deleted: {} }]]);
+  });
+
+  it('measures nothing more at a solve, where a crossing a value took away still counts nothing', () => {
+    const table = tableFrom(across().build());
+    const whole = detectRegions(new SketchBuilder().circle('c', 0, 0, 10).build());
+    expect(matchRegions(whole, table.regions).shared[0]!.size).toBe(0);
+  });
+});
+
 describe('delete', () => {
   it('retires a region whose boundary is gone as deleted', () => {
     const table = tableFrom(rectangle().build());
