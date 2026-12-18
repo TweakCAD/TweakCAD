@@ -96,6 +96,31 @@ const sub = (a: readonly number[], b: readonly number[]): V3 => [
 const dot = (a: readonly number[], b: readonly number[]) =>
   (a[0] as number) * (b[0] as number) + (a[1] as number) * (b[1] as number) + (a[2] as number) * (b[2] as number);
 
+/** A length as a joint end's place says it: to a hundredth of a millimetre. */
+const mm = (v: number) => `${Number(v.toFixed(2))} mm`;
+
+/**
+ * Where an axis end sits along its axis, in words: an axis is attached at
+ * its face's centre of mass, so it moves as the face grows at either end.
+ * Null for any other end, or a face with no length along its axis to say.
+ */
+export async function axisPlace(services: AppServices, assembly: string, end: JointEnd): Promise<string | null> {
+  const record = end.mode === 'axis' && isPlainObject(end.supports[0]) ? end.supports[0].entity : null;
+  if (!isPlainObject(record)) return null;
+  const found = await services.client.resolve(record as never, { assembly }).catch(() => null);
+  const key = found?.outcome === 'same' && found.keys.length === 1 ? found.keys[0] : undefined;
+  const m = key === undefined ? undefined : (await services.client.properties(key))?.measures;
+  if (!m?.axis || !m.centroid || !m.vertices || m.vertices.length < 2) return null;
+  const along = m.vertices.map((v) => dot(v, m.axis as readonly number[]));
+  const [lo, hi] = [Math.min(...along), Math.max(...along)];
+  const at = dot(m.centroid, m.axis);
+  if (hi - lo < 1e-6) return null;
+  const [near, far] = [Math.min(at - lo, hi - at), Math.max(at - lo, hi - at)];
+  return far - near < 0.005
+    ? `At the middle of its face, ${mm(near)} from each end`
+    : `${mm(near)} and ${mm(far)} from its face's ends`;
+}
+
 /** The roles of a modelled thread's faces (9.4): a pick named by one lies on a thread, whose axis it gives. */
 const THREAD_ROLES = new Set(['flankLow', 'flankHigh', 'root', 'cover']);
 

@@ -39,6 +39,7 @@ import {
   endFrame,
   fitEnds,
   jointCommands,
+  axisPlace,
   jointEnd,
   newJointForm,
   jointsOf,
@@ -704,6 +705,9 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     const b = await jointEnd(s, { key: bore, instance: { assembly, index: 0 } }, 'Block:1');
     if ('problem' in b) throw new Error(b.problem);
     expect(b).toMatchObject({ mode: 'axis', label: 'Axis of Block:1' });
+    // The panel says where on its axis the end sits: the bore runs through the 10 mm block, the end at its middle.
+    expect(await axisPlace(s, assembly, b)).toBe('At the middle of its face, 5 mm from each end');
+    expect(await axisPlace(s, assembly, a)).toBeNull();
 
     // A cylindrical joint, the nut's top face on the bore's axis: the nut sits coaxial with the bore.
     const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'cylindrical', a: b, b: a });
@@ -720,6 +724,9 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
       a: { mode: 'axis', index: 0 },
       b: { mode: 'face', index: 1 },
     });
+    const back = readJoint(s.editor.document, shown, assembly, built.joint);
+    if (!back?.a) throw new Error('not read back');
+    expect(await axisPlace(s, assembly, back.a)).toBe('At the middle of its face, 5 mm from each end');
 
     // A click on the modelled thread itself, a flank face or a helical edge, gives the thread's axis.
     const nutDefinition = shown.parts[nut.id] as number;
