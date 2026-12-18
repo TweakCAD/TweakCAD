@@ -4,7 +4,7 @@ import { addBox, FACE_ROLES, FakeKernel, type FakeBox } from './fakeKernel';
 import type { OperationHistory, ShapeRef } from './facts';
 import { startFeature } from './namer';
 import { finest } from './names';
-import { resolve, writeRecord, type EntityRecord } from './resolve';
+import { containsInOrder, resolve, writeRecord, type EntityRecord } from './resolve';
 import { NamedState } from './state';
 
 const F_BOX = 'feat_aaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -81,5 +81,14 @@ describe('resolve', () => {
     expect(found.outcome === 'ask' && [...found.suggestions].sort((a, b) => a.key - b.key)).toEqual(
       [top, other].sort((a, b) => a.key - b.key),
     );
+  });
+
+  it('tells tied pieces apart by their numbers only where both sides number one', () => {
+    const side = [{ of: 'a', sign: 1 as const }];
+    const entry = (piece?: number) => ({ split: F_LATER, side, ...(piece === undefined ? {} : { piece }) });
+    expect(containsInOrder([entry(1)], [entry(1)])).toBe(true);
+    expect(containsInOrder([entry(2)], [entry(1)])).toBe(false);
+    expect(containsInOrder([entry(2)], [entry()])).toBe(true);
+    expect(containsInOrder([entry()], [entry(1)])).toBe(true);
   });
 });

@@ -140,10 +140,8 @@ export class PartStyles {
     }
     const record = target.entity as EntityRecord | undefined;
     if (!record) return;
-    const found = resolve(record, this.state, this.ev.adapter);
-    if (found.outcome !== 'same') return;
     const hash = finest(record.id);
-    for (const e of found.entities) {
+    for (const e of this.targetsOf(record)) {
       if (namesDirectly(record, e, this.state)) {
         this.direct.set(e.key, { ...this.direct.get(e.key), ...props });
         continue;
@@ -162,6 +160,24 @@ export class PartStyles {
       list.sort((a, b) => a.rank[0] - b.rank[0] || (a.rank[1] < b.rank[1] ? -1 : a.rank[1] > b.rank[1] ? 1 : 0));
       this.aliased.set(e.key, list);
     }
+  }
+
+  /**
+   * The entities an attribute's record sets properties on: the one it
+   * resolves to, or, for one entity divided since it was picked, every piece
+   * (16.1): each piece names the entity's name and its side of each split
+   * the record names.
+   */
+  private targetsOf(record: EntityRecord): readonly NamedEntity[] {
+    const found = resolve(record, this.state, this.ev.adapter);
+    if (found.outcome === 'same') return found.entities;
+    if (found.outcome === 'gone' || record.n !== 1) return [];
+    const recorded = new Set(record.branch.map((b) => b.split.id));
+    const pieces = found.suggestions;
+    const divided = pieces.every(
+      (e) => namesDirectly(record, e, this.state) && e.branch.some((b) => !recorded.has(b.split)),
+    );
+    return divided ? pieces : [];
   }
 
   /** What is set on one entity itself: directly, then through its aliases. */

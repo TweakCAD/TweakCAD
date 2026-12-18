@@ -8,6 +8,21 @@ import type { NamedEntity, NamedState } from './state';
 export interface RecordBranchEntry {
   split: { id: string };
   side: readonly SideEntry[];
+  piece?: number;
+}
+
+/** A `branch` list as the document writes it (9.2). */
+export function recordBranch(branch: readonly BranchEntry[]): RecordBranchEntry[] {
+  return branch.map((b) => ({
+    split: { id: b.split },
+    side: b.side,
+    ...(b.piece === undefined ? {} : { piece: b.piece }),
+  }));
+}
+
+/** A `branch` list as the document writes it, read back. */
+export function branchOfRecord(branch: readonly RecordBranchEntry[]): BranchEntry[] {
+  return branch.map((b) => ({ split: b.split.id, side: b.side, ...(b.piece === undefined ? {} : { piece: b.piece }) }));
 }
 
 /** The entity record a reference stores (9.2), in its JSON form. */
@@ -92,7 +107,7 @@ export function writeRecord(picked: NamedEntity, state: NamedState, facts: Kerne
   const snapshot: Record<string, JsonValue> = { ...(facts.measures(picked.key) as Record<string, JsonValue>) };
   const geometry = n > 1 ? describeEntity(picked, facts) : null;
   if (geometry !== null) snapshot.geometry = geometry as unknown as JsonValue;
-  const branch = picked.branch.map((b) => ({ split: { id: b.split }, side: b.side }));
+  const branch = recordBranch(picked.branch);
   return { id: [...picked.ladder], branch, side, nb: { set: nb }, n, snapshot };
 }
 
@@ -112,6 +127,8 @@ export function containsInOrder(candidate: readonly BranchEntry[], wanted: reado
       return theirs.length === 0 || theirs.some((t) => t.sign === s.sign);
     });
     if (!agrees) return false;
+    // A piece number tells tied pieces apart only where both name one.
+    if (want.piece !== undefined && entry.piece !== undefined && want.piece !== entry.piece) return false;
     at++;
   }
   return at === wanted.length;
@@ -119,7 +136,7 @@ export function containsInOrder(candidate: readonly BranchEntry[], wanted: reado
 
 /** Rule 0: the record's split entries, those of splits in effect in `state` only. */
 function wantedBranch(record: EntityRecord, state: NamedState): BranchEntry[] {
-  return record.branch.map((b) => ({ split: b.split.id, side: b.side })).filter((b) => state.splits.has(b.split));
+  return branchOfRecord(record.branch).filter((b) => state.splits.has(b.split));
 }
 
 /**

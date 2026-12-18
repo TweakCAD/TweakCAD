@@ -23,6 +23,8 @@ import {
   NamedState,
   type ShapeKey,
   type CaptureChain,
+  recordBranch,
+  type EntityKey,
 } from '@tweakcad/format';
 import { NamingAdapter } from '@tweakcad/kernel/src/namingAdapter.ts';
 import { type Json, type PartResult } from './context';
@@ -44,7 +46,7 @@ export class FreezeError extends Error {}
 
 const keyOf = (e: NamedEntity) => ({
   hash: finest(e.ladder),
-  branch: e.branch.map((b) => ({ split: { id: b.split }, side: b.side })),
+  branch: recordBranch(e.branch),
 });
 const keyText = (e: NamedEntity) => canonicalize(keyOf(e) as unknown as JsonValue);
 
@@ -167,9 +169,9 @@ function constructionEntry(part: PartResult, feature: string): Json[] {
 }
 
 /** An entity key as JSON (7.2). */
-const entityKeyJson = (k: { hash: string; branch: readonly { split: string; side: unknown }[] }) => ({
+const entityKeyJson = (k: EntityKey) => ({
   hash: k.hash,
-  branch: k.branch.map((b) => ({ split: { id: b.split }, side: b.side })),
+  branch: recordBranch(k.branch),
 });
 
 /**

@@ -12,6 +12,7 @@ import {
   type EntityKind,
   type SideEntry,
 } from './names';
+import { branchOfRecord, recordBranch } from './resolve';
 import {
   describeEdge,
   describeFace,
@@ -32,6 +33,7 @@ import type { NamedEntity, NamedState } from './state';
 interface BranchJson {
   split: { id: string };
   side: readonly SideEntry[];
+  piece?: number;
 }
 
 interface EntityKeyJson {
@@ -50,11 +52,9 @@ export interface ShapeMapEntry {
 
 export type ShapeMapJson = readonly ShapeMapEntry[];
 
-const branchJson = (branch: readonly BranchEntry[]): BranchJson[] =>
-  branch.map((b) => ({ split: { id: b.split }, side: b.side }));
+const branchJson = (branch: readonly BranchEntry[]): BranchJson[] => recordBranch(branch);
 
-const branchOf = (branch: readonly BranchJson[]): BranchEntry[] =>
-  branch.map((b) => ({ split: b.split.id, side: b.side }));
+const branchOf = (branch: readonly BranchJson[]): BranchEntry[] => branchOfRecord(branch);
 
 const keyJson = (key: EntityKey): EntityKeyJson => ({ hash: key.hash, branch: branchJson(key.branch) });
 
