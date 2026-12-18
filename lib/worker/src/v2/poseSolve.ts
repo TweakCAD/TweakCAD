@@ -20,7 +20,8 @@
  * linked joints' limits allow too), so a held joint past what is reachable
  * stops at the limit that stops it. A loop that does not close pauses its
  * joints and leaves every joint where it stood, a driven one where its drive
- * started.
+ * started; the solve says how far each stays open, and which joints' limits
+ * keep it so where it closes with every limit set aside.
  */
 import { compose, difference, inverse, qaxis, qmul, type Quat, type Rigid } from './rigid';
 
@@ -79,6 +80,15 @@ export interface SolveOutput {
   values: number[][];
   /** Joints and relations the solve could not satisfy. */
   unsatisfied: string[];
+  /**
+   * How far each of them stays open where the joints stand: a joint's ends
+   * `distance` mm apart and turned `angle` degrees from each other; a
+   * relation's second value off the link by `distance` mm or `angle` degrees,
+   * as its degree of freedom slides or turns.
+   */
+  open: Record<string, { distance: number; angle: number }>;
+  /** The joints whose limits alone keep the loop open: with them free it closes. Empty where it does not close either way. */
+  limitedBy: string[];
   /** Held degrees of freedom whose start was out of reach: each stopped at the limit of the joint `by`. */
   stops: { joint: string; dof: string; by: string }[];
 }
@@ -312,9 +322,11 @@ export function solvePose(input: SolveInput): SolveOutput {
 
   // Starting values within what limits allow; each relation's driven joint set from its driver, or the driver from a held driven joint.
   const ranges = reachable(joints, relations);
+  // Limits set aside: only to tell whether they are what keeps a loop open.
+  let limited = true;
   const within = (joint: number, dof: number, v: number) => {
     const r = (ranges[joint] as Range[])[dof] as Range;
-    return r.lo > r.hi ? v : Math.min(Math.max(v, r.lo), r.hi);
+    return !limited || r.lo > r.hi ? v : Math.min(Math.max(v, r.lo), r.hi);
   };
   const stops: SolveOutput['stops'] = [];
   const q = joints.map((j, joint) =>
@@ -342,7 +354,9 @@ export function solvePose(input: SolveInput): SolveOutput {
     if (j.held || j.dofs.length === 0) continue;
     const at = (e: JointEnd) => (e.node === null ? e.frame : compose(nodePose(e.node, treePoses), e.frame));
     const [ends, endb] = [at(j.a), at(j.b)];
-    const own = (v: readonly number[]) => difference(endb, compose(ends, jointMotion(j.dofs, v)));
+    // Its mismatch seen from its second end, whose frame its values do not turn: the gap between the ends does not
+    // turn with them, so the steps see each value's own share of it.
+    const own = (v: readonly number[]) => difference(compose(ends, jointMotion(j.dofs, v)), endb);
     const row = q[i] as number[];
     // Least squares in the joint's own values: where the parts placed leave its ends apart, its values still take
     // the turn and slide that bring them nearest.
@@ -578,6 +592,62 @@ export function solvePose(input: SolveInput): SolveOutput {
   const stood = initial.map((row) => [...row]);
   for (const { joint, from } of driven) stood[joint] = [...from];
   const values = unsatisfied.length > 0 ? stood : q;
+
+  // How far each stays open: where the joints stand, or where the closing came nearest when they stand closed there.
+  const byOwner = (res: { r: number[]; owners: string[] }) => {
+    const out = new Map<string, number[]>();
+    res.owners.forEach((o, i) => out.set(o, [...(out.get(o) ?? []), res.r[i] as number]));
+    return out;
+  };
+  const [shown, nearest] = [byOwner(residuals(values)), byOwner(current)];
+  const open: SolveOutput['open'] = {};
+  for (const id of unsatisfied) {
+    const seen = shown.get(id) ?? [];
+    const r = norm(seen) > TOLERANCE ? seen : (nearest.get(id) ?? []);
+    const rel = relations.find((x) => x.id === id);
+    if (rel) {
+      const off = Math.abs((r[0] ?? 0) / DEG);
+      const slides = ((joints[rel.b.joint] as SolveJoint).dofs[rel.b.dof] as string).startsWith('t');
+      open[id] = slides ? { distance: off, angle: 0 } : { distance: 0, angle: off };
+    } else
+      open[id] = {
+        distance: Math.hypot(r[0] ?? 0, r[1] ?? 0, r[2] ?? 0),
+        angle: Math.hypot(r[3] ?? 0, r[4] ?? 0, r[5] ?? 0) / DEG,
+      };
+  }
+
+  // Limits keep the loop open where it closes with them set aside: the joints past theirs then are named.
+  const limitedBy = new Set<string>();
+  const anyLimit = ranges.some(
+    (row, joint) => !(joints[joint] as SolveJoint).held && row.some((r) => r.lo > -Infinity || r.hi < Infinity),
+  );
+  if (unsatisfied.length > 0 && anyLimit) {
+    limited = false;
+    for (const seed of [q.map((row) => [...row]), initial]) {
+      restore(seed);
+      current = residuals(q);
+      close();
+      if (norm(current.r) > TOLERANCE) continue;
+      joints.forEach((j, joint) =>
+        j.dofs.forEach((_, k) => {
+          const v = (q[joint] as number[])[k] as number;
+          const r = (ranges[joint] as Range[])[k] as Range;
+          if (v < r.lo - TOLERANCE) limitedBy.add(r.loBy ?? j.id);
+          else if (v > r.hi + TOLERANCE) limitedBy.add(r.hiBy ?? j.id);
+        }),
+      );
+      break;
+    }
+    limited = true;
+  }
+
   const poses = place(values);
-  return { placements: nodes.map((_, n) => nodePose(n, poses)), values, unsatisfied, stops };
+  return {
+    placements: nodes.map((_, n) => nodePose(n, poses)),
+    values,
+    unsatisfied,
+    open,
+    limitedBy: [...limitedBy],
+    stops,
+  };
 }

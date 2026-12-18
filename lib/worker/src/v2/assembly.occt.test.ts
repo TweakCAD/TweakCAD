@@ -437,7 +437,9 @@ describe('relations, loops and pauses', () => {
     rows.state = { tz: 5 };
     rows.limits = { tz: { between: { min: d.val('5 mm'), max: d.val('5 mm') } } };
     const ev2 = evaluate(d.document({ assembly: { id: a.id } }));
-    expect(ev2.pauses).toEqual([{ feature: second, message: expect.stringContaining('cannot all hold') }]);
+    expect(ev2.pauses).toEqual([
+      { feature: second, message: 'its limits keep the loop from closing: its ends stay 5 mm apart and turned 10°' },
+    ]);
   });
 
   it('pauses a joint whose frame is attached to two instances', () => {

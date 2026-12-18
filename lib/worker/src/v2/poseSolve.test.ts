@@ -155,6 +155,39 @@ describe('the pose solve', () => {
     });
     expect(stuck.unsatisfied).toEqual(['slide']);
     expect(stuck.values).toEqual([[0], [5]]);
+    // Its own limit holds it 5 mm off: with the limit set aside it closes.
+    expect(stuck.open.slide?.distance).toBeCloseTo(5, 9);
+    expect(stuck.limitedBy).toEqual(['slide']);
+  });
+
+  it('says how far a loop stays open, and names limits only where they are what keeps it open', () => {
+    // A 10 mm crank held at 0°, a 40 mm coupler and a 20 mm rocker turned a quarter turn from it, so the tree stands
+    // the rocker's pivot at (50, -20): pivots 100 mm apart are out of reach.
+    const fourBar = (pivots: number, pin?: [number, number]) =>
+      solvePose({
+        bodies: [0, 1, 2].map(() => ({ stored: IDENTITY, grounded: false })),
+        nodes: [0, 1, 2].map((body) => ({ body, offset: IDENTITY })),
+        joints: [
+          { ...revolute('crank', { node: null, frame: IDENTITY }, { node: 0, frame: IDENTITY }, 0), held: true },
+          revolute('pin', { node: 0, frame: at(10) }, { node: 1, frame: IDENTITY }, 0, pin),
+          revolute('close', { node: 1, frame: at(40) }, { node: 2, frame: at(20) }, 90),
+          revolute('rocker', { node: null, frame: at(pivots) }, { node: 2, frame: IDENTITY }, 0),
+        ],
+        relations: [],
+      });
+    const far = fourBar(100);
+    expect(far.unsatisfied).toEqual(['rocker']);
+    // Drawn as it stood, its pivot (50, -20) away from its own; its turn matches.
+    expect(far.open.rocker?.distance).toBeCloseTo(Math.hypot(50, 20), 9);
+    expect(far.open.rocker?.angle).toBeLessThan(1e-3);
+    expect(far.limitedBy).toEqual([]);
+
+    // Pivots 40 mm apart close, but not with the pin kept straight: the pin's limit is what keeps it open.
+    expect(fourBar(40).unsatisfied).toEqual([]);
+    const pinned = fourBar(40, [-1, 1]);
+    expect(pinned.unsatisfied).toEqual(['rocker']);
+    expect(pinned.open.rocker?.distance).toBeGreaterThan(1);
+    expect(pinned.limitedBy).toEqual(['pin']);
   });
 
   it('drives a held screw by either of its values, the link setting the other, and refuses a drive nothing can make', () => {
@@ -298,7 +331,7 @@ describe('the pose solve', () => {
       expect(out.stops).toEqual([]);
     }
     // Without the hold, the loop closes by moving every joint as little as it can, the crank too.
-    expect(solvePose(yoke(0, null, false)).values[0]?.[0]).not.toBeCloseTo(0, 3);
+    expect(solvePose(yoke(90, null, false)).values[0]?.[0]).not.toBeCloseTo(90, 3);
     // A crank angle the slider's limits keep the loop from closing at: nothing moves, and the solve says so.
     const out = solvePose(yoke(0, [-10, 10]));
     expect(out.unsatisfied.length).toBeGreaterThan(0);
