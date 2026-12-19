@@ -122,7 +122,8 @@ const targets = handles(
 const axis = {
   type: 'string',
   description:
-    "A standard axis 'x', 'y' or 'z', or a handle of a straight sketch line, straight edge or construction axis.",
+    "A standard axis 'x', 'y' or 'z', or a handle of a straight sketch line, a straight edge, a construction axis, or a circular " +
+    'edge or cylindrical, conical or toroidal face (its axis, signed so its first non-zero component is positive).',
 };
 
 const plane = {
@@ -904,6 +905,9 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
         clearance: expr(
           'With `thread`: how much bigger across the thread and its drill are (mm), for printed parts. Default 0.',
         ),
+        targets: handles(
+          'Body handles the hole cuts (Objects To Cut). Default: every body in its way but those hidden.',
+        ),
       },
       required: ['face', 'positions', 'diameter'],
       additionalProperties: false,
@@ -1282,7 +1286,8 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
       "instance, `{instance, at}` with `at` a face or edge handle listed from that instance's part, or " +
       "`{standard: 'xy' | 'xz' | 'yz'}` for a plane of the assembly. With every value 0 the ends coincide; `faceToFace` (default true) " +
       'turns the second end to face the first, so two faces mate. Kinds and their degrees of freedom: rigid (none), revolute (rz), ' +
-      'slider (tz, or tx / ty with `slide`), cylindrical (tz, rz), pinSlot (tx, rz), planar (tx, ty, rz), ball (rz, ry, rx). ' +
+      'slider (tz, or tx / ty with `slide`), cylindrical (tz, rz), pinSlot (tx, or ty with `slide`, then rz; the slot is ' +
+      "`a`'s, the pin `b`), planar (tx, ty, rz), ball (rz, ry, rx). " +
       '`asBuilt` joins them where they stand: nothing moves and every value starts at 0; a rigid joint as built takes ' +
       'two components, `{instance}` each with no `at`, and holds them as they stand whatever their geometry does. ' +
       'The pose solve moves the instances; ' +
@@ -1313,7 +1318,9 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
         slide: {
           type: 'string',
           enum: ['x', 'y', 'z'],
-          description: "A slider's slide axis in the joint frame (its degree of freedom tx, ty or tz). Default z.",
+          description:
+            "A slider's slide axis in the joint frame (its degree of freedom tx, ty or tz; default z), or the axis a " +
+            "pin-slot's slot runs along (tx or ty; default x).",
         },
         limits: {
           type: 'object',
@@ -1531,7 +1538,7 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
       "Copy instances in a pattern: 'linear' along one or two directions (`directions`: " +
       "[{axis, count, spacing}], count including the original, spacing in mm between neighbours), or 'circular' about `axis` " +
       "(`count` copies spread over `angle` deg, 360 by default). An axis is 'x', 'y' or 'z' of the assembly, or {instance, at} with " +
-      "`at` a straight edge handle of that instance's part. The copies follow their originals when those move. Give `feature` (an " +
+      "`at` a straight edge, circular edge or cylindrical face handle of that instance's part. The copies follow their originals when those move. Give `feature` (an " +
       "existing pattern's id) to edit it: fields left out keep their values. Returns `{feature, copies, status, assembly}`.",
     inputSchema: {
       type: 'object',

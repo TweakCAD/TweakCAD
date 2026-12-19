@@ -55,6 +55,7 @@ function props(
     onSelectDatum: none,
     onSelectFeature: none,
     onSelectBody: none,
+    onMenuSelect: none,
     onFeatureAction: none,
     onRenameFeature: none,
     renaming: null,

@@ -13,6 +13,7 @@ import { shownAssembly } from './assembly/focus';
 import { newTarget, writeFeature } from './modeling/feature';
 import { deriveDesignation } from './assembly/derive';
 import type { AppServices } from './services';
+import { select, type SelectionItem } from './selection';
 
 /**
  * New Part from the browser: with an assembly shown, a part placed in it and
@@ -197,4 +198,14 @@ export function contextBodies(
 ): { keys: number[]; keep: boolean } {
   if (!selected.has(clicked)) return { keys: [clicked], keep: false };
   return { keys: partKeys.filter((k) => selected.has(k)), keep: true };
+}
+
+/**
+ * The selection a right-click on a browser row makes, so the row's menu acts
+ * on it: the row alone. While a panel takes the browser's clicks, a
+ * right-click only opens the menu and leaves the panel's picks as they are.
+ */
+export function menuSelect(services: Pick<AppServices, 'app' | 'selection'>, item: SelectionItem): void {
+  if (services.app.getState().treeClicks) return;
+  select(services.selection, item);
 }

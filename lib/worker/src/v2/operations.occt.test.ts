@@ -226,6 +226,53 @@ describe('a cut or intersect from the top face of a block', () => {
     expect(found[0]!.faces).toBe(6);
     expect(found[1]!.volume).toBeCloseTo(4000 - Math.PI * 9 * 10, 6);
   });
+
+  describe('the volumes the cut measures', () => {
+    /** Builds `d`, counting the kernel's volume measurements while it builds. */
+    const measuring = (d: DocBuilder) => {
+      const own = k.getVolume.bind(k);
+      let measured = 0;
+      k.getVolume = (h) => (measured++, own(h));
+      try {
+        const ev = evaluateDocument(d.document(), k);
+        builds.push(ev);
+        return { ev, measured };
+      } finally {
+        k.getVolume = own;
+      }
+    };
+
+    it('measures none where the cut takes some away: its history shows the tool faces left in the body', () => {
+      const { ev, measured } = measuring(onTop('cut', true, { distance: '12 mm' }));
+      expect(measured).toBe(0);
+      expect(ev.pauses).toEqual([]);
+    });
+
+    it('measures a body the tool only touches, which stays as it was', () => {
+      const d = new DocBuilder();
+      block(d);
+      const under = d.sketch('xy', (x) => x.rect(0, 0, 20, 20), -10);
+      d.extrude({ sketch: under.feature, profiles: [under.region([1, 1])], sides: [{ distance: '10 mm' }] });
+      const s = d.sketch('xy', (x) => x.circle(10, 10, 3), 10);
+      d.extrude({
+        sketch: s.feature,
+        profiles: [s.region([10, 10])],
+        sides: [{ distance: '10 mm' }],
+        op: 'cut',
+        reversed: true,
+      });
+      const { ev, measured } = measuring(d);
+      // The block the tool ends on: before and after, the same; the block it cuts needs none.
+      expect(measured).toBe(2);
+      expect(shapes(ev, d)).toHaveLength(2);
+    });
+
+    it('measures where the cut takes nothing, and pauses', () => {
+      const { ev, measured } = measuring(onTop('cut', false, { distance: '12 mm' }));
+      expect(measured).toBe(2);
+      expect(ev.pauses.map((p) => p.message)).toEqual(['no target body found to cut or intersect']);
+    });
+  });
 });
 
 describe('a symmetric extrude by its half', () => {

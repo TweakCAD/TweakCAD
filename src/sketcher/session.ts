@@ -58,8 +58,6 @@ import {
   curvePoints,
   namedIds,
   operandOf,
-  pointOperand,
-  curveOperand,
   sketchInputs,
   table,
   type Json,
@@ -107,6 +105,7 @@ import {
 } from './text';
 import { WorkingValues } from './values';
 import { dispatchSketchCommit, planSketchCommit } from './commit';
+import type { SolvePull } from '@tweakcad/worker/src/v2/sketchSolve';
 import { layoutText } from '@tweakcad/worker/src/v2/sketchText';
 import { arrangementOf } from '@tweakcad/worker/src/v2/sketchArrangement';
 import { prepareCurve, type CurveShape, type SolvedCurve } from '@tweakcad/format';
@@ -1784,72 +1783,49 @@ export class SketchSession {
   }
 
   /**
-   * Moves the dragged points to follow the pointer and solves the working
-   * copy, the dragged points held at the pointer. Where that cannot solve,
-   * the solver is given the pointer position only as a start; where that
-   * cannot either, the last solved frame stays.
+   * Solves the working copy from the frame before, the dragged points pulled
+   * toward the pointer, or the dragged circle's or arc's radius to the
+   * pointer's distance from its centre, as far as the constraints let them.
+   * Starting from a solved frame keeps each curve the way round it is, so a
+   * slot stays a slot. Where that cannot solve, the last solved frame stays.
    */
   private dragTo(uv: P2): void {
     const s = this.toolState;
     if (s.kind !== 'drag') return;
-    const flag = { id: 'val_drag', def: { expr: { text: 'true', grammar: 1, refs: {} } } };
-    let moved: Json;
-    const holds: Json[] = [];
-    if (s.drag.kind === 'points') {
-      const single = s.drag.ids.length === 1;
-      const target = single ? this.snapFor(uv, new Set(s.drag.ids)).at : uv;
-      const delta: P2 = single ? [0, 0] : [uv[0] - s.at[0], uv[1] - s.at[1]];
-      const to = new Map<string, P2>();
-      for (const [id, p] of s.drag.start) to.set(id, single ? target : [p[0] + delta[0], p[1] + delta[1]]);
-      moved = {
-        ...this.base,
-        points: table(this.base, 'points').map((p) => {
-          const at = to.get(p.id as string);
-          return at ? { ...p, x: at[0], y: at[1] } : p;
-        }),
-      };
-      s.drag.ids.forEach((id, n) =>
-        holds.push({ id: `con_drag${n}`, kind: 'fixed', active: flag, point: pointOperand(id) }),
-      );
-    } else {
+    let pull: SolvePull;
+    if (s.drag.kind === 'points') pull = { points: this.dragTargets(s.drag, s.at, uv) };
+    else {
       const center = s.drag.at;
       const radius = Math.max(0.01, near(uv, center));
-      const curve = s.drag.curve;
       const ends = new Map<string, P2>();
       for (const [id, p] of s.drag.ends) {
         const d = near(p, center);
         if (d > 0)
           ends.set(id, [center[0] + ((p[0] - center[0]) * radius) / d, center[1] + ((p[1] - center[1]) * radius) / d]);
       }
-      moved = {
-        ...this.base,
-        points: table(this.base, 'points').map((p) => {
-          const at = ends.get(p.id as string);
-          return at ? { ...p, x: at[0], y: at[1] } : p;
-        }),
-        curves: table(this.base, 'curves').map((c) => (c.id === curve && c.kind === 'circle' ? { ...c, radius } : c)),
-      };
-      holds.push({
-        id: 'con_drag0',
-        kind: 'radius',
-        active: flag,
-        curve: curveOperand(curve),
-        value: { id: 'val_dragr', def: { expr: { text: `${radius} mm`, grammar: 1, refs: {} } } },
-        solved: radius,
-        label: { auto: {} },
-      });
+      pull = { points: ends, radii: new Map([[s.drag.curve, radius]]) };
     }
-    const held = { ...moved, constraints: [...table(moved, 'constraints'), ...holds] };
-    let solved = solveInputs(this.gcs, this.values, held, this.externals);
-    if (!solved.ok) solved = solveInputs(this.gcs, this.values, moved, this.externals);
+    const solved = solveInputs(this.gcs, this.values, this.working, this.externals, { pull });
     if (solved.ok) {
-      const constraints = table(solved.inputs, 'constraints').filter((c) => !String(c.id).startsWith('con_drag'));
-      this.working = { ...solved.inputs, constraints };
+      this.working = solved.inputs;
       this.geometry = this.geometryOf(this.working);
       this.dof = solved.dof;
       this.toolState = { ...s, moved: true };
     }
     this.changed();
+  }
+
+  /** Where dragged points go: a single point to the snapped pointer, several by the pointer's move. */
+  private dragTargets(drag: Extract<Drag, { kind: 'points' }>, from: P2, uv: P2): Map<string, P2> {
+    const to = new Map<string, P2>();
+    if (drag.ids.length === 1) {
+      const id = drag.ids[0] as string;
+      to.set(id, this.snapFor(uv, new Set(drag.ids)).at);
+      return to;
+    }
+    const delta: P2 = [uv[0] - from[0], uv[1] - from[1]];
+    for (const [id, p] of drag.start) to.set(id, [p[0] + delta[0], p[1] + delta[1]]);
+    return to;
   }
 
   private endDrag(moved: boolean): void {

@@ -64,13 +64,19 @@ export const JOINT_KINDS: Readonly<Record<string, readonly string[]>> = {
 /** The axes of the joint-origin frame a slider may slide along (12.1); absent, `z`. */
 export const SLIDE_AXES: readonly string[] = ['x', 'y', 'z'];
 
+/** The axes of the joint-origin frame a pin-slot's slot may run along (12.1), across its turn about z; absent, `x`. */
+export const PIN_SLOT_SLIDE_AXES: readonly string[] = ['x', 'y'];
+
 /**
  * A joint's degrees of freedom (12.1): its kind's, a slider's translation
- * along its `slide` axis; undefined for an unknown kind.
+ * along its `slide` axis, a pin-slot's along its `slide` axis then its turn;
+ * undefined for an unknown kind.
  */
 export function jointDofs(kind: unknown, slide?: unknown): readonly string[] | undefined {
   const dofs = typeof kind === 'string' && Object.hasOwn(JOINT_KINDS, kind) ? JOINT_KINDS[kind] : undefined;
   if (kind === 'slider' && typeof slide === 'string' && SLIDE_AXES.includes(slide)) return [`t${slide}`];
+  if (kind === 'pinSlot' && typeof slide === 'string' && PIN_SLOT_SLIDE_AXES.includes(slide))
+    return [`t${slide}`, 'rz'];
   return dofs;
 }
 

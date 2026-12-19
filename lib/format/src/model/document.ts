@@ -11,7 +11,15 @@ import { checkInContextChains, checkUsedNames } from './nameTable';
 import { checkInputOverrides } from './overrides';
 import { readInstancePath, readReference } from './references';
 import { Reader, type Json } from './reader';
-import { FORMAT, LIBRARY_KINDS, NAMING_RULES, SCHEMA_VERSION, SLIDE_AXES, jointDofs } from './registries';
+import {
+  FORMAT,
+  LIBRARY_KINDS,
+  NAMING_RULES,
+  PIN_SLOT_SLIDE_AXES,
+  SCHEMA_VERSION,
+  SLIDE_AXES,
+  jointDofs,
+} from './registries';
 import { readParameterTables, readValue, ValueIndex } from './values';
 // Core feature types register their input readers.
 import './sketch';
@@ -778,7 +786,7 @@ function readAssembly(
       const jp = child(p('joints'), i);
       // `name` is optional (19): absent, an editor labels the joint by its kind and number.
       // `driven` (12.2) marks the joint a drive last set: the solve holds it at its `state`.
-      // `slide` sets the axis a slider slides along.
+      // `slide` sets the axis a slider slides along, or a pin-slot's slot runs along.
       const o = r.object(row, jp, {
         required: ['id', 'kind', 'a', 'b', 'limits', 'rest', 'state', 'suppressed'],
         optional: ['name', 'driven', 'slide'],
@@ -792,7 +800,11 @@ function readAssembly(
         if (!dofs) r.diagnostics.pause('unknown-variant', child(jp, 'kind'), `unknown joint kind "${o.kind}"`);
       }
       if (o.slide !== undefined && r.string(o.slide, child(jp, 'slide'))) {
-        if (o.kind !== 'slider') r.diagnostics.refuse('bad-value', child(jp, 'slide'), 'only a slider has "slide"');
+        if (o.kind === 'pinSlot') {
+          if (!PIN_SLOT_SLIDE_AXES.includes(o.slide))
+            r.diagnostics.refuse('bad-value', child(jp, 'slide'), `a pin-slot slides along x or y, not "${o.slide}"`);
+        } else if (o.kind !== 'slider')
+          r.diagnostics.refuse('bad-value', child(jp, 'slide'), 'only a slider or a pin-slot has "slide"');
         else if (!SLIDE_AXES.includes(o.slide))
           r.diagnostics.refuse('bad-value', child(jp, 'slide'), `a slider slides along x, y or z, not "${o.slide}"`);
       }

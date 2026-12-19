@@ -1,7 +1,8 @@
 /**
  * The bodies a join, cut or intersect acts on: all bodies until some are
- * picked; clicking the list arms it, and then a click on any face or edge of a body
- * adds that body, or drops it when it is there already.
+ * picked, but those hidden, which the list names; clicking the list arms it,
+ * and then a click on any face or edge of a body adds that body, or drops it
+ * when it is there already.
  */
 import type { AppServices } from '../services';
 import type { SelectionItem } from '../selection';
@@ -29,13 +30,22 @@ export async function toggleTarget(
   return { toggle: (now) => (add ? added(now, picked) : toggled(now, picked)) };
 }
 
+/** What the list says with no bodies picked: all bodies, but the hidden ones it leaves out. */
+export function allBodiesText(armed: boolean, leftOut: readonly string[]): string {
+  const all = leftOut.length === 0 ? 'All bodies' : `All bodies except ${leftOut.join(', ')} (hidden)`;
+  return armed ? `${all}; click the bodies to act on` : all;
+}
+
 export function TargetBodies({
   targets,
+  leftOut = [],
   armed,
   onArm,
   onChange,
 }: {
   targets: readonly PickedRef[];
+  /** The bodies hidden just before the feature, by name, which an operation on all bodies leaves out. */
+  leftOut?: readonly string[];
   armed: boolean;
   onArm: () => void;
   onChange: (targets: PickedRef[]) => void;
@@ -47,7 +57,7 @@ export function TargetBodies({
       armed={armed}
       onArm={onArm}
       onRemove={(i) => onChange(targets.filter((_, j) => j !== i))}
-      empty={armed ? 'All bodies; click the bodies to act on' : 'All bodies'}
+      empty={allBodiesText(armed, leftOut)}
     />
   );
 }

@@ -273,7 +273,7 @@ export async function featureExtrude(ctx: AiContext, args: Args): Promise<Json> 
 
 function axisChoice(ctx: AiContext, v: unknown, field: string): Exclude<AxisChoice, null> {
   if (v === 'x' || v === 'y' || v === 'z') return { standard: v };
-  return { picked: picked(ctx, v, ['edge', 'curve', 'construction'], field) };
+  return { picked: picked(ctx, v, ['edge', 'face', 'curve', 'construction'], field) };
 }
 
 export async function featureRevolve(ctx: AiContext, args: Args): Promise<Json> {
@@ -440,9 +440,11 @@ export async function featureHole(ctx: AiContext, args: Args): Promise<Json> {
     form.hand = oneOf(args, 'hand', ['right', 'left'], 'right');
     form.clearance = exprArg(args, 'clearance', 'mm', '0');
   }
+  if (args.targets !== undefined) form.targets = picks(ctx, args, 'targets', ['body']);
   const target = newTarget(editor, faceEntry.part, 'Hole');
   const r = (v: readonly number[]) => v.map((n) => Math.round(n * 1e6) / 1e6);
-  return write(ctx, target, 'core.hole', buildHole(editor.document, target, form, slots(editor)), 'Hole', {
+  const hidden = await hiddenBodiesBefore(ctx.services, target);
+  return write(ctx, target, 'core.hole', buildHole(editor.document, target, form, slots(editor), hidden), 'Hole', {
     frame: { origin: r(frame.origin), x: r(frame.x), y: r(frame.y), normal: r(frame.normal) },
   });
 }

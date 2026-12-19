@@ -256,7 +256,7 @@ describe('a modelled tapped hole', () => {
     }
   });
 
-  it('measures each body once along a row of tapped holes', { timeout: 60_000 }, () => {
+  it('measures no body along a row of tapped holes', { timeout: 60_000 }, () => {
     const d = new DocBuilder();
     plate(d, 8);
     hole(d, 8, spec(d, 'M5', '6H'), { at: [[15, 20]] });
@@ -273,9 +273,8 @@ describe('a modelled tapped hole', () => {
     } finally {
       k.getVolume = getVolume;
     }
-    // Each drill checks the body before and after it: the body before a drill is the last hole's threaded body.
-    expect(measured.size).toBe(6);
-    expect([...measured.values()].every((n) => n === 1)).toBe(true);
+    // Each drill tells from its history that it took some of the body away.
+    expect(measured.size).toBe(0);
   });
 
   it('taps each body a through hole cuts along its own stretch of the bore', { timeout: 60_000 }, () => {
@@ -473,8 +472,8 @@ describe('a modelled thread with a clearance', () => {
     expect(volume(ev, d) / (Math.PI * 3.8 ** 2 * 6 - removes('M8', false, 3.8, 6, 0.4))).toBeCloseTo(1, 7);
   });
 
-  it('pauses on a shaft thicker than its crest', { timeout: 60_000 }, () => {
-    const { ev } = threadedShaft(
+  it('turns a shaft thicker than its crest down to it, and names the crest', { timeout: 60_000 }, () => {
+    const { d, ev } = threadedShaft(
       (x) => shaft(x, 4, 6),
       (x, face) =>
         void x.feature('core.thread', {
@@ -483,8 +482,59 @@ describe('a modelled thread with a clearance', () => {
           length: { full: {} },
         }),
     );
+    expect(ev.pauses).toEqual([]);
+    expect(volume(ev, d) / (Math.PI * 3.8 ** 2 * 6 - removes('M8', false, 3.8, 6, 0.4))).toBeCloseTo(1, 7);
+    const roles = facesOf(ev, d).map((f) => (ev.names.get(f.ladder[f.ladder.length - 1] as string) as Json).role);
+    expect(roles).toContain('crest');
+  });
+
+  it('turns a bore narrower than its crest out to it', { timeout: 60_000 }, () => {
+    const plain = (x: DocBuilder) => {
+      plate(x, 8);
+      x.feature('core.hole', {
+        placement: {
+          frame: {
+            attach: {
+              support: [{ standard: { name: 'xy' } }],
+              mode: x.val('"plane"'),
+              offset: x.val('placement(vector(0 mm, 0 mm, 8 mm), rotate(vector(0, 0, 1), 0 deg))'),
+              flip: x.val('false'),
+            },
+          },
+        },
+        positions: [{ id: x.id('hp'), at: { at: { v: x.val('vector(20 mm, 20 mm, 0 mm)') } } }],
+        kind: x.val('"simple"'),
+        diameter: x.val('6.7 mm'),
+        depth: { throughAll: {} },
+        tip: { flat: {} },
+        thread: { none: {} },
+      });
+    };
+    const { d, ev } = threadedShaft(plain, (x, face) => {
+      x.feature('core.thread', {
+        faces: makeSet([face]),
+        ...withClearance(x, 'M8', '6H', '0.4 mm'),
+        length: { full: {} },
+      });
+    });
+    expect(ev.pauses).toEqual([]);
+    const crest = (8 - (5 * Math.sqrt(3) * 1.25) / 8 + 0.4) / 2;
+    const widened = 60 * 40 * 8 - Math.PI * crest ** 2 * 8;
+    expect(volume(ev, d) / (widened - removes('M8', true, crest, 8, 0.4))).toBeCloseTo(1, 7);
+  });
+
+  it('pauses on a shaft thicker than the size', { timeout: 60_000 }, () => {
+    const { ev } = threadedShaft(
+      (x) => shaft(x, 4.1, 6),
+      (x, face) =>
+        void x.feature('core.thread', {
+          faces: makeSet([face]),
+          ...withClearance(x, 'M8', '6g', '0.4 mm'),
+          length: { full: {} },
+        }),
+    );
     expect(ev.pauses.map((p) => p.message)).toEqual([
-      expect.stringMatching(/M8 with 0\.4 mm clearance thread fits a face of diameter 6\.\d+ to 7\.6 mm, not 8 mm/),
+      expect.stringMatching(/M8 thread fits a face of diameter 6\.\d+ to 8 mm, not 8\.2 mm/),
     ]);
   });
 

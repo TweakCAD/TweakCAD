@@ -424,6 +424,22 @@ describe('assemblies and captured contexts', () => {
     expect(codes(along('x', {}, 'revolute'), 'refuse')).toEqual(['bad-value /assemblies/0/joints/0/slide']);
   });
 
+  it("reads a pin-slot's slide axis, x or y, its slide named after it; one without it slides along x", () => {
+    const along = (slide: unknown, state: Json) =>
+      read(
+        doc({
+          assemblies: [assembly({ joints: [joint('pinSlot', { ...(slide === undefined ? {} : { slide }), state })] })],
+        }),
+      );
+    expect(codes(along(undefined, { tx: 4, rz: 30 }), 'refuse')).toEqual([]);
+    expect(codes(along(undefined, { ty: 4 }), 'refuse')).toEqual(['bad-value /assemblies/0/joints/0/state/ty']);
+    expect(codes(along('x', { tx: 4, rz: 30 }), 'refuse')).toEqual([]);
+    expect(codes(along('y', { ty: 4, rz: 30 }), 'refuse')).toEqual([]);
+    expect(codes(along('y', { tx: 4 }), 'refuse')).toEqual(['bad-value /assemblies/0/joints/0/state/tx']);
+    // The turn is about z: the slot cannot run along it.
+    expect(codes(along('z', {}), 'refuse')).toEqual(['bad-value /assemblies/0/joints/0/slide']);
+  });
+
   it("reads a fixed joint end in an instance's own coordinates, and pauses that key where no instance is", () => {
     const inInstance = (instance: unknown) => ({ fixed: { ...frame().fixed, instance } });
     const path = (n: number) => ({ path: [{ instance: { id: id('inst', n) } }] });

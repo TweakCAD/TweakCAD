@@ -281,9 +281,9 @@ export function namedBoolean(
   use: 'tool' | 'target',
   dividers?: readonly ShapeKey[],
 ): { live: Live; history: OperationHistory } {
-  if (kind !== 'fuse') return namedStep(ctx, namer, kind, a, b, use, cutEvolution(ctx, kind, a, b), dividers);
+  if (kind !== 'fuse') return namedStep(ctx, namer, kind, a, b, use, cutEvolution(ctx, kind, a, b), { dividers });
   const fused = refinedFuse(ctx, [a], [b]);
-  return namedStep(ctx, namer, kind, a, b, use, fused.evolution, dividers, fused.check);
+  return namedStep(ctx, namer, kind, a, b, use, fused.evolution, { dividers, check: fused.check });
 }
 
 /** The kernel cut or intersect of `a` by `b`, not named yet. */
@@ -295,6 +295,14 @@ function cutEvolution(ctx: BuildContext, kind: 'cut' | 'intersect', a: Live, b: 
     : k.intersectWithHistory(a.handle, b.handle, hashes, HASH_BOUND);
 }
 
+/** The history of `evolution`, a kernel boolean of `a` with `b`, its result registered with the adapter. */
+function stepHistory(ctx: BuildContext, a: Live, b: Live, use: 'tool' | 'target', evolution: EvolutionData) {
+  return ctx.ev.adapter.history(evolution, [
+    { shape: a.shape, use: 'target' },
+    { shape: b.shape, use },
+  ]);
+}
+
 /** `evolution`, a kernel boolean of `a` with `b`, named as a step, as `namedBoolean` names it. */
 function namedStep(
   ctx: BuildContext,
@@ -304,14 +312,16 @@ function namedStep(
   b: Live,
   use: 'tool' | 'target',
   evolution: EvolutionData,
-  dividers?: readonly ShapeKey[],
-  check?: Fused['check'],
+  given: {
+    dividers?: readonly ShapeKey[] | undefined;
+    /** Run on the history once it is read, before the step is named. */
+    check?: Fused['check'];
+    /** The history, where it was read already (`stepHistory`). */
+    history?: OperationHistory;
+  } = {},
 ): { live: Live; history: OperationHistory } {
-  const { adapter } = ctx.ev;
-  const history = adapter.history(evolution, [
-    { shape: a.shape, use: 'target' },
-    { shape: b.shape, use },
-  ]);
+  const { dividers, check } = given;
+  const history = given.history ?? stepHistory(ctx, a, b, use, evolution);
   check?.(history);
   namer.step(
     history,
@@ -567,19 +577,20 @@ export function cutTargets(
 ): BodyOutcome[] {
   const { ev, part } = ctx;
   const outcomes: BodyOutcome[] = [];
-  // Whether the tool overlaps a target, told by volume: a cut takes some away, an intersect keeps some.
+  // Whether the tool overlaps a target: a cut takes some away, an intersect keeps some.
   let overlaps = false;
   for (const target of targets) {
     const evolution = cutEvolution(ctx, kind, target, tool);
-    const before = Math.abs(volumeOf(ctx, target.handle));
-    const after = Math.abs(volumeOf(ctx, evolution.result));
-    const overlap = kind === 'cut' ? after < before * (1 - SAME_VOLUME) : after > before * SAME_VOLUME;
+    const history = stepHistory(ctx, target, tool, 'tool', evolution);
+    const overlap =
+      (kind === 'cut' && takesAway(ctx, history, target, tool)) ||
+      changedVolume(ctx, kind, target.handle, evolution.result);
     overlaps ||= overlap;
     if (kind === 'cut' && !overlap && meets(ctx, target.handle, tool.handle)) {
       ev.kernel.release(evolution.result);
       continue;
     }
-    const { live: result } = namedStep(ctx, namer, kind, target, tool, 'tool', evolution);
+    const { live: result } = namedStep(ctx, namer, kind, target, tool, 'tool', evolution, { history });
     part.shapes.delete(target.shape);
     const solids = ev.adapter.topology(result.shape).solids;
     for (const solid of solids) outcomes.push({ solid: solid.solid, from: { carry: [target.shape] } });
@@ -587,4 +598,29 @@ export function cutTargets(
   }
   if (!overlaps) throw new FeaturePause('no target body found to cut or intersect');
   return outcomes;
+}
+
+/**
+ * Whether a cut's history shows it took some of `target` away: nothing of
+ * it is left, or a face of the result is the tool's own. What a cut takes
+ * away is bounded inside the target by the tool's faces, which no face of
+ * the target lies on; a tool that only touches the target leaves at most
+ * a face it shares with the target (`ownFaces`).
+ */
+function takesAway(ctx: BuildContext, history: OperationHistory, target: Live, tool: Live): boolean {
+  const { adapter } = ctx.ev;
+  if (adapter.topology(history.result).solids.length === 0) return true;
+  return ownFaces(history, [adapter.topology(target.shape).faces, adapter.topology(tool.shape).faces])[1] === true;
+}
+
+/**
+ * Whether a cut or intersect of the body `before` changed its volume, `after`
+ * being its result: a cut by more than `SAME_VOLUME`, an intersect keeping
+ * more than that. A volume on freeform faces can take seconds, so a cut asks
+ * its history first (`takesAway`).
+ */
+function changedVolume(ctx: BuildContext, kind: 'cut' | 'intersect', before: ShapeHandle, after: ShapeHandle): boolean {
+  const was = Math.abs(volumeOf(ctx, before));
+  const is = Math.abs(volumeOf(ctx, after));
+  return kind === 'cut' ? is < was * (1 - SAME_VOLUME) : is > was * SAME_VOLUME;
 }

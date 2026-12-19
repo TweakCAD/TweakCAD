@@ -283,6 +283,7 @@ export function DerivePanel(props: PanelProps) {
       {form.operation !== 'new' && (
         <TargetBodies
           targets={form.targets}
+          leftOut={panel.leftOut}
           armed={armed === 'targets'}
           onArm={() => setArmed('targets')}
           onChange={(targets) => panel.update({ targets })}

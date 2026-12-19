@@ -146,11 +146,17 @@ export function pointOf(w: Where, point: Json): V3 {
   return pointAt(w, (point.of as Json).ref as Json);
 }
 
-/** The straight line a reference names, directed from its start: a default or construction axis, a sketch line or a straight edge. */
-export function lineOf(w: Where, ref: Json): Line {
+/**
+ * The straight line a reference names, directed from its start: a default or
+ * construction axis, a sketch line or a straight edge. With `round`, also the
+ * axis of a circular edge (through its centre) or of a cylindrical, conical
+ * or toroidal face (as the `faceAxis` mode puts it), signed so its first
+ * component off 0 is positive.
+ */
+export function lineOf(w: Where, ref: Json, round = false): Line {
   const opened = inContextOf(w, ref);
   if (opened) {
-    const line = lineOf(opened.w, opened.ref);
+    const line = lineOf(opened.w, opened.ref, round);
     return 'standard' in opened.ref
       ? { point: apply(opened.placement, line.point), direction: applyVector(opened.placement, line.direction) }
       : line;
@@ -175,20 +181,38 @@ export function lineOf(w: Where, ref: Json): Line {
     if (norm(sub(b, a)) === 0) throw new FeaturePause('the axis line has no length');
     return { point: a, direction: unit(sub(b, a)) };
   }
-  const edge = entityOf(w, ref, 'an axis');
-  if (edge.kind !== 'edge') throw new FeaturePause('an axis names something that is not a line');
-  const geometry = w.ev.adapter.edgeGeometry(edge.key);
-  if (geometry.curve.kind !== 'line') throw new FeaturePause('an axis names an edge that is not straight');
+  const entity = entityOf(w, ref, 'an axis');
+  if (round && entity.kind === 'face') return faceAxisOf(w, entity);
+  if (entity.kind !== 'edge')
+    throw new FeaturePause(
+      round
+        ? 'an axis names something that is not a line, a circular edge or a round face'
+        : 'an axis names something that is not a line',
+    );
+  const geometry = w.ev.adapter.edgeGeometry(entity.key);
+  const curve = geometry.curve;
+  if (round && curve.kind === 'circle')
+    return { point: curve.center as V3, direction: canonicalSign(unit(curve.axis as V3)) };
+  if (curve.kind !== 'line')
+    throw new FeaturePause(
+      round
+        ? 'an axis names an edge that is neither straight nor circular'
+        : 'an axis names an edge that is not straight',
+    );
   const start = geometry.start as V3;
   return { point: start, direction: unit(sub(geometry.end as V3, start)) };
 }
 
-/** An axis (7.3): along a straight reference, or through a point in a direction. */
+/**
+ * An axis (7.3): along a straight reference or the axis of a round one (a
+ * circular edge, a cylindrical, conical or toroidal face), or through a
+ * point in a direction.
+ */
 export function axisOf(w: Where, axis: Json): Line {
   const { values } = w.ev;
   if ('along' in axis) {
     const along = axis.along as Json;
-    const line = lineOf(w, along.ref as Json);
+    const line = lineOf(w, along.ref as Json, true);
     return values.literal(along.reversed, FLAG) === true ? { ...line, direction: scale(line.direction, -1) } : line;
   }
   const through = axis.through as Json;
@@ -278,8 +302,7 @@ export function midplaneOf(a: Frame, b: Frame): Frame {
  * mode): through the point of the axis nearest the face's centre of mass,
  * directed so its first component off 0 is positive.
  */
-function faceAxisOf(w: Where, ref: Json): Line {
-  const face = entityOf(w, ref, 'a face');
+function faceAxisOf(w: Where, face: NamedEntity): Line {
   if (face.kind !== 'face') throw new FeaturePause('the axis support is not a face');
   const surface = w.ev.adapter.faceGeometry(face.key).surface;
   if (surface.kind !== 'cylinder' && surface.kind !== 'cone' && surface.kind !== 'torus')
@@ -324,7 +347,7 @@ function faceCenterOf(w: Where, ref: Json): Frame {
 }
 
 /** The roles of a modelled thread's faces (9.4). */
-const THREAD_ROLES = new Set(['flankLow', 'flankHigh', 'root', 'cover']);
+const THREAD_ROLES = new Set(['flankLow', 'flankHigh', 'root', 'cover', 'crest']);
 
 /** Whether an entity is named as a face of a modelled thread. */
 function onThread(w: Where, entity: NamedEntity): boolean {
@@ -414,7 +437,7 @@ function modeFrame(w: Where, mode: unknown, supports: readonly Json[]): Frame {
     }
     case 'faceAxis': {
       count(1);
-      const axis = faceAxisOf(w, supports[0] as Json);
+      const axis = faceAxisOf(w, entityOf(w, supports[0] as Json, 'a face'));
       return frameAlong(axis.point, axis.direction);
     }
     case 'center':
@@ -497,7 +520,7 @@ export function directionOf(w: Where, direction: Json): V3 {
     case 'normal':
       return signed(normalOf(w, d.ref as Json));
     case 'along':
-      return signed(lineOf(w, d.ref as Json).direction);
+      return signed(lineOf(w, d.ref as Json, true).direction);
     case 'vector': {
       const v = values.literal(d.v, LENGTH_VECTOR) as V3;
       if (norm(v) === 0) throw new FeaturePause('the direction is a zero vector');

@@ -14,11 +14,17 @@
  * frames edited since), then their mismatch, with every relation's, is
  * driven to zero by Gauss–Newton steps of least norm in the joint states, so
  * an under-constrained mechanism moves as little as it can from where it
- * was. A held joint (a driven or locked one) is not among what the steps
+ * was: a step takes in only what the joints can change to first order, so
+ * a mismatch no motion cancels never flings the parts along a free
+ * direction, and a turn of half a revolution, whose axis flips under the
+ * least change, is differentiated on its own branch. A held joint (a driven or locked one) is not among what the steps
  * move: the loop closes around it. Limits clamp each step, and each
  * relation carries limits across it (a driven joint's range is what its
  * linked joints' limits allow too), so a held joint past what is reachable
- * stops at the limit that stops it. A loop that does not close pauses its
+ * stops at the limit that stops it; so does a drive whose loop a joint's
+ * limit keeps from closing on the way, where that joint reaches it. A drive
+ * may hold only some of its joint's degrees of freedom, the loop moving the
+ * others. A loop that does not close pauses its
  * joints and leaves every joint where it stood, a driven one where its drive
  * started; the solve says how far each stays open, and which joints' limits
  * keep it so where it closes with every limit set aside. A relation left open
@@ -52,6 +58,8 @@ export interface SolveJoint {
   limits: ([number, number] | null)[];
   /** Held at its start, within what limits allow: a driven or locked joint, which the solve does not move. */
   held?: boolean;
+  /** The degrees of freedom `held` holds, by index in `dofs`: the others move with the loop. Absent, all of them. */
+  holds?: readonly number[];
   /**
    * Where a held joint is driven from (its values before the drive): the
    * solve steps it from there to its start, closing the loop at each step,
@@ -91,7 +99,11 @@ export interface SolveOutput {
   open: Record<string, { distance: number; angle: number }>;
   /** The joints whose limits alone keep the loop open: with them free it closes. Empty where it does not close either way. */
   limitedBy: string[];
-  /** Held degrees of freedom whose start was out of reach: each stopped at the limit of the joint `by`. */
+  /**
+   * Held degrees of freedom whose start was out of reach: each stopped at the
+   * limit of the joint `by`, carried over by a motion link, or met in a loop
+   * on the way there.
+   */
   stops: { joint: string; dof: string; by: string }[];
 }
 
@@ -236,8 +248,62 @@ function linearSolve(m: number[][], b: number[]): number[] {
   });
 }
 
+const dot = (a: readonly number[], b: readonly number[]) => a.reduce((sum, x, i) => sum + x * (b[i] as number), 0);
+
+/**
+ * The mismatch `moved` (a small change away from `at`) with each joint's
+ * turn, rows 3–5 of the first `joints` blocks of six, on the branch of
+ * `at`'s: a turn of half a revolution flips its axis under the least change,
+ * and the same turn the other way round is the change itself.
+ */
+function onBranch(moved: readonly number[], at: readonly number[], joints: number): number[] {
+  const out = [...moved];
+  for (let b = 0; b < joints; b++) {
+    const [x, y, z] = [6 * b + 3, 6 * b + 4, 6 * b + 5].map((i) => moved[i] as number) as [number, number, number];
+    const angle = Math.hypot(x, y, z);
+    const facing = x * (at[6 * b + 3] as number) + y * (at[6 * b + 4] as number) + z * (at[6 * b + 5] as number);
+    if (facing >= 0 || angle < Math.PI / 2) continue;
+    const k = 1 - (2 * Math.PI) / angle;
+    [x, y, z].forEach((v, i) => (out[6 * b + 3 + i] = v * k));
+  }
+  return out;
+}
+
+/**
+ * The step of least norm that best cancels the mismatch `r` to first order:
+ * `−J⁺ r`, with `J` given by its columns, one per value. Directions `J`
+ * cannot see (eigenvalues of its Gram matrix under `SINGULAR` of the
+ * largest) take no part: neither a free direction of the mechanism, which no
+ * mismatch asks for, nor a mismatch no motion can cancel, which would
+ * otherwise be divided by next to nothing and fling the parts along a free
+ * direction.
+ */
+function leastNormStep(columns: readonly (readonly number[])[], r: readonly number[]): number[] {
+  const n = columns.length;
+  const m = r.length;
+  // On the smaller of the two Gram matrices: JᵀJ over the values, or JJᵀ over the mismatch.
+  const overValues = n <= m;
+  const rows = overValues ? columns : Array.from({ length: m }, (_, i) => columns.map((col) => col[i] as number));
+  const { values, vectors } = eigen(rows.map((a) => rows.map((b) => dot(a, b))));
+  const largest = Math.max(0, ...values.map(Math.abs));
+  const target = overValues ? columns.map((col) => dot(col, r)) : r;
+  const solved = new Array<number>(overValues ? n : m).fill(0);
+  values.forEach((value, k) => {
+    if (largest === 0 || value <= SINGULAR * largest) return;
+    const v = vectors[k] as number[];
+    const share = dot(v, target) / value;
+    v.forEach((x, i) => (solved[i] = (solved[i] as number) - share * x));
+  });
+  return overValues ? solved : columns.map((col) => dot(col, solved));
+}
+
 export function solvePose(input: SolveInput): SolveOutput {
   const { bodies, nodes, joints, relations } = input;
+  /** Whether degree of freedom `dof` of joint `joint` is held. */
+  const heldAt = (joint: number, dof: number): boolean => {
+    const j = joints[joint] as SolveJoint;
+    return !!j.held && (j.holds === undefined || j.holds.includes(dof));
+  };
 
   // The body each node rides on.
   const bodyOf = (n: number): number => {
@@ -336,7 +402,7 @@ export function solvePose(input: SolveInput): SolveOutput {
   const q = joints.map((j, joint) =>
     j.start.map((v, k) => {
       const at = within(joint, k, v);
-      if (j.held && Math.abs(at - v) > TOLERANCE) {
+      if (heldAt(joint, k) && Math.abs(at - v) > TOLERANCE) {
         const r = (ranges[joint] as Range[])[k] as Range;
         stops.push({ joint: j.id, dof: j.dofs[k] as string, by: ((at === r.lo ? r.loBy : r.hiBy) ?? j.id) as string });
       }
@@ -350,12 +416,12 @@ export function solvePose(input: SolveInput): SolveOutput {
   const treePoses = place(
     q.map((row, i) => {
       const j = joints[i] as SolveJoint;
-      return j.held && j.from ? j.dofs.map((_, k) => within(i, k, j.from?.[k] ?? 0)) : row;
+      return j.from ? row.map((v, k) => (heldAt(i, k) ? within(i, k, j.from?.[k] ?? 0) : v)) : row;
     }),
   );
   for (const i of closing) {
     const j = joints[i] as SolveJoint;
-    if (j.held || j.dofs.length === 0) continue;
+    if (j.dofs.every((_, k) => heldAt(i, k))) continue;
     const at = (e: JointEnd) => (e.node === null ? e.frame : compose(nodePose(e.node, treePoses), e.frame));
     const [ends, endb] = [at(j.a), at(j.b)];
     // Its mismatch seen from its second end, whose frame its values do not turn: the gap between the ends does not
@@ -368,9 +434,10 @@ export function solvePose(input: SolveInput): SolveOutput {
     let r = own(row);
     for (let iteration = 0; iteration < ITERATIONS && norm(r) > TOLERANCE; iteration++) {
       const columns = j.dofs.map((_, k) => {
+        if (heldAt(i, k)) return r.map(() => 0);
         const moved = [...row];
         moved[k] = (moved[k] as number) + STEP;
-        return own(moved).map((v, n) => (v - (r[n] as number)) / STEP);
+        return onBranch(own(moved), r, 1).map((v, n) => (v - (r[n] as number)) / STEP);
       });
       const jtj = columns.map((a, x) =>
         columns.map((b, y) => a.reduce((sum, v, n) => sum + v * (b[n] as number), 0) + (x === y ? 1e-12 : 0)),
@@ -407,11 +474,11 @@ export function solvePose(input: SolveInput): SolveOutput {
         row[rel.a.dof] = within(rel.a.joint, rel.a.dof, (row[rel.b.dof] as number) / rel.ratio);
       continue;
     }
-    const driven = (joints[rel.b.joint] as SolveJoint).held && !(joints[rel.a.joint] as SolveJoint).held;
+    const driven = heldAt(rel.b.joint, rel.b.dof) && !heldAt(rel.a.joint, rel.a.dof);
     if (driven && rel.ratio !== 0) {
       const row = q[rel.a.joint] as number[];
       row[rel.a.dof] = within(rel.a.joint, rel.a.dof, ((q[rel.b.joint] as number[])[rel.b.dof] as number) / rel.ratio);
-    } else if (!(joints[rel.b.joint] as SolveJoint).held) {
+    } else if (!heldAt(rel.b.joint, rel.b.dof)) {
       const row = q[rel.b.joint] as number[];
       row[rel.b.dof] = within(rel.b.joint, rel.b.dof, rel.ratio * ((q[rel.a.joint] as number[])[rel.a.dof] as number));
     }
@@ -420,7 +487,7 @@ export function solvePose(input: SolveInput): SolveOutput {
   const initial = q.map((row) => [...row]);
   // A held joint is not moved: the steps move the others.
   const vars: { joint: number; dof: number }[] = joints.flatMap((j, joint) =>
-    j.held ? [] : j.dofs.map((_, dof) => ({ joint, dof })),
+    j.dofs.flatMap((_, dof) => (heldAt(joint, dof) ? [] : [{ joint, dof }])),
   );
   let current = residuals(q);
   // Gauss–Newton steps of least norm in the joints not held, until the mismatch vanishes or stops shrinking.
@@ -430,26 +497,13 @@ export function solvePose(input: SolveInput): SolveOutput {
       const row = q[joint] as number[];
       const saved = row[dof] as number;
       row[dof] = saved + STEP;
-      const moved = residuals(q).r;
+      const moved = onBranch(residuals(q).r, current.r, closing.length);
       row[dof] = saved;
       return moved.map((v, i) => (v - (current.r[i] as number)) / STEP);
     });
   const close = () => {
     for (let iteration = 0; iteration < ITERATIONS && norm(current.r) > TOLERANCE && vars.length > 0; iteration++) {
-      const columns = jacobian();
-      const m = current.r.length;
-      const jjt = Array.from({ length: m }, (_, a) =>
-        Array.from(
-          { length: m },
-          (_, b) =>
-            columns.reduce((sum, col) => sum + (col[a] as number) * (col[b] as number), 0) + (a === b ? 1e-12 : 0),
-        ),
-      );
-      const y = linearSolve(
-        jjt,
-        current.r.map((v) => -v),
-      );
-      const delta = columns.map((col) => col.reduce((sum, c, i) => sum + c * (y[i] as number), 0));
+      const delta = leastNormStep(jacobian(), current.r);
       // Halve the step until the mismatch shrinks.
       let factor = 1;
       let accepted = false;
@@ -474,7 +528,16 @@ export function solvePose(input: SolveInput): SolveOutput {
   // A driven joint steps from where it was to where it is driven, the loop closing at each step: it stays on its branch.
   const driven = joints.flatMap((j, joint) =>
     j.held && j.from
-      ? [{ joint, from: j.dofs.map((_, k) => within(joint, k, j.from?.[k] ?? 0)), to: [...(q[joint] as number[])] }]
+      ? [
+          {
+            joint,
+            // A value the drive does not hold goes from nowhere to nowhere: the loop moves it.
+            from: j.dofs.map((_, k) =>
+              heldAt(joint, k) ? within(joint, k, j.from?.[k] ?? 0) : ((q[joint] as number[])[k] as number),
+            ),
+            to: [...(q[joint] as number[])],
+          },
+        ]
       : [],
   );
   type Path = typeof driven;
@@ -488,6 +551,7 @@ export function solvePose(input: SolveInput): SolveOutput {
       const f = from[k] as number;
       const other = t - 360 * Math.sign(t - f);
       const free =
+        heldAt(joint, k) &&
         ((joints[joint] as SolveJoint).dofs[k] as string).startsWith('r') &&
         !linked(joint, k) &&
         within(joint, k, other) === other;
@@ -525,13 +589,71 @@ export function solvePose(input: SolveInput): SolveOutput {
   const setDriven = (path: Path, steps: number, step: number) => {
     for (const { joint, from, to } of path) {
       const row = q[joint] as number[];
-      from.forEach((f, k) => (row[k] = steps === 0 ? (to[k] as number) : f + (((to[k] as number) - f) * step) / steps));
+      from.forEach((f, k) => {
+        if (heldAt(joint, k)) row[k] = steps === 0 ? (to[k] as number) : f + (((to[k] as number) - f) * step) / steps;
+      });
     }
   };
   const restore = (seed: readonly number[][]) =>
     q.forEach((row, i) => row.splice(0, row.length, ...(seed[i] as number[])));
-  /** Steps along `path` from the pose before the drive, closing at each step; the last pose closed, or null. */
+  /** Held degrees of freedom a loop joint's limit stopped short of where they were driven, as the last walk found. */
+  let loopStops: SolveOutput['stops'] = [];
+  /**
+   * Where a step along `path` that does not close from `last` (closed at
+   * step `step − 1`) stops, when only limits keep it from closing: closed
+   * with every limit set aside, some joint is past its own. The drive then
+   * goes as far as the loop's limits let it, found by halving the step, and
+   * each held value it moved stops where that joint reaches its limit. Null
+   * where the step fails for another reason, which fails the drive.
+   */
+  const limitStop = (path: Path, steps: number, step: number, last: number[][]): number[][] | null => {
+    limited = false;
+    restore(last);
+    setDriven(path, steps, step);
+    current = residuals(q);
+    close();
+    const past = new Set<string>();
+    if (norm(current.r) <= TOLERANCE)
+      joints.forEach((j, joint) =>
+        j.dofs.forEach((_, k) => {
+          const v = (q[joint] as number[])[k] as number;
+          const r = (ranges[joint] as Range[])[k] as Range;
+          if (v < r.lo - TOLERANCE) past.add(r.loBy ?? j.id);
+          else if (v > r.hi + TOLERANCE) past.add(r.hiBy ?? j.id);
+        }),
+      );
+    limited = true;
+    const by = [...past][0];
+    if (by === undefined) return null;
+    let [reached, beyond] = [step - 1, step];
+    let pose = last;
+    for (let halving = 0; halving < 50; halving++) {
+      const mid = (reached + beyond) / 2;
+      restore(pose);
+      setDriven(path, steps, mid);
+      current = residuals(q);
+      close();
+      if (norm(current.r) <= TOLERANCE) [reached, pose] = [mid, q.map((row) => [...row])];
+      else beyond = mid;
+    }
+    restore(pose);
+    current = residuals(q);
+    loopStops = path.flatMap(({ joint, from, to }) =>
+      from.flatMap((f, k) =>
+        heldAt(joint, k) && Math.abs((to[k] as number) - f) > TOLERANCE
+          ? [{ joint: (joints[joint] as SolveJoint).id, dof: (joints[joint] as SolveJoint).dofs[k] as string, by }]
+          : [],
+      ),
+    );
+    return pose;
+  };
+  /**
+   * Steps along `path` from the pose before the drive, closing at each step;
+   * the last pose closed, or null. A step that only a loop joint's limit
+   * keeps from closing ends the walk where the drive stops (`loopStops`).
+   */
   const walk = (path: Path): number[][] | null => {
+    loopStops = [];
     restore(initial);
     const steps = stepsOf(path);
     let closed: number[][] | null = null;
@@ -552,6 +674,8 @@ export function solvePose(input: SolveInput): SolveOutput {
       current = residuals(q);
       const free = freeDirection();
       if (!free) {
+        const stop = limitStop(path, steps, step, last);
+        if (stop) return stop;
         current = failed;
         break;
       }
@@ -566,7 +690,13 @@ export function solvePose(input: SolveInput): SolveOutput {
         close();
         if (norm(current.r) <= TOLERANCE) break;
       }
-      if (norm(current.r) > TOLERANCE) break;
+      if (norm(current.r) > TOLERANCE) {
+        const failedNudged = current;
+        const stop = limitStop(path, steps, step, last);
+        if (stop) return stop;
+        current = failedNudged;
+        break;
+      }
       closed = q.map((row) => [...row]);
     }
     return closed;
@@ -574,11 +704,19 @@ export function solvePose(input: SolveInput): SolveOutput {
   const closedAlong = walk(driven);
   // A path that crosses poses the loop cannot close (a crank's dead zone, or a start inside it) does not decide the
   // drive: a free turn goes the other way round, keeping the branch, and is written as typed; else the pose driven
-  // to is solved directly, from the pose before the drive, then from the last one the path reached.
-  if (driven.length > 0 && norm(current.r) > TOLERANCE) {
+  // to is solved directly, from the pose before the drive, then from the last one the path reached. A path a loop
+  // joint's limit stops short goes the other way round too, where a free turn reaches the value typed that way.
+  const stoppedAlong = loopStops;
+  if (driven.length > 0 && (norm(current.r) > TOLERANCE || stoppedAlong.length > 0)) {
+    const kept = norm(current.r) <= TOLERANCE ? { q: q.map((row) => [...row]), r: current } : null;
     const turnsRound = roundabout.some((p, i) => p.to.some((t, k) => t !== driven[i]?.to[k]));
-    if (turnsRound && walk(roundabout) && norm(current.r) <= TOLERANCE)
-      for (const { joint, to } of driven) q[joint] = [...to];
+    if (turnsRound && walk(roundabout) && norm(current.r) <= TOLERANCE && loopStops.length === 0)
+      for (const { joint, to } of driven) to.forEach((t, k) => heldAt(joint, k) && ((q[joint] as number[])[k] = t));
+    else if (kept) {
+      restore(kept.q);
+      current = kept.r;
+      loopStops = stoppedAlong;
+    }
     for (const seed of [initial, closedAlong]) {
       if (norm(current.r) <= TOLERANCE || !seed) break;
       restore(seed);
@@ -660,8 +798,8 @@ export function solvePose(input: SolveInput): SolveOutput {
 
   // Limits keep the loop open where it closes with them set aside: the joints past theirs then are named.
   const limitedBy = new Set<string>();
-  const anyLimit = ranges.some(
-    (row, joint) => !(joints[joint] as SolveJoint).held && row.some((r) => r.lo > -Infinity || r.hi < Infinity),
+  const anyLimit = ranges.some((row, joint) =>
+    row.some((r, k) => !heldAt(joint, k) && (r.lo > -Infinity || r.hi < Infinity)),
   );
   if (unsatisfied.length > 0 && anyLimit) {
     limited = false;
@@ -690,6 +828,6 @@ export function solvePose(input: SolveInput): SolveOutput {
     unsatisfied,
     open,
     limitedBy: [...limitedBy],
-    stops,
+    stops: unsatisfied.length > 0 ? stops : [...stops, ...loopStops],
   };
 }
