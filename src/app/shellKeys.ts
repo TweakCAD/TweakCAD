@@ -5,7 +5,7 @@
  * document that offers Stop, ends the section view, or clears the selection
  * while modelling, the first that applies; in a sketch it stops no build and
  * never leaves the sketch, which Finish Sketch ends),
- * Delete removes the selected features while modelling.
+ * Delete removes the selected features while modelling with no panel open.
  *
  * With the cursor in a text field the Ctrl/Cmd keys still act on the
  * document and Escape still closes an open panel; the other keys (the
@@ -59,7 +59,8 @@ export function shellAction(e: ShellKey, s: ShellState): ShellAction | null {
     if (s.stoppable && !s.sketching) return 'stopBuild';
     return s.section ? 'endSection' : s.sketching ? null : 'deselect';
   }
-  if ((e.key === 'Delete' || e.key === 'Backspace') && !s.sketching) return 'delete';
+  // A panel's picks are shown selected: Delete must not take them out of the document.
+  if ((e.key === 'Delete' || e.key === 'Backspace') && !s.sketching && !s.panel) return 'delete';
   return null;
 }
 
