@@ -486,6 +486,102 @@ describe('a feature that leaves several solids in one shape', { timeout: 60_000 
     ev.adapter.dispose();
   });
 
+  it('gives each piece of a joined body its own merged identities, so Hide on one piece hides it alone', () => {
+    const { d } = twoSquares();
+    const s = d.sketch('xy', (x) => x.rect(5, 2, 20, 6));
+    d.extrude({ sketch: s.feature, profiles: [s.region([6, 3])], sides: [{ distance: '10 mm' }], op: 'join' });
+    const far = d.sketch('xy', (x) => x.rect(60, 0, 10, 10));
+    d.extrude({ sketch: far.feature, profiles: [far.region([61, 1])], sides: [{ distance: '10 mm' }] });
+    const hole = d.sketch('xy', (x) => x.circle(15, 5, 4), -1);
+    const cut = d.extrude({
+      sketch: hole.feature,
+      profiles: [hole.region([15, 5])],
+      sides: [{ distance: '12 mm' }],
+      op: 'cut',
+    });
+    const doc = d.document();
+    const timeline = (doc.parts as Json[])[0]!.timeline as Json[];
+    const suppressCut = (on: boolean) => {
+      ((timeline.find((f) => f.id === cut)!.suppressed as Json).def as Json).expr = {
+        grammar: 1,
+        refs: {},
+        text: `${on}`,
+      };
+    };
+    // The joined body is coloured and hidden before the cut frees it into two pieces.
+    suppressCut(true);
+    const whole = service
+      .evaluate(structuredClone(doc))
+      .definitions[0]!.bodies.find((b) => minX(b.mesh.positions) < 1)!;
+    const before = service.pick({ key: whole.key }, { merged: true }) as PickedEntity;
+    expect(before.merged).toHaveLength(1);
+    colour(d, doc, before, '#ff8000');
+    suppressCut(false);
+    const hidden = (targets: readonly PickedEntity[], visible: string) => {
+      const out = structuredClone(doc);
+      for (const t of targets) {
+        ((out.parts as Json[])[0]!.attributes as Json[]).push({
+          id: d.id('attr'),
+          target: t.reference,
+          properties: { visible: d.val(visible) },
+        });
+        Object.assign(out.names as Json, t.names);
+      }
+      readsClean(out);
+      return out;
+    };
+
+    const bodies = service.evaluate(structuredClone(doc)).definitions[0]!.bodies;
+    expect(bodies).toHaveLength(3);
+    const pieces = bodies.filter((b) => minX(b.mesh.positions) < 50);
+    expect(pieces.map((b) => b.color)).toEqual(['#ff8000', '#ff8000']);
+    const right = pieces.find((b) => minX(b.mesh.positions) > 10)!;
+    const left = pieces.find((b) => b !== right)!;
+    const other = bodies.find((b) => !pieces.includes(b))!;
+
+    // The cut runs one step per target: each tool face is one side entry all the same.
+    const ev = evaluateDocument(structuredClone(doc), k);
+    const state = ev.parts.get(d.partId)!.state;
+    for (const key of state.bodies.keys()) {
+      const body = state.get(key)!;
+      const entry = body.branch.find((b) => b.split === cut);
+      if (!entry) continue;
+      expect(entry.side).toHaveLength(3);
+      expect(new Set(entry.side.map((x) => x.of)).size).toBe(3);
+      expect(body.aliases.map((a) => a.branch.find((b) => b.split === cut))).toEqual([entry]);
+    }
+    ev.adapter.dispose();
+
+    // Hide on the right piece, as the app writes it: its own identity and the one merged into it.
+    const pick = service.pick({ key: right.key }, { merged: true }) as PickedEntity;
+    expect(pick.merged).toHaveLength(1);
+    const shown = service.evaluate(hidden([pick, ...pick.merged!], 'false')).definitions[0]!.bodies;
+    expect(shown.find((b) => b.id === right.id)!.visible).toBe(false);
+    expect(shown.find((b) => b.id === left.id)!.visible).toBe(true);
+    expect(shown.find((b) => b.id === other.id)!.visible).toBe(true);
+
+    // Hidden before the cut: both pieces are; Show on one piece, an attribute of its own, shows it alone.
+    const wasHidden = hidden([before, ...before.merged!], 'false');
+    expect(
+      service
+        .evaluate(structuredClone(wasHidden))
+        .definitions[0]!.bodies.filter((b) => b.id !== other.id)
+        .map((b) => b.visible),
+    ).toEqual([false, false]);
+    const one = structuredClone(wasHidden);
+    const attributes = (one.parts as Json[])[0]!.attributes as Json[];
+    // A piece's own attribute wins wherever it stands in the list.
+    attributes.unshift(
+      { id: d.id('attr'), target: pick.reference, properties: { visible: d.val('true') } },
+      { id: d.id('attr'), target: pick.reference, properties: { color: d.val('"#8e24aa"') } },
+    );
+    Object.assign(one.names as Json, pick.names);
+    readsClean(one);
+    const after = service.evaluate(one).definitions[0]!.bodies;
+    expect(after.find((b) => b.id === right.id)).toMatchObject({ visible: true, color: '#8e24aa' });
+    expect(after.find((b) => b.id === left.id)).toMatchObject({ visible: false, color: '#ff8000' });
+  });
+
   /** `doc` with a `visible: false` attribute on each of `targets`, and its one body. */
   function hiding(d: DocBuilder, doc: Json, targets: readonly PickedEntity[]) {
     const out = structuredClone(doc);

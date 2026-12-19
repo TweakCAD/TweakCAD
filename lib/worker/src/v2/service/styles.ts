@@ -9,7 +9,9 @@
  * when no `visible` along its path is false. A body a join made holds several
  * identities, its own and those merged into it: it is hidden of its own only
  * when each of them is, so it shows while any body that went into it was
- * shown, and Hide or Show on it acts on all of them.
+ * shown, and Hide or Show on it acts on all of them. An attribute set on an
+ * entity before a split divided it is on every piece; one set on a piece
+ * wins over it.
  */
 import {
   ValuePause,
@@ -97,6 +99,8 @@ export class PartStyles {
   private readonly features = new Map<string, Properties>();
   /** By sub-shape key: properties set directly, then through aliases ordered by creation. */
   private readonly direct = new Map<ShapeKey, Properties>();
+  /** By sub-shape key: properties set directly on the entity a piece was divided from, under its own. */
+  private readonly divided = new Map<ShapeKey, Properties>();
   private readonly aliased = new Map<ShapeKey, { rank: [number, string]; props: Properties }[]>();
   /** By sub-shape key: the indices of its aliases an attribute hides. */
   private readonly hiddenAliases = new Map<ShapeKey, Set<number>>();
@@ -141,9 +145,11 @@ export class PartStyles {
     const record = target.entity as EntityRecord | undefined;
     if (!record) return;
     const hash = finest(record.id);
-    for (const e of this.targetsOf(record)) {
+    const { entities, divided } = this.targetsOf(record);
+    for (const e of entities) {
       if (namesDirectly(record, e, this.state)) {
-        this.direct.set(e.key, { ...this.direct.get(e.key), ...props });
+        const into = divided ? this.divided : this.direct;
+        into.set(e.key, { ...into.get(e.key), ...props });
         continue;
       }
       if (props.visible === false) {
@@ -165,24 +171,32 @@ export class PartStyles {
   /**
    * The entities an attribute's record sets properties on: the one it
    * resolves to, or, for one entity divided since it was picked, every piece
-   * (16.1): each piece names the entity's name and its side of each split
-   * the record names.
+   * (16.1), `divided`: each piece names the entity's name, as its own or as
+   * an identity merged into it, and its side of each split the record names.
    */
-  private targetsOf(record: EntityRecord): readonly NamedEntity[] {
+  private targetsOf(record: EntityRecord): { entities: readonly NamedEntity[]; divided: boolean } {
+    const none = { entities: [], divided: false };
     const found = resolve(record, this.state, this.ev.adapter);
-    if (found.outcome === 'same') return found.entities;
-    if (found.outcome === 'gone' || record.n !== 1) return [];
+    if (found.outcome === 'same') return { entities: found.entities, divided: false };
+    if (found.outcome === 'gone' || record.n !== 1) return none;
     const recorded = new Set(record.branch.map((b) => b.split.id));
     const pieces = found.suggestions;
     const divided = pieces.every(
-      (e) => namesDirectly(record, e, this.state) && e.branch.some((b) => !recorded.has(b.split)),
+      (e) =>
+        (namesDirectly(record, e, this.state) || e.aliases.some((a) => namesAlias(record, a, this.state))) &&
+        e.branch.some((b) => !recorded.has(b.split)),
     );
-    return divided ? pieces : [];
+    return divided ? { entities: pieces, divided } : none;
+  }
+
+  /** What is set directly on one entity: on it, over what is set on the entity it was divided from. */
+  private set(key: ShapeKey): Properties {
+    return under({ ...this.direct.get(key) }, this.divided.get(key));
   }
 
   /** What is set on one entity itself: directly, then through its aliases. */
   private own(key: ShapeKey): Properties {
-    let out: Properties = { ...this.direct.get(key) };
+    let out: Properties = this.set(key);
     for (const a of this.aliased.get(key) ?? []) out = under(out, a.props);
     return out;
   }
@@ -196,7 +210,7 @@ export class PartStyles {
     // Visibility is not inherited by precedence: any false along the path hides it.
     const aliasesHidden = this.hiddenAliases.get(body.key);
     const hidden =
-      (this.direct.get(body.key)?.visible === false && body.aliases.every((_, i) => aliasesHidden?.has(i))) ||
+      (this.set(body.key).visible === false && body.aliases.every((_, i) => aliasesHidden?.has(i))) ||
       this.features.get(body.createdBy)?.visible === false ||
       this.visibleFalse.part;
     return { ...props, visible: !hidden };
