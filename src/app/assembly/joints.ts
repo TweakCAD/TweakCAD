@@ -217,44 +217,56 @@ export function fitEnds(
 
 /**
  * The axis of the modelled thread a face or edge lies on (a flank, a crest,
- * a helical edge, the mouth's rim), as a plain hole gives its bore's axis:
- * the axis of the thread's round patch nearest the click, so the end sits
- * where it was clicked. Null for a pick not on a modelled thread.
+ * a helical or straight edge, the mouth's rim), as a plain hole gives its
+ * bore's axis: the axis of the thread's round patch nearest the click, so
+ * the end sits where it was clicked. The thread is the feature its names
+ * give (9.4), not the one the entity is shown as made by: a later feature
+ * that rebuilds the body makes the thread's edges anew. Null for a pick not
+ * on a modelled thread.
  */
 async function threadAxis(services: AppServices, item: SelectionItem, label: string): Promise<JointEnd | null> {
   if (!('key' in item) || !item.instance) return null;
   const picked = await services.pick(item);
   if (!picked || 'region' in picked) return null;
-  if (!threadNamed(picked.names)) return null;
+  const threads = threadFeatures(picked.names);
+  if (threads.size === 0) return null;
   const display = services.display.getState().display;
   const info = display?.entities[item.key];
   if (!display || !info) return null;
   const at = await pointOf(services, item.key);
   if (!at) return null;
-  let best: { key: number; d: number } | null = null;
+  const round: { key: number; d: number }[] = [];
   for (const e of display.entities) {
-    if (e?.kind !== 'face' || e.feature !== info.feature || e.body !== info.body) continue;
+    if (e?.kind !== 'face' || e.body !== info.body) continue;
     if (JSON.stringify(e.scope) !== JSON.stringify(info.scope)) continue;
     const m = (await services.client.properties(e.key))?.measures;
-    if (m?.surface !== 'cylinder' || !m.centroid) continue;
-    const d = Math.hypot(...sub(m.centroid, at));
-    if (!best || d < best.d) best = { key: e.key, d };
+    if (m?.surface === 'cylinder' && m.centroid) round.push({ key: e.key, d: Math.hypot(...sub(m.centroid, at)) });
   }
-  if (!best) return null;
-  const face = await services.pick({ key: best.key, instance: item.instance });
-  if (!face || 'region' in face) return null;
-  return {
-    mode: 'axis',
-    supports: [face.reference],
-    names: face.names,
-    index: item.instance.index,
-    label: `Axis of ${label}`,
-  };
+  round.sort((a, b) => a.d - b.d);
+  for (const { key } of round) {
+    const face = await services.pick({ key, instance: item.instance });
+    if (!face || 'region' in face || ![...threadFeatures(face.names)].some((f) => threads.has(f))) continue;
+    return {
+      mode: 'axis',
+      supports: [face.reference],
+      names: face.names,
+      index: item.instance.index,
+      label: `Axis of ${label}`,
+    };
+  }
+  return null;
 }
 
-/** Whether a pick's names carry a modelled thread's role (9.4). */
-const threadNamed = (names: unknown): boolean =>
-  Object.values(isPlainObject(names) ? names : {}).some((n) => isPlainObject(n) && THREAD_ROLES.has(String(n.role)));
+/** The features whose modelled thread (9.4) a pick's names place it on. */
+function threadFeatures(names: unknown): Set<string> {
+  const features = new Set<string>();
+  for (const n of Object.values(isPlainObject(names) ? names : {})) {
+    if (!isPlainObject(n) || !THREAD_ROLES.has(String(n.role))) continue;
+    const feature = isPlainObject(n.feature) ? n.feature.id : undefined;
+    if (typeof feature === 'string') features.add(feature);
+  }
+  return features;
+}
 
 /** A point on a face or edge, in its part's frame: a face's centre of mass, an edge's middle. */
 async function pointOf(services: AppServices, key: number): Promise<readonly number[] | null> {
@@ -321,6 +333,9 @@ async function pickedEnd(
   if (info?.kind === 'edge') {
     const properties = await services.client.properties(item.key);
     if (properties?.measures.curve === 'line') {
+      // A straight edge between a thread's patches gives the thread's axis, as its faces do.
+      const thread = await threadAxis(services, item, label);
+      if (thread) return thread;
       const picked = await services.pick(item);
       if (!picked || 'region' in picked) return { problem: 'That edge is no longer shown; click it again' };
       return { mode: 'edge', supports: [picked.reference], names: picked.names, index, label: `Midpoint of ${label}` };
