@@ -122,7 +122,8 @@ const targets = handles(
 const axis = {
   type: 'string',
   description:
-    "A standard axis 'x', 'y' or 'z', or a handle of a straight sketch line, straight edge or construction axis.",
+    "A standard axis 'x', 'y' or 'z', or a handle of a straight sketch line, a straight edge, a construction axis, or a circular " +
+    'edge or cylindrical, conical or toroidal face (its axis, signed so its first non-zero component is positive).',
 };
 
 const plane = {
@@ -1482,7 +1483,7 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
       "Copy instances in a pattern: 'linear' along one or two directions (`directions`: " +
       "[{axis, count, spacing}], count including the original, spacing in mm between neighbours), or 'circular' about `axis` " +
       "(`count` copies spread over `angle` deg, 360 by default). An axis is 'x', 'y' or 'z' of the assembly, or {instance, at} with " +
-      "`at` a straight edge handle of that instance's part. The copies follow their originals when those move. Give `feature` (an " +
+      "`at` a straight edge, circular edge or cylindrical face handle of that instance's part. The copies follow their originals when those move. Give `feature` (an " +
       "existing pattern's id) to edit it: fields left out keep their values. Returns `{feature, copies, status, assembly}`.",
     inputSchema: {
       type: 'object',

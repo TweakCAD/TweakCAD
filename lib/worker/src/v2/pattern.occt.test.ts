@@ -593,6 +593,40 @@ describe('circular pattern', () => {
     expect(centroid(ev, copy.key)).toEqual([expect.closeTo(-5, 9), expect.closeTo(-5, 9), expect.closeTo(2.5, 9)]);
   });
 
+  it('turns about the axis of a circular edge or a cylindrical face, and pauses on a flat face', () => {
+    // The box's centre is (25, 5); a hub of radius 4 stands at (40, 5), its own body.
+    const around = (test: (e: NamedEntity, ev: Evaluation) => boolean) => {
+      const seed = box('5 mm', 20);
+      const hub = seed.d.sketch('xy', (y) => y.circle(40, 5, 4));
+      seed.d.extrude({ sketch: hub.feature, profiles: [hub.region([40, 5])], sides: [{ distance: '6 mm' }] });
+      const before = build(seed.d);
+      const named = all(before, seed.d).find((e) => test(e, before)) as NamedEntity;
+      const ref = pick(before, seed.d, named);
+      for (const n of Object.values(before.names.toJson())) seed.d.names.intern(n);
+      pattern(seed, circular(seed.d, 2, '180 deg', { entity: ref }));
+      return { seed, ev: evaluate(seed.d) };
+    };
+    const onHub = (ev: Evaluation, key: ShapeKey) => Math.abs((centroid(ev, key)[0] as number) - 40) < 1e-6;
+    const wall = (e: NamedEntity, ev: Evaluation) =>
+      e.kind === 'face' && ev.adapter.measures(e.key).surface === 'cylinder' && onHub(ev, e.key);
+    const rim = (e: NamedEntity, ev: Evaluation) =>
+      e.kind === 'edge' &&
+      ev.adapter.measures(e.key).curve === 'circle' &&
+      Math.abs((ev.adapter.measures(e.key).center as Vec3)[0] - 40) < 1e-6 &&
+      Math.abs((ev.adapter.measures(e.key).center as Vec3)[2] - 6) < 1e-6;
+    for (const test of [wall, rim]) {
+      const { seed, ev } = around(test);
+      expect(ev.pauses).toEqual([]);
+      const copy = bodies(ev, seed.d).find((b) => chainOf(ev, b).length === 1) as NamedEntity;
+      expect(centroid(ev, copy.key)).toEqual([expect.closeTo(55, 9), expect.closeTo(5, 9), expect.closeTo(2.5, 9)]);
+    }
+    const top = (e: NamedEntity, ev: Evaluation) =>
+      e.kind === 'face' && ev.adapter.measures(e.key).surface === 'plane' && onHub(ev, e.key);
+    expect(around(top).ev.pauses.map((p) => p.message)).toEqual([
+      'the face has no axis: it is not a cylinder, a cone or a torus',
+    ]);
+  });
+
   it('keeps a pick when copies are added, its slot turning to the new spacing', () => {
     const d1 = ring(6);
     const before = build(d1);

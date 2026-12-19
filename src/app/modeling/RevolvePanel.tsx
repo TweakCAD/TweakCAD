@@ -1,7 +1,8 @@
 /**
  * The Revolve panel: profiles clicked in the viewport, an axis (one of the
- * part's axes, or a sketch line, straight edge or construction axis picked
- * in the viewport), the angle and the operation, with a live preview.
+ * part's axes, or a sketch line, straight edge, construction axis, or the
+ * axis of a circular edge or cylindrical face picked in the viewport), the
+ * angle and the operation, with a live preview.
  */
 import { useEffect, useState } from 'react';
 import { RevolveIcon } from '../../icons/cadIcons.tsx';
@@ -18,7 +19,7 @@ import {
   type StandardAxis,
 } from './revolve';
 import { Actions, Check, ErrorLine, ExprField, Note, PanelCard, PickList, Row, ToggleRow, Toggles } from './panelKit';
-import { pickFor } from './picks';
+import { noAxis, pickFor } from './picks';
 import { ProfileRow } from './ProfileRow';
 import { panelStart, profileReferences, profilesSketch, toggleProfile } from './profiles';
 import { useProfileSketches } from './profileSketches';
@@ -97,7 +98,7 @@ export function RevolvePanel(props: PanelProps) {
   usePicking(
     services,
     armed === 'axis'
-      ? { kinds: ['sketchCurve', 'edge', 'constructionAxis'], standardPlanes: false }
+      ? { kinds: ['sketchCurve', 'edge', 'face', 'constructionAxis'], standardPlanes: false }
       : armed === 'targets'
         ? TARGET_PICKING
         : { kinds: ['region'], standardPlanes: false },
@@ -138,7 +139,13 @@ export function RevolvePanel(props: PanelProps) {
         });
         return;
       }
-      void pickFor(services, panel.target, item).then((picked) => {
+      void (async () => {
+        const refused = await noAxis(services, item);
+        if (refused) {
+          setHint(refused);
+          return;
+        }
+        const picked = await pickFor(services, panel.target, item);
         if (!picked) {
           setHint('That line is not there before this revolve; pick another');
           return;
@@ -146,7 +153,7 @@ export function RevolvePanel(props: PanelProps) {
         setHint(null);
         chooseAxis({ picked });
         setArmed('profiles');
-      });
+      })();
     },
     undefined,
     undefined,

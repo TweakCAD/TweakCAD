@@ -271,7 +271,7 @@ export async function featureExtrude(ctx: AiContext, args: Args): Promise<Json> 
 
 function axisChoice(ctx: AiContext, v: unknown, field: string): Exclude<AxisChoice, null> {
   if (v === 'x' || v === 'y' || v === 'z') return { standard: v };
-  return { picked: picked(ctx, v, ['edge', 'curve', 'construction'], field) };
+  return { picked: picked(ctx, v, ['edge', 'face', 'curve', 'construction'], field) };
 }
 
 export async function featureRevolve(ctx: AiContext, args: Args): Promise<Json> {
