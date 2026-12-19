@@ -1075,7 +1075,7 @@ describe('an assembly edit: a part made in place, hinged and turned', { timeout:
       'Part 2:1',
     );
     if ('problem' in a || 'problem' in b) throw new Error('no joint end');
-    const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'revolute', a, b });
+    const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'revolute', first: b, second: a });
     if (!built.ok) throw new Error(built.message);
     expect(await commitSolved(s, 'Add Revolute joint', built.commands)).toEqual({ ok: true });
     d = await settled(s);

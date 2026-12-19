@@ -578,7 +578,7 @@ async function roundEdge(
 }
 
 async function joint(t: Session, assembly: string, kind: JointKind, a: JointEnd, b: JointEnd): Promise<void> {
-  const form = { ...newJointForm(), kind, a, b };
+  const form = { ...newJointForm(), kind, first: b, second: a };
   const made = jointCommands(t.s.editor, assembly, form);
   if (!made.ok) throw new Error(made.message);
   const written = await commitSolved(t.s, 'Add joint', made.commands);

@@ -214,7 +214,7 @@ describe('importing a fastener file as a component', { timeout: 180_000 }, () =>
       'Bolt',
     );
     if ('problem' in top || 'problem' in under) throw new Error('no joint end');
-    const made = jointCommands(t.s.editor, asm, { ...newJointForm(), kind: 'revolute', a: top, b: under });
+    const made = jointCommands(t.s.editor, asm, { ...newJointForm(), kind: 'revolute', first: under, second: top });
     if (!made.ok) throw new Error(made.message);
     expect(await commitSolved(t.s, 'Add joint', made.commands)).toEqual({ ok: true });
     // Joined, the bolt is placed by its joint: Edit Component offers no placement of its own.
