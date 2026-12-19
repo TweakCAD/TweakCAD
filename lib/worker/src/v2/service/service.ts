@@ -72,6 +72,7 @@ import {
 import type { AssemblyNode, AssemblyResult } from '../assembly';
 import { emptyPart, variantsOf, documentOf } from '../variants';
 import { deriveSourceOf } from '../deriveRecords';
+import { tangentChain } from './tangentChain';
 import { frameOf } from '../places';
 import { lift } from '../profiles';
 import { externalIntersections, externalProjection } from '../sketchExternal';
@@ -2217,6 +2218,37 @@ export class EvaluationService {
       }
       return null;
     });
+  }
+
+  /**
+   * The edges in the tangent chain of a stored edge, in a part as it stands
+   * just before `scope.feature` (as `bodiesBefore` reads that state), the
+   * edge itself left out, each written against that state: what a fillet or
+   * chamfer picks with the edge, read on the body it is made on, never on a
+   * preview of it. Empty for a record that lands on no single edge there.
+   * Nothing is evaluated.
+   */
+  tangentChainBefore(scope: BeforeScope, record: EntityRecord): PickedEntity[] {
+    const { kernel: k, adapter } = this.ev;
+    const def = this.definitionOfPart(scope.part);
+    const before = ((def.row.timeline as Json[]) ?? []).some((f) => f.id === scope.feature) ? scope.feature : undefined;
+    const state = this.stateOf(def, before).state;
+    let found;
+    try {
+      found = resolve(record, state, adapter);
+    } catch {
+      return [];
+    }
+    const edge = found.outcome === 'same' && found.entities.length === 1 ? found.entities[0] : undefined;
+    if (!edge || edge.kind !== 'edge') return [];
+    return tangentChain(k, adapter, edge.body, edge.key)
+      .slice(1)
+      .flatMap((key) => {
+        const entity = state.get(key);
+        if (!entity) return [];
+        const written = writeRecord(entity, state, adapter);
+        return [{ reference: { entity: written }, names: this.namesFor(written) }];
+      });
   }
 
   // ---- measures ----

@@ -347,6 +347,11 @@ export class ServiceClient {
     return this.#api.sourceReference(scope, key);
   }
 
+  /** The edges tangent-chained to a stored edge in a part just before a feature; see `EvaluationService.tangentChainBefore`. */
+  tangentChainBefore(scope: BeforeScope, record: EntityRecord): Promise<PickedEntity[]> {
+    return this.#api.tangentChainBefore(scope, record);
+  }
+
   /** Where stored references lie in a part just before a feature, drawn; see `EvaluationService.outlinesBefore`. */
   outlinesBefore(scope: BeforeScope, records: EntityRecord[]): Promise<(PickOutline | null)[]> {
     return this.#api.outlinesBefore(scope, records);

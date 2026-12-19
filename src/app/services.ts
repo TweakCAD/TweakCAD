@@ -85,6 +85,8 @@ export interface AppServiceClient extends Evaluator, PickClient {
   deriveSourceBodies?(scope: BeforeScope): Promise<SourceBodies | null>;
   /** Where an entity a derive brought in comes from, as a reference into its source; absent where the client cannot say. */
   sourceReference?(scope: BeforeScope, key: Key): Promise<PickedEntity | null>;
+  /** The edges tangent-chained to a stored edge in a part just before a feature, the edge left out; absent where the client cannot read them. */
+  tangentChainBefore?(scope: BeforeScope, record: EntityRecord): Promise<PickedEntity[]>;
   /** Where stored records lie in a part just before a feature, drawn; absent where the client cannot draw them. */
   outlinesBefore?(scope: BeforeScope, records: EntityRecord[]): Promise<(PickOutline | null)[]>;
   /** The curves an external sketch row would take from a model entity, in a sketch's frame (8.1). */

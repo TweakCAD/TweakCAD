@@ -20,7 +20,8 @@ import type { Display, Key } from '@tweakcad/worker/src/v2/service/types';
 import { bootApp, type AppServiceClient, type AppServices } from '../services';
 import { MemoryWorkingCopy } from '../storage/workingCopy';
 import { buildChamfer, buildFillet, newChamferForm, newFilletForm, readFillet } from './blends';
-import { tangentChain, tangentFaces } from './edgeChains';
+import { tangentFaces } from './edgeChains';
+import { toggleTargets } from './BlendPanels';
 import {
   at,
   candidateFeature,
@@ -115,6 +116,7 @@ export function inThreadClient(s: EvaluationService): AppServiceClient {
     measure: (kind, targets) => Promise.resolve(s.measure(kind, targets)),
     resolve: (record, scope) => Promise.resolve(s.resolve(record, scope)),
     bodiesBefore: (scope, records, options) => Promise.resolve(s.bodiesBefore(scope, records, options)),
+    tangentChainBefore: (scope, record) => Promise.resolve(s.tangentChainBefore(scope, record)),
   };
 }
 
@@ -552,14 +554,21 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
     s.dispose();
   });
 
+  /** The targets a click on `key` leaves, from `now`, with Tangent chain on. */
+  async function clicked(s: AppServices, target: FeatureTarget, key: Key, now: PickedRef[] = []): Promise<PickedRef[]> {
+    const r = await toggleTargets(s, target, { key }, true);
+    if ('hint' in r) throw new Error(r.hint);
+    return r.toggle(now);
+  }
+
   it('fillets and chamfers edges, follows a tangent chain, picks on a preview, and edits in one step', async () => {
     const { s, part } = await boot();
     let display = await settled(s);
+    const fillet = newTarget(s.editor, part, 'Fillet');
     // A box edge has no tangent neighbours.
     const vertical = edgeNear(display, part, [40, 30, 5]);
-    expect(tangentChain(display, vertical)).toEqual([vertical]);
+    expect(await clicked(s, fillet, vertical)).toHaveLength(1);
 
-    const fillet = newTarget(s.editor, part, 'Fillet');
     const values = new ValueSlots(() => s.editor.newId('val'));
     const form = { ...newFilletForm(), targets: [await picked(s, fillet, vertical)], radius: '3' };
     const built = buildFillet(s.editor.document, fillet, form, values);
@@ -571,7 +580,7 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
 
     // The top edges each side of the rounded corner continue through its arc: one chain of three.
     const topFront = edgeNear(display, part, [18.5, 30, 10], 0.6);
-    expect(tangentChain(display, topFront)).toHaveLength(3);
+    expect(await clicked(s, newTarget(s.editor, part, 'Fillet'), topFront)).toHaveLength(3);
     // The rounded corner continues the two side faces it joins: one chain of three faces; the top face meets them at a crease.
     const round = faceAt(display, part, [45, 35, 5], [-Math.SQRT1_2, -Math.SQRT1_2, 0]);
     expect(new Set(tangentFaces(display, round)).size).toBe(3);
@@ -632,6 +641,34 @@ describe('feature panels on the kernel', { timeout: 120_000 }, () => {
     display = await settled(s);
     expect(display.pauses).toEqual([]);
     expect(volume(display, part)).toBeCloseTo(PLATE - (4 - Math.PI) * 10 - 0.5 * 40 - 0.5 * 30, 1);
+    s.dispose();
+  });
+
+  it('follows a tangent chain on the body before the fillet, not on its preview, where the blend makes the edges it joins tangent', async () => {
+    const { s, part } = await boot();
+    let display = await settled(s);
+    const fillet = newTarget(s.editor, part, 'Fillet');
+    // Two edges meeting at the corner (40, 0, 0): the bottom front edge and the vertical one.
+    const front = await clicked(s, fillet, edgeNear(display, part, [20, 0, 0]));
+    expect(front).toHaveLength(1);
+    const values = new ValueSlots(() => s.editor.newId('val'));
+    const built = buildFillet(s.editor.document, fillet, { ...newFilletForm(), targets: front, radius: '1' }, values);
+    const candidate = candidateFeature(
+      s.editor.document,
+      fillet,
+      'core.fillet',
+      built as Extract<Built, { ok: true }>,
+      (kind) => s.editor.newId(kind),
+    );
+    if (!candidate.ok) throw new Error(candidate.message);
+    s.scheduler.setPreview(candidate.doc);
+    display = await settled(s);
+    expect(s.display.getState().preview).toBe(true);
+    // On the preview the vertical edge ends on the blend, which carries on into the side's bottom edge; the box has no such chain.
+    const both = await clicked(s, fillet, edgeNear(display, part, [40, 0, 5.5], 0.6), front);
+    expect(both).toHaveLength(2);
+    s.scheduler.setPreview(null);
+    await settled(s);
     s.dispose();
   });
 
