@@ -52,7 +52,7 @@ export class Autosave {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private dirty = false;
-  /** Whether the record must be written again to name where the document is kept now, with no change to the document. */
+  /** Whether the record must be written again to say where the document is kept now, or that Save wrote it, with no change to the document. */
   private moved = false;
   private skipReplace = false;
   /** Whether a change waiting to be written is an edit; the write of a document as it was opened is not one, and shows no status. */
@@ -65,6 +65,10 @@ export class Autosave {
   /** Edits made since the document was opened, and how many of them the cloud has. */
   private edits = 0;
   private sent = 0;
+  /** Whether the live document holds changes Save has not written, as the record keeps it. */
+  private unsaved: () => boolean = () => true;
+  /** Where the document is kept and whether it was edited, as this session last wrote them to the record. */
+  private recorded: string | null = null;
 
   constructor(
     private readonly editor: Editor,
@@ -128,19 +132,33 @@ export class Autosave {
     this.edits = 0;
     this.sent = 0;
     this.edited = false;
+    this.recorded = null;
     this.skipReplace = !keep;
     this.setStatus({ kind: 'idle' });
   }
 
+  /** Where the record reads whether the live document holds changes Save has not written. */
+  followUnsaved(read: () => boolean): void {
+    this.unsaved = read;
+  }
+
   /**
    * Where the document is kept from now on (a file saved under another
-   * name). A record already minted is written again at once to say so, so a
-   * reload names the file last saved even when nothing was edited after it.
+   * name). The record says so at its next write; `saved` writes it.
    */
   setStorage(storage: StorageSnapshot): void {
     if (JSON.stringify(storage) === JSON.stringify(this.storage)) return;
     this.storage = storage;
-    if (this.localId === null) return;
+  }
+
+  /**
+   * The document was written where Save writes it, or found to match it. A
+   * record already minted is written again at once to say so, with where the
+   * document is kept now, so a reload names the file last saved and knows
+   * the work is in it, even when nothing was edited after it.
+   */
+  saved(): void {
+    if (this.localId === null || this.recordKey() === this.recorded) return;
     this.moved = true;
     void this.flush();
   }
@@ -227,11 +245,16 @@ export class Autosave {
     if (shown || this.status.kind !== 'idle') this.setStatus({ kind: 'saved', at: Date.now() });
   }
 
+  private recordKey(): string {
+    return JSON.stringify([this.storage, this.unsaved()]);
+  }
+
   /** Writes the live document and its storage to the working-copy record; false, with the error shown, when that fails. */
   private async writeRecord(): Promise<boolean> {
     if (this.localId === null) return false;
     const doc = this.editor.store.liveDocument;
     const name = (doc.metadata as { name?: unknown } | undefined)?.name;
+    const key = this.recordKey();
     try {
       await this.store.put({
         id: this.localId,
@@ -239,7 +262,9 @@ export class Autosave {
         text: saveDocument(doc),
         updatedAt: new Date().toISOString(),
         storage: this.storage,
+        edited: this.unsaved(),
       });
+      this.recorded = key;
       return true;
     } catch (e) {
       this.setStatus({ kind: 'error', message: e instanceof Error ? e.message : String(e) });

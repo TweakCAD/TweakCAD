@@ -1167,6 +1167,27 @@ describe('Stop on the preview of a panel still open', () => {
     expect(rollbackOf(asked?.doc)).toEqual({ end: {} });
   });
 
+  it('Cancel after the stop builds the document as it was, and nothing of the preview', async () => {
+    const evaluator = new ReportingEvaluator();
+    const scheduler = await previewing(evaluator);
+    scheduler.stop();
+    await new Promise((r) => setTimeout(r, 0));
+    await evaluator.finish();
+    expect(scheduler.store.getState().stopped).not.toBeNull();
+    const before = evaluator.calls.length;
+    // Cancel: the panel names no state, then drops its preview, in one go.
+    scheduler.setBefore(null);
+    scheduler.setPreview(null);
+    await new Promise((r) => setTimeout(r, 0));
+    const asked = evaluator.calls.slice(before);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.options?.preview).toBeFalsy();
+    expect(JSON.stringify(asked[0]?.doc)).not.toContain('feat_new');
+    await evaluator.finish();
+    expect(scheduler.store.getState()).toMatchObject({ evaluating: false, stoppable: false, stopped: null });
+    expect(scheduler.previewing).toBe(false);
+  });
+
   it('offers no Stop for a preview nothing wants any more', async () => {
     const evaluator = new ReportingEvaluator();
     const scheduler = await previewing(evaluator);

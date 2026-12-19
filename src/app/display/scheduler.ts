@@ -286,6 +286,11 @@ export class RebuildScheduler {
   /** The joint the preview drives (Drive Joint): its solve holds it. */
   private previewDrive: Drive | undefined;
   private beforeScope: BeforeScope | null = null;
+  /**
+   * The state the preview shows rolled through: the one its panel named.
+   * A panel letting go of its state keeps it until the preview goes too.
+   */
+  private previewScope: BeforeScope | null = null;
   /** While held: the editor's document when the hold began. */
   private heldFrom: { document: Doc | null } | null = null;
   /** The document asked for last. */
@@ -442,7 +447,10 @@ export class RebuildScheduler {
    * Shows `document` in place of the editor's, until null clears it and the
    * editor's newest document is shown again. While a panel names the state
    * it works in, the preview shows rolled back to just after its feature,
-   * and the editor's document to just before it.
+   * and the editor's document to just before it. The panel letting go of
+   * that state leaves the preview as it shows until the preview is cleared:
+   * a panel closing lets go of both, and the preview unrolled is nothing
+   * anyone asked for.
    */
   setPreview(document: Doc | null, solve: { drive?: Drive } = {}): void {
     const drive = document ? solve.drive : undefined;
@@ -450,6 +458,7 @@ export class RebuildScheduler {
     if (this.disposed || (document === this.previewDoc && same(drive, this.previewDrive))) return;
     this.previewDoc = document;
     this.previewDrive = drive;
+    this.previewScope = document ? this.beforeScope : null;
     this.show();
     this.stopIfAbandoned();
     this.followStoppable();
@@ -477,8 +486,11 @@ export class RebuildScheduler {
     this.beforeScope = scope;
     this.listings++;
     if (this.store.getState().before) this.store.setState({ before: null });
+    // A preview still set goes on showing as it did: it goes with its panel, which lets go of both.
+    const kept = this.previewDoc !== null && scope === null;
+    if (this.previewDoc && scope) this.previewScope = scope;
     // What the viewport shows changes with the state named, unless that rolls nothing back (a new feature).
-    const next = this.shown();
+    const next = kept ? null : this.shown();
     if (next && next.document !== this.requested) this.enqueue(next);
     else if (scope && !this.running) void this.list();
     this.stopIfAbandoned();
@@ -538,8 +550,8 @@ export class RebuildScheduler {
    * to the state a panel names, when it names one. Null before the first.
    */
   private shown(): Request | null {
-    const scope = this.beforeScope;
-    if (this.previewDoc)
+    if (this.previewDoc) {
+      const scope = this.previewScope;
       return {
         document: scope ? rolledThrough(this.previewDoc, scope) : this.previewDoc,
         revision: this.base?.revision ?? -1,
@@ -548,6 +560,8 @@ export class RebuildScheduler {
         ...(scope ? { scope } : {}),
         ...(this.previewDrive ? { drive: this.previewDrive } : {}),
       };
+    }
+    const scope = this.beforeScope;
     if (!this.base) return null;
     const document = scope ? rolledBefore(this.base.document, scope) : this.base.document;
     return { document, revision: this.base.revision, preview: document !== this.base.document };

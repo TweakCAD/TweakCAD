@@ -34,6 +34,7 @@ import type {
 import { nameDocumentInUrl, newLocalId, rememberLocalIdInUrl } from '../storage/context.ts';
 import { UNTITLED } from '../storage/projectName.ts';
 import { createAppStore, type AppStore } from './appState';
+import { lockUnderPanel } from './panelLock';
 import { clearConsole } from './console';
 import { createDisplayStore, RebuildScheduler, type DisplayStore, type Evaluator } from './display/scheduler';
 import { watchdogTimer } from './display/watchdog';
@@ -85,6 +86,8 @@ export interface AppServiceClient extends Evaluator, PickClient {
   deriveSourceBodies?(scope: BeforeScope): Promise<SourceBodies | null>;
   /** Where an entity a derive brought in comes from, as a reference into its source; absent where the client cannot say. */
   sourceReference?(scope: BeforeScope, key: Key): Promise<PickedEntity | null>;
+  /** The edges or faces tangent-chained to a stored edge or face in a part just before a feature, that one left out; absent where the client cannot read them. */
+  tangentChainBefore?(scope: BeforeScope, record: EntityRecord): Promise<PickedEntity[]>;
   /** Where stored records lie in a part just before a feature, drawn; absent where the client cannot draw them. */
   outlinesBefore?(scope: BeforeScope, records: EntityRecord[]): Promise<(PickOutline | null)[]>;
   /** The curves an external sketch row would take from a model entity, in a sketch's frame (8.1). */
@@ -247,6 +250,7 @@ export async function bootApp(o: BootAppOptions): Promise<BootedApp> {
     ids,
     newName: name,
     storage: boot.session,
+    ...(boot.edited ? { edited: true } : {}),
     cloud,
     onLeaving: () => {
       // The last document's build is not waited for: the worker is restarted, and the next document is built on a fresh one.
@@ -267,6 +271,8 @@ export async function bootApp(o: BootAppOptions): Promise<BootedApp> {
   });
   // A revision's preview is read-only: no sketch, editing panel or dialog stays open over it.
   cleanups.push(followPreview({ session, app, selection }));
+  // Nothing is deleted from under an open panel.
+  cleanups.push(lockUnderPanel(editor, app));
 
   /** Waits until the newest document is shown; a change made while waiting starts another evaluate, which is waited for too. */
   const settled = async () => {

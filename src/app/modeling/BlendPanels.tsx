@@ -22,10 +22,11 @@ import {
   type ChamferSize,
   type FilletForm,
 } from './blends';
-import { tangentChain } from './edgeChains';
 import { sameReference, type FeatureTarget, type PickedRef } from './feature';
 import { Actions, Check, ErrorLine, ExprField, Note, PanelCard, PickList, Row, styles, ToggleRow } from './panelKit';
 import { inOtherPart, kindOf, OWN_GEOMETRY, pickFor } from './picks';
+import { recordOf } from './beforeState';
+import type { Json } from '@tweakcad/editor';
 import type { Toggle } from './profiles';
 import {
   useClicks,
@@ -73,11 +74,16 @@ export async function toggleTargets(
   const first = await pickFor(services, target, item);
   if (!first) return { hint: `That ${kind} is made by this feature; pick another` };
   const chained: PickedRef[] = [];
-  if (kind === 'edge' && chain && 'key' in item) {
-    for (const key of tangentChain(display, item.key).slice(1)) {
-      const p = await pickFor(services, target, { key });
-      if (p) chained.push(p);
-    }
+  const record = recordOf(first.reference);
+  const chainBefore = services.client.tangentChainBefore?.bind(services.client);
+  if (kind === 'edge' && chain && record && chainBefore) {
+    // Read on the body the feature is made on: a preview's blend would make the edges it joins tangent.
+    for (const p of await chainBefore({ part: target.part, feature: target.feature }, record))
+      chained.push({
+        reference: p.reference as unknown as Json,
+        names: p.names as unknown as Json,
+        label: first.label,
+      });
   }
   return {
     toggle: (now) => {
