@@ -17,6 +17,8 @@ import {
   LoftIcon,
   SweepIcon,
   ThreadIcon,
+  CoilIcon,
+  DraftIcon,
   CenterRectToolIcon,
   MeasureIcon,
   PlaneIcon,
@@ -176,6 +178,15 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     run: (s) => startPanel(s, 'thread', 'Thread', { needsBody: true }),
   },
   {
+    id: 'coil',
+    label: 'Coil',
+    group: 'CREATE',
+    primary: false,
+    icon: <CoilIcon size={26} color={H.teal} />,
+    panel: 'coil',
+    run: (s) => startPanel(s, 'coil', 'Coil'),
+  },
+  {
     id: 'primCylinder',
     label: 'Cylinder',
     group: 'CREATE',
@@ -253,6 +264,15 @@ const MODEL_TOOLS: readonly ModelTool[] = [
     icon: <ShellIcon size={26} color={H.slate} />,
     panel: 'shell',
     run: (s) => startPanel(s, 'shell', 'Shell', { needsBody: true }),
+  },
+  {
+    id: 'draft',
+    label: 'Draft',
+    group: 'MODIFY',
+    primary: false,
+    icon: <DraftIcon size={26} color={H.slate} />,
+    panel: 'draft',
+    run: (s) => startPanel(s, 'draft', 'Draft', { needsBody: true }),
   },
   // One Combine, its operation (Join, Cut, Intersect) chosen in its panel.
   {

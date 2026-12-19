@@ -478,6 +478,52 @@ export function ShellIcon({
   );
 }
 
+// ---- Draft ----
+/** A block whose sides lean in from a base plane, with the pull arrow */
+export function DraftIcon({
+  size = defaults.size,
+  color = defaults.color,
+  strokeWidth = defaults.strokeWidth,
+  ...rest
+}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" {...rest}>
+      {/* Neutral plane */}
+      <path d="M1.5 14H14.5" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" />
+      {/* Drafted sides */}
+      <path d="M3.5 14L5 7H11L12.5 14" stroke={color} strokeWidth={strokeWidth} strokeLinejoin="round" />
+      {/* Pull direction */}
+      <path
+        d="M8 11V2M6 4L8 2L10 4"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+// ---- Coil ----
+/** A spring seen from the side */
+export function CoilIcon({
+  size = defaults.size,
+  color = defaults.color,
+  strokeWidth = defaults.strokeWidth,
+  ...rest
+}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" {...rest}>
+      <path
+        d="M3 13.5C3 12 13 12 13 10.5C13 9 3 9 3 7.5C3 6 13 6 13 4.5C13 3 3 3 3 1.5"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 // ---- Revolve ----
 /** Profile with circular arrow */
 export function RevolveIcon({
@@ -1579,6 +1625,10 @@ export function getFeatureIcon(featureType: string, size = 14): ReactElement {
       return <PatternIcon size={size} />;
     case 'shell':
       return <ShellIcon size={size} />;
+    case 'draft':
+      return <DraftIcon size={size} />;
+    case 'coil':
+      return <CoilIcon size={size} />;
     case 'revolve':
       return <RevolveIcon size={size} />;
     case 'constructionPlane':
@@ -1645,6 +1695,8 @@ export const featureTypeColors: Record<string, string> = {
   linearPattern: H.yellow,
   circularPattern: H.yellow,
   shell: H.slate, // slate
+  draft: H.slate,
+  coil: H.teal,
   revolve: H.pink, // pink
   constructionPlane: H.blue, // blue — same family as Sketch (both are reference-geometry inputs)
   constructionAxis: H.blue,

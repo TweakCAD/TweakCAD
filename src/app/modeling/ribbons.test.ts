@@ -48,12 +48,13 @@ describe('modelling ribbon', () => {
     expect(modelToolGroups().map((g) => g.label)).toEqual(['CREATE', 'MODIFY', 'CONSTRUCT', 'ASSEMBLE', 'INSPECT']);
   });
 
-  it('orders MODIFY as Fillet, Chamfer, Shell, Combine, then Move, Duplicate, Parameters, Split Body, Remove Body, with one Combine for join, cut and intersect', () => {
+  it('orders MODIFY as Fillet, Chamfer, Shell, Draft, Combine, then Move, Duplicate, Parameters, Split Body, Remove Body, with one Combine for join, cut and intersect', () => {
     const modify = modelToolGroups().find((g) => g.label === 'MODIFY');
     expect(modify?.tools.map((t) => t.label)).toEqual([
       'Fillet',
       'Chamfer',
       'Shell',
+      'Draft',
       'Combine',
       'Move',
       'Duplicate',
@@ -75,6 +76,16 @@ describe('modelling ribbon', () => {
   it('keeps Pattern and Mirror in CREATE', () => {
     const create = modelToolGroups().find((g) => g.label === 'CREATE');
     expect(create?.tools.map((t) => t.label)).toEqual(expect.arrayContaining(['Pattern', 'Mirror']));
+  });
+
+  it('offers Coil in the CREATE menu, after Thread, and Draft in the MODIFY menu, each opening its panel', () => {
+    const groups = modelToolGroups();
+    const create = groups.find((g) => g.label === 'CREATE')?.tools ?? [];
+    const labels = create.map((t) => t.label);
+    expect(labels.indexOf('Coil')).toBe(labels.indexOf('Thread') + 1);
+    const coil = create.find((t) => t.label === 'Coil');
+    const draft = groups.find((g) => g.label === 'MODIFY')?.tools.find((t) => t.label === 'Draft');
+    expect([coil?.primary, coil?.panel, draft?.primary, draft?.panel]).toEqual([false, 'coil', false, 'draft']);
   });
 
   it('letters tools: no S (the toolbox), I for Measure', () => {

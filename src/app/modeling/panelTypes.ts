@@ -9,6 +9,8 @@ export const PANEL_OF_TYPE: Readonly<Record<string, string>> = {
   'core.hole': 'hole',
   'core.thread': 'thread',
   'core.shell': 'shell',
+  'core.draft': 'draft',
+  'core.coil': 'coil',
   'core.pattern': 'pattern',
   'core.mirror': 'mirror',
   'core.move': 'move',
