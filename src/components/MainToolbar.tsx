@@ -1701,7 +1701,6 @@ function IconBtn({ icon, label, onClick, disabled, active }: IconBtnProps) {
 
 // ---- Styles ----
 
-/** The red badge saying what the build in progress is doing. */
 /**
  * The red badge of a running build: what it does, and a bar along its foot
  * of how far it has come (0 to 1); amber for a build that was stopped. An
@@ -2004,7 +2003,11 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 700,
     color: T.onAccent,
     background: T.danger,
-    padding: '2px 8px',
+    // Longhands: the badge with a progress bar sets its own paddingBottom.
+    paddingTop: 2,
+    paddingRight: 8,
+    paddingBottom: 2,
+    paddingLeft: 8,
     borderRadius: 10,
     letterSpacing: 0.3,
     marginRight: 8,
