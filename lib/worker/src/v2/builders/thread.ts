@@ -251,7 +251,12 @@ export function cutThread(
   piece = 0,
 ): Live {
   const { kernel: k, adapter } = ctx.ev;
-  const groove = grooveOf(spec, run.radius, run.length);
+  // A face past the crest the clearance gives (a shaft wider than it, a bore narrower) is turned to the crest first.
+  const made = madeSize(spec);
+  const crest = (spec.internal ? made.minor : made.major) / 2;
+  const turn = spec.internal ? run.radius < crest - TOLERANCE : run.radius > crest + TOLERANCE;
+  const from = turn ? turned(ctx, namer, body, run, crest, spec.internal, tag, piece) : body;
+  const groove = grooveOf(spec, turn ? crest : run.radius, run.length);
   const [ox, oy, oz] = run.start;
   const [dx, dy, dz] = run.direction;
   try {
@@ -269,12 +274,65 @@ export function cutThread(
       .filter((o) => o.role === 'flankLow')
       .map((o) => o.entity)
       .slice(0, 2);
-    const { live } = namedBoolean(ctx, namer, 'cut', body, { shape, handle }, 'tool', flank);
+    const { live } = namedBoolean(ctx, namer, 'cut', from, { shape, handle }, 'tool', flank);
     if (!k.isValid(live.handle)) throw new FeaturePause('the kernel could not cut this thread into the body');
     return live;
   } catch (e) {
     if (e instanceof OcctError)
       throw new FeaturePause(`the kernel could not cut this thread into the body: ${e.message}`);
+    throw e;
+  }
+}
+
+/**
+ * `body` with the run's cylinder turned to `crest`: the ring between the
+ * face and the crest cut away along the run (a solid cylinder of the crest's
+ * radius in a bore). The crest's cylinder is named `crest`, the tool's other
+ * faces `shoulder` (a ring left where a partial thread ends), as steps of `namer`.
+ */
+function turned(
+  ctx: BuildContext,
+  namer: FeatureNamer,
+  body: Live,
+  run: ThreadRun,
+  crest: number,
+  internal: boolean,
+  tag: string,
+  piece: number,
+): Live {
+  const { kernel: k, adapter } = ctx.ev;
+  const local = internal
+    ? k.makeCylinder(crest, run.length)
+    : (() => {
+        // Out past the face by the depth turned, in the air around the shaft.
+        const outer = k.makeCylinder(2 * run.radius - crest, run.length);
+        const inner = k.makeCylinder(crest, run.length);
+        const ring = k.cut(outer, inner);
+        k.release(outer);
+        k.release(inner);
+        return ring;
+      })();
+  const z = run.direction;
+  const x = kernelX(z);
+  const y = cross(z, x);
+  const [ox, oy, oz] = run.start;
+  const handle = k.transform(local, [x[0], y[0], z[0], ox, x[1], y[1], z[1], oy, x[2], y[2], z[2], oz]);
+  k.release(local);
+  const shape = adapter.addShape(handle, `turn:${tag}:${piece}`);
+  const from: SrcFact[] = piece === 0 ? [{ id: tag }] : [{ id: tag }, { index: piece }];
+  const outputs = adapter.topology(shape).faces.map((entity) => {
+    const surface = adapter.faceGeometry(entity).surface;
+    const onCrest = surface.kind === 'cylinder' && Math.abs((surface.radii[0] as number) - crest) < 1e-6;
+    return { entity, role: onCrest ? 'crest' : 'shoulder', src: from };
+  });
+  namer.step(madeHistory(ctx, shape), { outputs, dividers: [] });
+  try {
+    const { live } = namedBoolean(ctx, namer, 'cut', body, { shape, handle }, 'tool');
+    if (!k.isValid(live.handle)) throw new FeaturePause('the kernel could not turn the face to the thread');
+    return live;
+  } catch (e) {
+    if (e instanceof OcctError)
+      throw new FeaturePause(`the kernel could not turn the face to the thread: ${e.message}`);
     throw e;
   }
 }
@@ -321,12 +379,13 @@ export function cosmeticThread(
   faces: readonly NamedEntity[],
   partial?: { length: number; from: V3 },
 ): CosmeticThread {
-  const made = madeSize(spec);
+  // A face is sized as the standard sizes it; a clearance turns it to the crest it gives.
+  const basic = madeSize({ ...spec, clearance: 0 });
   const cylinder = cylinderOf(ctx, faces);
   const diameter = 2 * cylinder.radius;
-  if (diameter < made.minor - TOLERANCE || diameter > made.major + TOLERANCE) {
+  if (diameter < basic.minor - TOLERANCE || diameter > basic.major + TOLERANCE) {
     throw new FeaturePause(
-      `an ${sizeText(spec)} thread fits a face of diameter ${round(made.minor)} to ${round(made.major)} mm, not ${diameter} mm`,
+      `an ${spec.size.designation} thread fits a face of diameter ${round(basic.minor)} to ${round(basic.major)} mm, not ${diameter} mm`,
     );
   }
   const hole = isHole(ctx, faces[0] as NamedEntity, cylinder.origin, cylinder.axis);

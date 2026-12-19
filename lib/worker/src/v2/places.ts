@@ -347,7 +347,7 @@ function faceCenterOf(w: Where, ref: Json): Frame {
 }
 
 /** The roles of a modelled thread's faces (9.4). */
-const THREAD_ROLES = new Set(['flankLow', 'flankHigh', 'root', 'cover']);
+const THREAD_ROLES = new Set(['flankLow', 'flankHigh', 'root', 'cover', 'crest']);
 
 /** Whether an entity is named as a face of a modelled thread. */
 function onThread(w: Where, entity: NamedEntity): boolean {
