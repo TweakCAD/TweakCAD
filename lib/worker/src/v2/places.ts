@@ -241,6 +241,41 @@ export function faceFrameOf(w: Where, ref: Json, what = 'a face'): Frame {
   return frameAlong(scale(normal, dot(m.centroid as V3, normal)), normal);
 }
 
+/**
+ * `base` with its origin moved to `origin` (a point, 7.3) projected onto its
+ * plane and its x along `xAxis` (a direction) projected onto it, each when
+ * given: an attached frame's `xAxis`, and the `faceFrame` of a hole on a face.
+ */
+export function steeredFrame(w: Where, base: Frame, origin?: Json, xAxis?: Json): Frame {
+  let f = base;
+  if (origin !== undefined) {
+    const p = pointOf(w, origin);
+    f = { ...f, origin: sub(p, scale(f.normal, dot(sub(p, f.origin), f.normal))) };
+  }
+  if (xAxis !== undefined) {
+    const d = directionOf(w, xAxis);
+    const along = sub(d, scale(f.normal, dot(d, f.normal)));
+    if (norm(along) < PARALLEL) throw new FeaturePause('the x direction is along the plane normal');
+    const x = unit(along);
+    f = { ...f, x, y: cross(f.normal, x) };
+  }
+  return f;
+}
+
+/**
+ * The frame of a hole on a face (appendix A `core.hole`): the `plane` mode's
+ * on it, steered by the hole's optional `faceFrame` (an origin and an x
+ * direction, written when the face was clicked), so the frame follows the
+ * face as it tilts rather than flipping where the face's normal passes
+ * through the part's x axis.
+ */
+export function holeFaceFrameOf(w: Where, face: Json, faceFrame: Json | undefined, what = 'a face'): Frame {
+  const base = faceFrameOf(w, face, what);
+  return faceFrame
+    ? steeredFrame(w, base, faceFrame.origin as Json | undefined, faceFrame.xAxis as Json | undefined)
+    : base;
+}
+
 /** The frame of the `plane` mode on a default plane, a construction plane or a planar face. */
 export function planeFrameOf(w: Where, support: Json): Frame {
   const opened = inContextOf(w, support);
@@ -471,14 +506,12 @@ export function frameOf(w: Where, frame: Json): Frame {
   };
   if ('fixed' in frame) return apply(STANDARD.xy as Frame, placement((frame.fixed as Json).placement));
   const attach = frame.attach as Json;
-  let base = modeFrame(w, values.literal(attach.mode, TEXT), attach.support as Json[]);
-  if (attach.xAxis !== undefined) {
-    const d = directionOf(w, attach.xAxis as Json);
-    const along = sub(d, scale(base.normal, dot(d, base.normal)));
-    if (norm(along) < PARALLEL) throw new FeaturePause('the x direction is along the plane normal');
-    const x = unit(along);
-    base = { ...base, x, y: cross(base.normal, x) };
-  }
+  const base = steeredFrame(
+    w,
+    modeFrame(w, values.literal(attach.mode, TEXT), attach.support as Json[]),
+    undefined,
+    attach.xAxis as Json | undefined,
+  );
   let f = apply(base, placement(attach.offset));
   if (values.literal(attach.flip, FLAG) === true) f = { ...f, y: scale(f.y, -1), normal: scale(f.normal, -1) };
   return f;

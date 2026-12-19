@@ -4,13 +4,27 @@ import { registerFeatureType } from './features';
 import type { Json, Reader } from './reader';
 import { readReference } from './references';
 import { HAND } from './thread';
-import { ANGLE, FLAG, LENGTH, TEXT, choice, readAttachedFrame, readPoint, value, type InputContext } from './shapes';
+import {
+  ANGLE,
+  FLAG,
+  LENGTH,
+  TEXT,
+  choice,
+  readAttachedFrame,
+  readDirection,
+  readPoint,
+  value,
+  type InputContext,
+} from './shapes';
 import type { Scope, ValueIndex } from './values';
 
 /**
  * `core.hole` (appendix A), typeVersion 1. A position's optional `from`
  * lists one or two straight edges of the hole's face, each `{edge, d}`:
  * the position lies `d` from the edge's line, on the face's side of it.
+ * With a face placement, the optional `faceFrame` (`origin` point, `xAxis`
+ * direction, at least one) steers the face's frame, as `planeAtPoint` and
+ * an attached frame's `xAxis` do.
  * The optional `targets` names the bodies the hole cuts, as an operation's
  * do; absent, it cuts every body in its way.
  */
@@ -18,13 +32,25 @@ export function readHoleInputs(r: Reader, values: ValueIndex, inputs: Json, path
   const c: InputContext = { r, values, scope };
   const o = r.object(inputs, path, {
     required: ['placement', 'positions', 'kind', 'diameter', 'depth', 'tip', 'thread'],
-    optional: ['counterbore', 'countersink', 'targets'],
+    optional: ['counterbore', 'countersink', 'faceFrame', 'targets'],
   });
   if (!o) return;
 
   const placement = r.union(o.placement, child(path, 'placement'), ['frame', 'face']);
   if (placement?.tag === 'frame') readAttachedFrame(c, placement.payload, placement.path);
   else if (placement?.tag === 'face') readReference(r, placement.payload, placement.path);
+  if (o.faceFrame !== undefined) {
+    const at = child(path, 'faceFrame');
+    if (placement && placement.tag !== 'face')
+      r.diagnostics.refuse('bad-value', at, 'a face frame steers a face placement');
+    const f = r.object(o.faceFrame, at, { required: [], optional: ['origin', 'xAxis'] });
+    if (f) {
+      if (f.origin === undefined && f.xAxis === undefined)
+        r.diagnostics.refuse('bad-value', at, 'a face frame gives an origin, an x axis or both');
+      if (f.origin !== undefined) readPoint(c, f.origin, child(at, 'origin'));
+      if (f.xAxis !== undefined) readDirection(c, f.xAxis, child(at, 'xAxis'));
+    }
+  }
 
   const positions = child(path, 'positions');
   if (r.list(o.positions, positions)) {

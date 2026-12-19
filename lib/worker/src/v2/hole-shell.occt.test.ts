@@ -175,6 +175,92 @@ function shell(
 }
 
 describe('hole', () => {
+  it("keeps a hole where its face frame put it as the wall tilts through the angle where it faces the part's x axis", () => {
+    // A 40 × 30 block 20 tall, its sides tapered; a Ø5 hole on the +X side, placed at 3° in the frame the face had then.
+    type V = [number, number, number];
+    const dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const minus = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const times = (a: V, k: number): V => [a[0] * k, a[1] * k, a[2] * k];
+    const unit = (a: V): V => times(a, 1 / Math.hypot(...a));
+    const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const placed = (steered: boolean) => {
+      const d = new DocBuilder();
+      const s = d.sketch('xy', (x) => x.rect(0, 0, 40, 30));
+      d.extrude({ sketch: s.feature, profiles: [s.region([1, 1])], sides: [{ distance: '20 mm', taper: '3 deg' }] });
+      const ev = build(d);
+      const wallOf = (e: Evaluation) =>
+        faces(e, d).find((f) => ((e.adapter.measures(f.key).normal as V | undefined)?.[0] ?? 0) > 0.9) as NamedEntity;
+      const wall = wallOf(ev);
+      adopt(d, ev);
+      // The face's `plane` frame at 3°: origin the part origin projected, x the part's x projected.
+      const n = ev.adapter.measures(wall.key).normal as V;
+      const c = centroid(ev, wall.key) as V;
+      const origin = times(n, dot(c, n));
+      const x = unit(minus([1, 0, 0], times(n, n[0])));
+      const y = cross(n, x);
+      const [u, v] = [dot(minus(c, origin), x), dot(minus(c, origin), y)];
+      const id = d.feature('core.hole', {
+        placement: { face: { entity: pick(ev, d, wall) } },
+        positions: [{ id: HP1, at: point(d, u, v) }],
+        kind: d.val('"simple"'),
+        diameter: d.val('5 mm'),
+        depth: { distance: { d: d.val('5 mm') } },
+        tip: { flat: {} },
+        thread: { none: {} },
+        ...(steered
+          ? {
+              faceFrame: {
+                origin: { at: { v: d.val(`vector(${origin.map((k) => `${k} mm`).join(', ')})`) } },
+                xAxis: {
+                  vector: { v: d.val(`vector(${x.map((k) => `${k} mm`).join(', ')})`), reversed: d.val('false') },
+                },
+              },
+            }
+          : {}),
+      });
+      // Where the hole's mouth sits on the wall at a taper: its height up the wall from the foot, and its y.
+      return (taper: string): { up: number; y: number } | null => {
+        const extrude = timelineOf(d).find((f) => f.type === 'core.extrude') as Json;
+        ((((extrude.inputs as Json).sides as Json[])[0]!.taper as Json).def as Json).expr = {
+          text: taper,
+          grammar: 1,
+          refs: {},
+        };
+        const e = evaluate(d);
+        if (e.pauses.some((p) => p.feature === id)) return null;
+        const bore = at(e, d, 'bore', HP1)[0];
+        if (!bore) return null;
+        const face = wallOf(e);
+        const [wn, wc] = [e.adapter.measures(face.key).normal as V, centroid(e, face.key) as V];
+        const [bc, axis] = [centroid(e, bore.key) as V, e.adapter.measures(bore.key).axis as V];
+        const mouth = minus(bc, times(axis, dot(minus(bc, wc), wn) / dot(axis, wn)));
+        const upWall = unit(cross(wn, [0, 1, 0]));
+        return { up: mouth[2] / Math.abs(upWall[2]), y: mouth[1] };
+      };
+    };
+
+    const steered = placed(true);
+    const start = steered('3 deg');
+    if (!start) throw new Error('the hole does not build at 3°');
+    expect(Math.abs(start.up - 10)).toBeLessThan(0.5);
+    expect(start.y).toBeCloseTo(15, 6);
+    // Through 0° and past it, and further out: the mouth stays where it was put, to second order in the turn.
+    for (const [taper, turn] of [
+      ['0 deg', 3],
+      ['-3 deg', 6],
+      ['10 deg', 7],
+    ] as const) {
+      const now = steered(taper);
+      if (!now) throw new Error(`the hole does not build at ${taper}`);
+      expect(now.y).toBeCloseTo(15, 6);
+      expect(Math.abs(now.up - start.up)).toBeLessThan(start.up * (1 - Math.cos((turn * Math.PI) / 180)) + 0.05);
+    }
+    // Without the face frame, the frame turns where the wall faces the x axis and the hole lands elsewhere.
+    const plain = placed(false);
+    const lost = plain('-3 deg');
+    expect(lost === null || Math.hypot(lost.up - start.up, lost.y - 15) > 5).toBe(true);
+  });
+
   it('cuts two through holes at two positions and names each bore after its position', () => {
     const d = new DocBuilder();
     plate(d);

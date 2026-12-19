@@ -157,7 +157,7 @@ describe('editing the flange hole whose face was lost', { timeout: 120_000 }, ()
     if (!face) throw new Error('the hub top was refused');
     form = {
       ...form,
-      ...clickFace(form, face, { id: s.editor.newId('hp'), x: field(near.uv[0]), y: field(near.uv[1]) }, true),
+      ...clickFace(form, face, { id: s.editor.newId('hp'), x: field(near.uv[0]), y: field(near.uv[1]) }, true, frame),
     };
     expect(form.positions.map((p) => [p.x, p.y])).toEqual([['0', '0']]);
 
@@ -185,7 +185,10 @@ describe('editing the flange hole whose face was lost', { timeout: 120_000 }, ()
     const snapped = snapOnFace(display, { key: again.key }, againFrame!, [0.3, -(hub.radius! - 0.4)], 1);
     expect(snapped.target?.kind).toBe('centre');
     const repicked = await pickFor(s, target, { key: again.key });
-    form = { ...form, ...clickFace(form, repicked!, { id: s.editor.newId('hp'), x: '-14.01', y: '-20.42' }, false) };
+    form = {
+      ...form,
+      ...clickFace(form, repicked!, { id: s.editor.newId('hp'), x: '-14.01', y: '-20.42' }, false, againFrame!),
+    };
     expect(form.positions.map((p) => [p.x, p.y])).toEqual([['0', '0']]);
     expect(preview(s, target, form, values)).toBe(true);
     display = await settled(s);

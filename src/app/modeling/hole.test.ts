@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { Editor, seededIds, type Doc, type Json } from '@tweakcad/editor';
 import { standardDocument } from '../../../lib/editor/src/testDocs';
-import { editTarget, ValueSlots, type PickedRef } from './feature';
+import { editTarget, exprText, ValueSlots, type PickedRef } from './feature';
 import {
   buildHole,
   clickEdge,
@@ -15,11 +15,14 @@ import {
   positionTitles,
   readHole,
   removeFace,
+  steerFrame,
   type HoleForm,
 } from './hole';
 
 const face = (id: string): PickedRef => ({ reference: { entity: { id: id ? [id] : [] } }, names: {}, label: 'Face' });
 const at = (id: string, x: string, y: string) => ({ id, x, y });
+const frame = { origin: [40, 0, -2], x: [0.05, 0, 1] };
+const faceFrame = { origin: [40, 0, -2], x: [0.05, 0, 1] };
 
 function formOn(picked: PickedRef | null): HoleForm {
   return { ...newHoleForm(), face: picked, positions: [at('hp_a', '0', '0')] };
@@ -27,14 +30,15 @@ function formOn(picked: PickedRef | null): HoleForm {
 
 describe('clickFace', () => {
   it('adds a position on the hole face', () => {
-    expect(clickFace(formOn(face('top')), face('top'), at('hp_b', '5', '5'), false)).toEqual({
+    expect(clickFace(formOn(face('top')), face('top'), at('hp_b', '5', '5'), false, frame)).toEqual({
       positions: [at('hp_a', '0', '0'), at('hp_b', '5', '5')],
     });
   });
 
   it('moves the hole to another face, at the click', () => {
-    expect(clickFace(formOn(face('top')), face('side'), at('hp_b', '5', '5'), false)).toEqual({
+    expect(clickFace(formOn(face('top')), face('side'), at('hp_b', '5', '5'), false, frame)).toEqual({
       face: face('side'),
+      faceFrame,
       keptPlacement: undefined,
       positions: [at('hp_b', '5', '5')],
     });
@@ -42,14 +46,14 @@ describe('clickFace', () => {
 
   it('keeps the positions when a lost face is picked again', () => {
     const form = formOn(face(''));
-    const patch = clickFace(form, face('top'), at('hp_b', '60', '0'), true);
-    expect(patch).toEqual({ face: face('top'), keptPlacement: undefined });
+    const patch = clickFace(form, face('top'), at('hp_b', '60', '0'), true, frame);
+    expect(patch).toEqual({ face: face('top'), faceFrame, keptPlacement: undefined });
     expect({ ...form, ...patch }.positions).toEqual([at('hp_a', '0', '0')]);
   });
 
   it('takes the click when a lost face had no positions', () => {
     const form = { ...formOn(face('')), positions: [] };
-    expect(clickFace(form, face('top'), at('hp_b', '60', '0'), true).positions).toEqual([at('hp_b', '60', '0')]);
+    expect(clickFace(form, face('top'), at('hp_b', '60', '0'), true, frame).positions).toEqual([at('hp_b', '60', '0')]);
   });
 
   it('keeps the positions with the face taken off, and the face picked next takes them', () => {
@@ -58,23 +62,68 @@ describe('clickFace', () => {
     expect(removed.face).toBeNull();
     expect(removed.keptPlacement).toBeUndefined();
     expect(removed.positions).toEqual([at('hp_a', '0', '0')]);
-    expect(clickFace(removed, face('top'), at('hp_b', '9', '9'), false)).toEqual({
+    expect(clickFace(removed, face('top'), at('hp_b', '9', '9'), false, frame)).toEqual({
       face: face('top'),
+      faceFrame,
       keptPlacement: undefined,
     });
   });
 
   it('takes the click when the face taken off had no positions', () => {
     const removed = { ...formOn(face('top')), positions: [], ...removeFace() };
-    expect(clickFace(removed, face('top'), at('hp_b', '1', '2'), false).positions).toEqual([at('hp_b', '1', '2')]);
+    expect(clickFace(removed, face('top'), at('hp_b', '1', '2'), false, frame).positions).toEqual([
+      at('hp_b', '1', '2'),
+    ]);
   });
 
   it('takes the click on a first pick', () => {
-    expect(clickFace({ ...newHoleForm() }, face('top'), at('hp_b', '1', '2'), false)).toEqual({
+    expect(clickFace({ ...newHoleForm() }, face('top'), at('hp_b', '1', '2'), false, frame)).toEqual({
       face: face('top'),
+      faceFrame,
       keptPlacement: undefined,
       positions: [at('hp_b', '1', '2')],
     });
+  });
+});
+
+describe("a hole's face frame", () => {
+  it('writes the frame a clicked face had, reads it back unchanged, and steers the panel frame as the build does', () => {
+    const { doc, ids } = standardDocument();
+    const editor = new Editor(doc, { ids: seededIds(5) });
+    const target = { part: ids.part, feature: editor.newId('feat'), name: 'Hole 1' };
+    const form = { ...newHoleForm(), ...clickFace(newHoleForm(), face('wall'), at('hp_a', '10', '-15'), false, frame) };
+    const built = buildHole(editor.document, target, form, new ValueSlots(() => editor.newId('val')));
+    if (!built.ok) throw new Error(built.message);
+    const written = built.inputs.faceFrame as Json;
+    expect(exprText(((written.origin as Json).at as Json).v)).toBe('vector(40 mm, 0 mm, -2 mm)');
+    expect(exprText(((written.xAxis as Json).vector as Json).v)).toBe('vector(0.05 mm, 0 mm, 1 mm)');
+    const read = readHole(editor.document, ids.part, built.inputs);
+    expect(read?.faceFrame).toEqual({ kept: true, origin: [40, 0, -2], x: [0.05, 0, 1] });
+    // Built again as read, the frame is the stored one, ids and all; with an attached frame there is none.
+    const again = buildHole(
+      editor.document,
+      { ...target, base: built.inputs },
+      read as HoleForm,
+      new ValueSlots(() => editor.newId('val'), built.inputs, editor.document),
+    );
+    if (!again.ok) throw new Error(again.message);
+    expect(again.inputs.faceFrame).toEqual(written);
+    const framed = buildHole(
+      editor.document,
+      { ...target, base: built.inputs },
+      { ...(read as HoleForm), face: null, keptPlacement: { frame: {} } },
+      new ValueSlots(() => editor.newId('val')),
+    );
+    if (!framed.ok) throw new Error(framed.message);
+    expect(framed.inputs).not.toHaveProperty('faceFrame');
+
+    // A face at x = 40 facing +X: the steered frame's origin is the stored point on the face, x the stored direction on it.
+    const plane = { origin: [40, 0, 0], x: [0, 1, 0], y: [0, 0, 1], normal: [1, 0, 0] };
+    const steered = steerFrame(plane, read?.faceFrame);
+    expect(steered.origin).toEqual([40, 0, -2]);
+    expect(steered.x).toEqual([0, 0, 1]);
+    expect(steered.y).toEqual([0, -1, 0]);
+    expect(steerFrame(plane, undefined)).toBe(plane);
   });
 });
 

@@ -8,7 +8,9 @@
  * A position is a vector in the face's placement frame (7.3 `plane` on a
  * face: origin the part origin projected onto it, x the part's x projected),
  * optionally measured from one or two straight edges of the face (`from`):
- * each distance is from the edge's line, into the face.
+ * each distance is from the edge's line, into the face. A click on a new
+ * face also writes that frame's origin and x as they are then (the hole's
+ * `faceFrame`), so the frame follows the face as it tilts later.
  */
 import { isPlainObject, makeSet } from '@tweakcad/format';
 import type { PickedEntity } from '@tweakcad/worker/src/v2/service/types';
@@ -116,9 +118,19 @@ export function positionTitles(frame: { x: readonly number[]; y: readonly number
   return { x: title('X', frame?.x), y: title('Y', frame?.y) };
 }
 
+/** A face frame's origin and x direction, in the part (the hole's `faceFrame`). */
+export interface FaceFrame {
+  origin?: readonly number[];
+  x?: readonly number[];
+  /** As read from the document, written back unchanged. */
+  kept?: boolean;
+}
+
 export interface HoleForm {
   /** The face the hole is drilled into; null while picking. */
   face: PickedRef | null;
+  /** The frame the face had when it was clicked; undefined for a hole on a face that has none. */
+  faceFrame?: FaceFrame | undefined;
   /** A placement the panel does not offer (an attached frame), kept as found. */
   keptPlacement?: Json | undefined;
   positions: HolePosition[];
@@ -186,16 +198,92 @@ export function clickFace(
   picked: PickedRef,
   position: HolePosition,
   faceLost: boolean,
+  frame: { origin: readonly number[]; x: readonly number[] },
 ): Partial<HoleForm> {
   if (form.face && sameReference(form.face.reference, picked.reference))
     return { positions: [...form.positions, position] };
-  if ((!form.face || faceLost) && form.positions.length > 0) return { face: picked, keptPlacement: undefined };
-  return { face: picked, keptPlacement: undefined, positions: [position] };
+  // A new face: its frame as it is now goes with it.
+  const faceFrame = { origin: [...frame.origin], x: [...frame.x] };
+  if ((!form.face || faceLost) && form.positions.length > 0)
+    return { face: picked, faceFrame, keptPlacement: undefined };
+  return { face: picked, faceFrame, keptPlacement: undefined, positions: [position] };
 }
 
 /** The face taken off the hole. The positions stay, so the face picked next takes them where they were. */
 export function removeFace(): Partial<HoleForm> {
-  return { face: null, keptPlacement: undefined };
+  return { face: null, faceFrame: undefined, keptPlacement: undefined };
+}
+
+/**
+ * `frame`, the `plane` frame of the hole's face, steered by the hole's face
+ * frame as the build steers it: the origin its point projected onto the
+ * face, x its direction projected (`core.hole` `faceFrame`).
+ */
+export function steerFrame<
+  F extends { origin: readonly number[]; x: readonly number[]; y: readonly number[]; normal: readonly number[] },
+>(frame: F, faceFrame: FaceFrame | undefined): F {
+  if (!faceFrame) return frame;
+  const n = frame.normal;
+  const dot = (a: readonly number[], b: readonly number[]) =>
+    (a[0] ?? 0) * (b[0] ?? 0) + (a[1] ?? 0) * (b[1] ?? 0) + (a[2] ?? 0) * (b[2] ?? 0);
+  const off = (v: readonly number[], k: number) => [0, 1, 2].map((i) => (v[i] ?? 0) - (n[i] ?? 0) * k);
+  let out: F = frame;
+  if (faceFrame.origin) {
+    const p = faceFrame.origin;
+    out = {
+      ...out,
+      origin: off(
+        p,
+        dot(
+          off(p, 0).map((v, i) => v - (frame.origin[i] ?? 0)),
+          n,
+        ),
+      ),
+    };
+  }
+  if (faceFrame.x) {
+    const along = off(faceFrame.x, dot(faceFrame.x, n));
+    const l = Math.hypot(...along);
+    if (l > 1e-9) {
+      const x = along.map((v) => v / l);
+      const y = [
+        (n[1] ?? 0) * (x[2] ?? 0) - (n[2] ?? 0) * (x[1] ?? 0),
+        (n[2] ?? 0) * (x[0] ?? 0) - (n[0] ?? 0) * (x[2] ?? 0),
+        (n[0] ?? 0) * (x[1] ?? 0) - (n[1] ?? 0) * (x[0] ?? 0),
+      ];
+      out = { ...out, x, y };
+    }
+  }
+  return out;
+}
+
+/**
+ * A hole's `faceFrame` input from a face frame's numbers, each value made by
+ * `value` from its path under `faceFrame` and its text.
+ */
+export function faceFrameInputs(frame: FaceFrame, value: (path: string[], text: string) => Json): Json {
+  const out: Json = {};
+  if (frame.origin) out.origin = { at: { v: value(['origin', 'at', 'v'], mmVector(frame.origin)) } };
+  if (frame.x)
+    out.xAxis = {
+      vector: {
+        v: value(['xAxis', 'vector', 'v'], mmVector(frame.x)),
+        reversed: value(['xAxis', 'vector', 'reversed'], 'false'),
+      },
+    };
+  return out;
+}
+
+/** A length vector's text from numbers in mm, to a nanometre. */
+const mmVector = (v: readonly number[]) =>
+  `vector(${[0, 1, 2].map((i) => `${Number((v[i] ?? 0).toFixed(6))} mm`).join(', ')})`;
+
+/** The numbers of a `vector(a mm, b mm, c mm)` text of plain lengths; null for any other text. */
+function mmNumbers(text: string): number[] | null {
+  const parts = vectorParts(text);
+  if (!parts || parts.length !== 3) return null;
+  const numbers = parts.map((p) => /^(-?\d+(?:\.\d+)?(?:e-?\d+)?)\s*mm$/.exec(p.trim())?.[1]);
+  return numbers.every((n) => n !== undefined) ? numbers.map(Number) : null;
 }
 
 /** The tap drill of a thread size, in mm, or null for a size the table does not have. */
@@ -343,6 +431,10 @@ export function buildHole(
     depth,
     tip,
   };
+  // The face's frame when it was clicked: written fresh for a new face, kept as found otherwise; none on an attached frame.
+  if (!form.face) delete inputs.faceFrame;
+  else if (form.faceFrame && !form.faceFrame.kept)
+    inputs.faceFrame = faceFrameInputs(form.faceFrame, (path, text) => values.literal(['faceFrame', ...path], text));
   delete inputs.counterbore;
   delete inputs.countersink;
   if (form.kind === 'counterbore') {
@@ -415,6 +507,16 @@ export function readHole(doc: Doc, _part: string, inputs: Json): HoleForm | null
   const placement = inputs.placement as Json | undefined;
   if (placement && 'face' in placement) form.face = { reference: placement.face as Json, names: {}, label: 'Face' };
   else if (placement) form.keptPlacement = placement;
+  if (isPlainObject(inputs.faceFrame)) {
+    const origin = mmNumbers(exprText(at(inputs.faceFrame, 'origin', 'at', 'v')));
+    const x = mmNumbers(exprText(at(inputs.faceFrame, 'xAxis', 'vector', 'v')));
+    const reversed = fieldReader(doc).flag(at(inputs.faceFrame, 'xAxis', 'vector', 'reversed'));
+    form.faceFrame = {
+      kept: true,
+      ...(origin ? { origin } : {}),
+      ...(x ? { x: reversed ? x.map((v) => -v) : x } : {}),
+    };
+  }
   form.positions = ((inputs.positions as Json[] | undefined) ?? []).map((p) => {
     const parts = vectorParts(exprText(at(p, 'at', 'at', 'v')));
     // A vector off the face (z not 0) or any other kind of point is kept whole.

@@ -22,6 +22,7 @@ import { Editor, visibleNames, type Doc, type EditorCommand, type Json } from '@
 import type { AppServices } from '../services';
 import { insertionPoint, literal, nextFeatureName, featureRow } from '../modeling/common';
 import { partOf } from '../features';
+import { faceFrameInputs, type FaceFrame } from '../modeling/hole';
 import { assemblyOf, instanceOfPath, rowsOf } from './assembly';
 import { candidateOf, shownDisplay, type Written } from './commit';
 import { contextFor, contextRow, updateCommands } from './contexts';
@@ -85,9 +86,16 @@ const valueOf = (editor: Editor, text: string, refs: Json = {}): Json => ({
   def: { expr: { text, grammar: GRAMMAR, refs } },
 });
 
-function holeInputs(editor: Editor, placement: Json, positions: Json[], diameter: { name: string; id: string }): Json {
+function holeInputs(
+  editor: Editor,
+  placement: Json,
+  positions: Json[],
+  diameter: { name: string; id: string },
+  faceFrame?: FaceFrame,
+): Json {
   return {
     placement,
+    ...(faceFrame ? { faceFrame: faceFrameInputs(faceFrame, (_path, text) => valueOf(editor, text)) } : {}),
     positions,
     kind: valueOf(editor, '"simple"'),
     diameter: valueOf(editor, diameter.name, { [diameter.name]: { parameter: { id: diameter.id } } }),
@@ -208,7 +216,8 @@ export async function writeMultiHole(
         startFeature,
         'core.hole',
         nextFeatureName(doc, start.part, 'Hole'),
-        holeInputs(editor, { face: face.reference }, positions, { name, id: diameter.id }),
+        // The frame the positions were clicked in goes with the hole, so it follows the face as it tilts.
+        holeInputs(editor, { face: face.reference }, positions, { name, id: diameter.id }, frame),
       ),
       names: face.names,
       ...(startBefore ? { before: startBefore } : {}),
