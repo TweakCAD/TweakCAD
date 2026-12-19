@@ -17,6 +17,7 @@ import { useEffect, useState } from 'react';
 import { Link2 } from 'lucide-react';
 import type { PanelProps } from '../AppShell';
 import { useClicks, usePicking } from '../modeling/usePanel';
+import { useSlice } from '../hooks';
 import {
   Actions,
   Check,
@@ -46,6 +47,7 @@ import {
   axisPlace,
   builtOffset,
   componentEnd,
+  defaultSlide,
   fitEnds,
   formDofs,
   joinsComponents,
@@ -94,6 +96,9 @@ const SLIDE_OPTIONS: { id: SlideAxis; label: string }[] = [
   { id: 'y', label: 'Y axis' },
   { id: 'z', label: 'Z axis' },
 ];
+
+/** The axes of the second component's joint frame a pin-slot's slot may run along: across the pin's turn about z. */
+const PIN_SLOT_SLIDE_OPTIONS = SLIDE_OPTIONS.filter((o) => o.id !== 'z');
 
 export function JointPanel(props: PanelProps) {
   const { services, viewport, close } = props;
@@ -166,12 +171,22 @@ export function JointPanel(props: PanelProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pending?.first, pending?.second]);
 
+  // An edited joint's ends whose joint origins did not build are marked, with why: its rows keep their ids.
+  const pauses = useSlice(services.display, (s) => s.display?.pauses);
   if (!panel) return null;
   const { form } = panel;
+  const paused = (slot: 'first' | 'second') =>
+    form.editing ? (pauses?.find((p) => p.feature === form.editing?.[slot])?.message ?? null) : null;
+  const shown = (slot: 'first' | 'second') => {
+    const end = form[slot];
+    return end ? [paused(slot) ? { ...end, missing: true } : end] : [];
+  };
   // A change of kind or of As built may turn picks into components or back.
   const refit = (patch: Partial<JointForm>) =>
     panel.update(fitEnds(services.editor.document, services.display.getState().display, panel.assembly, form, patch));
   const dofs = formDofs(form);
+  // A pin-slot's slot is the second component's: it runs along that one's x or y axis (Slide), which Angle turns.
+  const pinSlot = form.kind === 'pinSlot';
   const asm = assemblyOf(services.editor.document, panel.assembly);
   const next = form.editing
     ? asm
@@ -182,35 +197,44 @@ export function JointPanel(props: PanelProps) {
       : 'Joint';
   return (
     <PanelCard title={next} icon={<Link2 size={14} color={H.indigo} />} onClose={close}>
-      <Select label="Type" value={form.kind} options={KIND_OPTIONS} onChange={(kind) => refit({ kind, limits: {} })} />
-      {form.kind === 'slider' && (
+      <Select
+        label="Type"
+        value={form.kind}
+        options={KIND_OPTIONS}
+        onChange={(kind) => refit({ kind, limits: {}, slide: defaultSlide(kind) })}
+      />
+      {(form.kind === 'slider' || pinSlot) && (
         <Select
           label="Slide"
           value={form.slide}
-          options={SLIDE_OPTIONS}
+          options={pinSlot ? PIN_SLOT_SLIDE_OPTIONS : SLIDE_OPTIONS}
           onChange={(slide) => panel.update({ slide, limits: {} })}
         />
       )}
       <PickList
-        label="Component 1"
+        label={pinSlot ? 'Component 1 (pin)' : 'Component 1'}
         single
-        items={form.first ? [form.first] : []}
+        items={shown('first')}
         armed={armed === 'first'}
         onArm={() => setArmed('first')}
         onRemove={() => panel.update({ first: null })}
-        empty={whole ? 'Click a component' : 'Click a face, an edge or a vertex'}
+        empty={whole ? 'Click a component' : pinSlot ? 'Click the pin' : 'Click a face, an edge or a vertex'}
       />
       <Detail text={form.first ? places.first : null} />
+      <Note message={form.first ? paused('first') : null} />
       <PickList
-        label="Component 2"
+        label={pinSlot ? 'Component 2 (slot)' : 'Component 2'}
         single
-        items={form.second ? [form.second] : []}
+        items={shown('second')}
         armed={armed === 'second'}
         onArm={() => setArmed('second')}
         onRemove={() => panel.update({ second: null })}
-        empty={whole ? 'Click a component' : 'Click where the first joins it'}
+        empty={
+          whole ? 'Click a component' : pinSlot ? 'Click the slot the pin slides in' : 'Click where the first joins it'
+        }
       />
       <Detail text={form.second ? places.second : null} />
+      <Note message={form.second ? paused('second') : null} />
       {/* What a click could not take is said beside the picks, where the eye is. */}
       <Note message={hint} />
       <Check label="As built" checked={!!form.asBuilt} onChange={(asBuilt) => refit({ asBuilt })} />

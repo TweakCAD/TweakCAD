@@ -7,7 +7,9 @@
  * cylindrical joint a screw link ties drives by its turn or its slide, and
  * a drive against the link is refused, naming it; a four-bar's crank is
  * driven, and animated, to every angle whose pose closes, wherever it stood
- * and whatever its dead zone lies between.
+ * and whatever its dead zone lies between; a loop's pin-slot is driven by
+ * one value, the rest following, and a crank stops where a loop joint's
+ * limit stops it.
  */
 import { readFileSync } from 'node:fs';
 import { dirname, resolve as resolvePath } from 'node:path';
@@ -522,6 +524,51 @@ describe('Drive Joint', { timeout: 180_000 }, () => {
       expect(Math.hypot(...a.position.map((v, i) => v - (b.position[i] as number)))).toBeLessThan(1e-6);
     s.scheduler.setPreview(null);
     await shownDisplay(s);
+  });
+
+  it("drives one value of a loop's pin-slot, the rest following, and stops the crank where a loop joint's limit stops it", async () => {
+    // The yoke's slider may rise to 8 mm only: 20 sin θ − 10 ≤ 8.
+    const doc = JSON.parse(readFileSync(resolvePath(FIXTURES, 'scotch-yoke.cadjson'), 'utf8')) as Json;
+    const rows = ((doc.assemblies as Json[])[0] as Json).joints as Json[];
+    const value = (id: string, text: string) => ({ id, def: { expr: { grammar: 1, refs: {}, text } } });
+    (rows.find((j) => j.kind === 'slider') as Json).limits = {
+      tz: {
+        between: {
+          min: value('val_lolimitlolimitlolimitlolim', '-40 mm'),
+          max: value('val_hilimithilimithilimithilim', '8 mm'),
+        },
+      },
+    };
+    const { s, assembly, joint } = await openedWith(doc);
+    const crank = joint('revolute');
+    const slider = joint('slider');
+    const pinSlot = joint('pinSlot');
+    const shown = { ...stateOf(s, assembly, pinSlot) };
+    const rounded = Object.fromEntries(Object.entries(shown).map(([dof, v]) => [dof, Math.round(v * 1e6) / 1e6]));
+    // Opened on the pose shown, its values rounded as the fields show them, nothing held: nothing to refuse.
+    const opened = { ...driveOf(s, assembly, pinSlot), dofs: [] };
+    expect(await previewed(s, opened, rounded)).toEqual({ refusal: null, note: null });
+    // The slot's slide typed, the pin's turn and the crank follow: the pin 10 mm along the slot puts the crank at 60°.
+    const bySlide = { ...driveOf(s, assembly, pinSlot), dofs: ['tx'] };
+    const slid = await commitSolved(s, 'Drive', driveCommands(pinSlot, { ...rounded, tx: 10 }), () => true, {
+      drive: bySlide,
+    });
+    expect(slid).toEqual({ ok: true });
+    expect(stateOf(s, assembly, pinSlot).tx).toBe(10);
+    expect(stateOf(s, assembly, crank).rz).toBeCloseTo(60, 6);
+    expect(stateOf(s, assembly, slider).tz).toBeCloseTo(20 * Math.sin(Math.PI / 3) - 10, 6);
+    // The crank driven on to 90° stops where the slider reaches 8 mm: sin θ = 0.9.
+    const stop = (Math.asin(0.9) * 180) / Math.PI;
+    const byCrank = driveOf(s, assembly, crank);
+    expect(await previewed(s, byCrank, { rz: 90 })).toEqual({
+      refusal: null,
+      note: `Revolute 1 stops at ${Math.round(stop * 100) / 100}°, where Slider 1 reaches its limit`,
+    });
+    expect(await commitSolved(s, 'Drive', driveCommands(crank, { rz: 90 }), () => true, { drive: byCrank })).toEqual({
+      ok: true,
+    });
+    expect(stateOf(s, assembly, crank).rz).toBeCloseTo(stop, 6);
+    expect(stateOf(s, assembly, slider).tz).toBeCloseTo(8, 6);
   });
 
   it("stops the vise's screw where the jaw reaches its limit, and says so", async () => {

@@ -1,7 +1,7 @@
 /**
  * Drive Joint: a value for each degree of freedom of one joint; the solve
- * holds the joint there and moves the rest, a closed loop closing around
- * it. The preview moves the instances as the solve places them, and OK
+ * holds the one last typed there and moves the rest, the joint's other
+ * degrees of freedom too, a closed loop closing around it. The preview moves the instances as the solve places them, and OK
  * writes the joint's state and the pose. A value past a limit, the joint's
  * own or one a motion link carries over, stops at it, and the panel says
  * so; one the joints cannot all hold at is refused. A joint whose turn and
@@ -41,6 +41,12 @@ interface DriveForm {
   link: OwnLink | null;
   /** The value the link sets from the other one typed. */
   derived: string | null;
+  /**
+   * The degree of freedom last typed, which the drive holds; the joint's
+   * others move with the loop, as a slide follows the turn driven. None
+   * typed yet holds none: the panel opens on the pose shown.
+   */
+  driving: string | null;
 }
 
 const SPEC: AssemblyPanelSpec<DriveForm> = {
@@ -63,6 +69,7 @@ const SPEC: AssemblyPanelSpec<DriveForm> = {
       values: Object.fromEntries(dofs.map((d) => [d, String(Math.round((solved[d] ?? 0) * 1e6) / 1e6)])),
       link,
       derived: link?.slide ?? null,
+      driving: null,
     };
   },
   build(editor, assembly, form) {
@@ -76,14 +83,31 @@ const SPEC: AssemblyPanelSpec<DriveForm> = {
     const asm = assemblyOf(editor.document, assembly);
     // Driven from the pose shown, so the mechanism stays on its branch, and one it cannot reach leaves it there.
     const { from, pose } = form;
+    const dofs = heldDofs(form);
     return {
       ok: true,
       commands: [{ type: 'editAssemblyRow', row: form.joint, set: { state } }],
       label: `Drive ${asm ? jointLabel(asm, form.joint) : 'joint'}`,
-      drive: { assembly, joint: form.joint, ...(from ? { from } : {}), ...(pose ? { pose } : {}) },
+      drive: {
+        assembly,
+        joint: form.joint,
+        ...(from ? { from } : {}),
+        ...(pose ? { pose } : {}),
+        ...(dofs ? { dofs } : {}),
+      },
     };
   },
 };
+
+/**
+ * The degrees of freedom a drive holds: the one last typed, or none before
+ * any is; both the joint's own turn and slide where a screw link ties them,
+ * the one typed and the one it sets (undefined: all).
+ */
+function heldDofs(form: DriveForm): string[] | undefined {
+  const tied = !!form.link && (form.driving === form.link.turn || form.driving === form.link.slide);
+  return tied ? undefined : form.driving ? [form.driving] : [];
+}
 
 /** Whether two poses give every joint the same values. */
 function samePose(
@@ -127,7 +151,7 @@ export function DrivePanel(props: PanelProps) {
   // How the drive previewed: stopped by a limit, or out of reach.
   const outcome =
     shown && shownDoc
-      ? driveOutcome(shownDoc, shown, { assembly: panel.assembly, joint: panel.form.joint })
+      ? driveOutcome(shownDoc, shown, { assembly: panel.assembly, joint: panel.form.joint, dofs: heldDofs(panel.form) })
       : { refusal: null, note: null };
   return (
     <PanelCard
@@ -145,7 +169,7 @@ export function DrivePanel(props: PanelProps) {
           value={text}
           unit={isTranslation(dof) ? 'mm' : '°'}
           autoFocus={i === 0}
-          onChange={(v) => panel.update((f) => followLink(f.values, f.link, dof, v))}
+          onChange={(v) => panel.update((f) => ({ ...followLink(f.values, f.link, dof, v), driving: dof }))}
           onEnter={panel.confirm}
         />
       ))}

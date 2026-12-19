@@ -1237,7 +1237,8 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
       "instance, `{instance, at}` with `at` a face or edge handle listed from that instance's part, or " +
       "`{standard: 'xy' | 'xz' | 'yz'}` for a plane of the assembly. With every value 0 the ends coincide; `faceToFace` (default true) " +
       'turns the second end to face the first, so two faces mate. Kinds and their degrees of freedom: rigid (none), revolute (rz), ' +
-      'slider (tz, or tx / ty with `slide`), cylindrical (tz, rz), pinSlot (tx, rz), planar (tx, ty, rz), ball (rz, ry, rx). ' +
+      'slider (tz, or tx / ty with `slide`), cylindrical (tz, rz), pinSlot (tx, or ty with `slide`, then rz; the slot is ' +
+      "`a`'s, the pin `b`), planar (tx, ty, rz), ball (rz, ry, rx). " +
       '`asBuilt` joins them where they stand: nothing moves and every value starts at 0; a rigid joint as built takes ' +
       'two components, `{instance}` each with no `at`, and holds them as they stand whatever their geometry does. ' +
       'The pose solve moves the instances; ' +
@@ -1268,7 +1269,9 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
         slide: {
           type: 'string',
           enum: ['x', 'y', 'z'],
-          description: "A slider's slide axis in the joint frame (its degree of freedom tx, ty or tz). Default z.",
+          description:
+            "A slider's slide axis in the joint frame (its degree of freedom tx, ty or tz; default z), or the axis a " +
+            "pin-slot's slot runs along (tx or ty; default x).",
         },
         limits: {
           type: 'object',

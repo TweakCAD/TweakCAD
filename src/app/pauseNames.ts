@@ -28,11 +28,12 @@ export function pausedName(document: Doc, id: string): string {
     const step = named(rowsOf(assembly, 'timeline').find((r) => r.id === id));
     if (step) return step;
     if (has('jointOrigins')) {
-      // A joint origin the Joint panel wrote: named after its joint and the end it is.
+      // A joint origin the Joint panel wrote: named after its joint and the component the panel lists it as, the
+      // moving end `b` first.
       const endOf = (joint: Json, end: 'a' | 'b') => ((joint[end] as Json | undefined)?.origin as Json | undefined)?.id;
       const joint = rowsOf(assembly, 'joints').find((j) => endOf(j, 'a') === id || endOf(j, 'b') === id);
       if (!joint) return 'Joint origin';
-      return `${jointLabel(assembly, String(joint.id))}, component ${endOf(joint, 'a') === id ? 1 : 2}`;
+      return `${jointLabel(assembly, String(joint.id))}, component ${endOf(joint, 'b') === id ? 1 : 2}`;
     }
   }
   return id;

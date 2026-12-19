@@ -30,12 +30,12 @@ export const JOINT_KINDS = {
 
 export type JointKind = keyof typeof JOINT_KINDS;
 
-/** The axis of its joint frame a slider slides along (12.1). */
+/** The axis of its joint frame a slider slides along, or a pin-slot's slot runs along (12.1). */
 export type SlideAxis = 'x' | 'y' | 'z';
 
 export { jointDofs };
 
-/** A joint row's degrees of freedom: its kind's, a slider's along its slide axis; none for an unknown kind. */
+/** A joint row's degrees of freedom: its kind's, a slider's or a pin-slot's along its slide axis; none for an unknown kind. */
 export const dofsOf = (joint: Json | undefined): readonly string[] => jointDofs(joint?.kind, joint?.slide) ?? [];
 
 export const RELATION_KINDS = {
@@ -564,7 +564,7 @@ const amount = (dof: string, v: number) => {
 export function driveOutcome(
   doc: Doc,
   display: Display,
-  drive: { assembly: string; joint: string },
+  drive: { assembly: string; joint: string; dofs?: string[] | undefined },
 ): { refusal: string | null; note: string | null } {
   const asm = assemblyOf(doc, drive.assembly);
   const shown = display.assemblies.find((a) => a.id === drive.assembly);
@@ -573,7 +573,10 @@ export function driveOutcome(
   const label = jointLabel(asm, drive.joint);
   if (!outcome.closed) {
     const row = rowsOf(asm, 'joints').find((j) => j.id === drive.joint);
-    const typed = Object.entries((row?.state as Record<string, number> | undefined) ?? {});
+    // The values the drive holds, those it names: the others were the loop's to move.
+    const typed = Object.entries((row?.state as Record<string, number> | undefined) ?? {}).filter(
+      ([dof]) => !drive.dofs || drive.dofs.includes(dof),
+    );
     const at = typed.map(([dof, v]) => amount(dof, v)).join(', ');
     // A motion link of the joint that does not hold is the reason, named; otherwise the loop's joints are.
     const link = rowsOf(asm, 'relations').find(

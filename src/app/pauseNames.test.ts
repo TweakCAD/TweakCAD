@@ -19,8 +19,9 @@ describe('what the console names a pause by', () => {
     const screw = asm.relation('screw', [joint], '1.25 mm');
     const doc = d.document({ assembly: { id: asm.id } }) as Json;
     expect(pausedName(doc, joint)).toBe('Cylindrical 1');
-    expect(pausedName(doc, head)).toBe('Cylindrical 1, component 1');
-    expect(pausedName(doc, top)).toBe('Cylindrical 1, component 2');
+    // The joint's `b` is the component it moves, which the Joint panel lists first.
+    expect(pausedName(doc, top)).toBe('Cylindrical 1, component 1');
+    expect(pausedName(doc, head)).toBe('Cylindrical 1, component 2');
     expect(pausedName(doc, screw)).toBe('Screw 1');
     expect(pausedName(doc, boltAt)).toBe('Bolt:1');
     expect(pausedName(doc, 'feat_gone')).toBe('feat_gone');
