@@ -1,8 +1,7 @@
 import { newId } from '../ids';
 import { buildArrangement, keyText, type Arrangement } from './arrangement';
 import type { DetectedRegion, Detection } from './detect';
-import { isLarger, matchForFates, type RegionMatching } from './match';
-import type { FormerCrossings } from './stretches';
+import { isLarger, matchForFates, type FormerOf, type RegionMatching } from './match';
 import type { CurveKey, RegionFields, RegionRow, RegionTable, RetiredRow, SolvedSketch, Use } from './types';
 
 export interface FateOptions {
@@ -11,18 +10,44 @@ export interface FateOptions {
   /** Source of new region ids. */
   newRegionId?: () => string;
   /**
-   * The sketch as solved before the command. A stored use whose end was a
-   * crossing with one of the command's curves, gone after it, is measured to
-   * where that crossing lay, so pieces a removed curve divided rejoin (8.3).
-   * Absent, such an end does not exist and its use counts nothing.
+   * The sketch as solved before the command. A stored use on or against one of
+   * the command's curves, whose end was a crossing the command took away, is
+   * measured to where that crossing lay, on the curves that bounded the region
+   * before it was first divided, so the pieces rejoin once nothing divides
+   * them (8.3). Absent, such an end does not exist and its use counts nothing.
    */
   before?: SolvedSketch;
 }
 
-function formerCrossings(before: SolvedSketch | undefined, keys: ReadonlySet<string>): FormerCrossings | undefined {
+function formerCrossings(
+  before: SolvedSketch | undefined,
+  keys: ReadonlySet<string>,
+  table: RegionTable,
+): FormerOf | undefined {
   if (!before) return undefined;
   let arrangement: Arrangement | undefined;
-  return { keys, arrangement: () => (arrangement ??= buildArrangement(before)) };
+  const lay = (): Arrangement => (arrangement ??= buildArrangement(before));
+  return (row) => ({ keys, arrangement: lay, bounding: boundingBeforeDivision(row, table) });
+}
+
+/**
+ * The curve keys of the region a row was first divided from, following
+ * `origin` through regions retired `split`; null for a row never divided.
+ */
+function boundingBeforeDivision(row: RegionRow, table: RegionTable): ReadonlySet<string> | null {
+  let root: RegionFields | null = null;
+  const seen = new Set<string>([row.id]);
+  let origin = row.origin;
+  while ('from' in origin) {
+    const parentId = origin.from.id;
+    if (seen.has(parentId)) break;
+    seen.add(parentId);
+    const parent = table.retired.find((r) => r.id === parentId);
+    if (!parent || !('split' in parent.fate) || !('region' in parent.was)) break;
+    root = parent.was.region;
+    origin = root.origin;
+  }
+  return root ? new Set(usesOf(root).map(keyOfUse)) : null;
 }
 
 function keyOfUse(use: Use): string {
@@ -69,16 +94,19 @@ function largestHeir(matching: RegionMatching, row: number): number | null {
  * - a stored region left unmatched that has one of the command's curves on its
  *   boundary is retired `merged` into the region holding most of its boundary,
  *   or `deleted` when none does; where shared lengths tie, the earliest in the
- *   table keeps its id. Given the sketch before the command, a stretch that
- *   ended where a removed curve crossed counts up to where it crossed, so the
- *   pieces it divided merge back rather than share nothing;
+ *   table keeps its id. Given the sketch before the command, a stretch on or
+ *   against one of the command's curves that ended at a crossing the command
+ *   took away counts up to where it crossed, on the curves that bounded the
+ *   region before it was divided, so pieces merge back once nothing divides
+ *   them rather than share nothing, and never follow the curve that divided
+ *   them;
  * - a kept region whose boundary carries one of the command's curves takes the
  *   newly detected boundary. Detected regions matched by none are not written.
  */
 export function writeRegionFates(table: RegionTable, detection: Detection, options: FateOptions): RegionTable {
   const makeId = options.newRegionId ?? ((): string => newId('reg'));
   const commandKeys = new Set(options.commandCurves.map(keyText));
-  const matching = matchForFates(detection, table.regions, formerCrossings(options.before, commandKeys));
+  const matching = matchForFates(detection, table.regions, formerCrossings(options.before, commandKeys, table));
   const regionIndex = new Map(detection.regions.map((region, i) => [region, i]));
 
   const landed = new Map<number, string>();

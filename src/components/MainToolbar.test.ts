@@ -1,8 +1,11 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
   GroupButtons,
   nextOpenGroup,
   opensToolbox,
+  RebuildBadge,
   ribbonFit,
   ribbonGroupWidth,
   toolboxMatches,
@@ -110,5 +113,16 @@ describe('a group dropdown of its own buttons', () => {
     const props = GroupButtons({ children: null, onClose }).props as Record<string, unknown>;
     expect(props.onClick).toBe(onClose);
     expect(props.onClickCapture).toBeUndefined();
+  });
+});
+
+describe('the build badge', () => {
+  it('sets its padding side by side, so the bar can add its own at the foot', () => {
+    // React warns when a shorthand and one of its longhands meet as the bar comes and goes.
+    for (const progress of [null, 0.5]) {
+      const html = renderToStaticMarkup(createElement(RebuildBadge, { text: 'Building', progress }));
+      expect(html).toContain('padding-bottom');
+      expect(html).not.toMatch(/[;"]padding:/);
+    }
   });
 });

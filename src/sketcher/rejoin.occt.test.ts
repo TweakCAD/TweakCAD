@@ -146,6 +146,51 @@ describe('a curve across an extruded region', () => {
     expect(readsClean(t.editor)).toBe(true);
   }, 60_000);
 
+  it('keeps the extrude on a text resized from under another text that divided it', () => {
+    const oneAt = (size: number) => {
+      const d = new DocBuilder();
+      const lilita = d.font(FONT, 'LilitaOne-Regular.ttf');
+      const sketch = d.sketch('xy', (s) => {
+        s.text(lilita, '1', size, [0, 0]);
+      });
+      expect(sketch.rows).toHaveLength(1);
+      extrude(d, sketch, [sketch.refOf(sketch.rows[0]?.id as string)]);
+      return { d, sketch };
+    };
+    const one = oneAt(10);
+    const eight = oneAt(8);
+    const small = volume(build(eight.d.document()), eight.d.partId);
+    const t = open(one.d, one.sketch);
+    t.session.setTool('text');
+    t.session.setTextFont(font);
+    t.session.setTextOptions({ string: 'Text', size: 10 });
+    t.move(3.709, 2.364);
+    t.click(3.709, 2.364);
+    const texts = rowsOf(t.inputs(), 'text');
+    expect(texts).toHaveLength(2);
+    expect(rowsOf(t.inputs(), 'regions').length).toBeGreaterThan(1);
+
+    // The Text tool picks the "1" and makes it smaller.
+    const first = texts[0]?.id as string;
+    t.move(1.5, 1);
+    t.click(1.5, 1);
+    expect(t.session.getState().text.editing).toBe(first);
+    t.session.setTextOptions({ size: 8 });
+    const resized = t.session.updateText();
+    expect(resized.ok, resized.ok ? '' : resized.error.message).toBe(true);
+    const ev = build(t.editor.document);
+    expect(ev.pauses).toEqual([]);
+    expect(volume(ev, one.d.partId)).toBeCloseTo(small, 3);
+
+    t.session.setTool('select');
+    const result = t.session.deleteRows([texts[1]?.id as string]);
+    expect(result.ok, result.ok ? '' : result.error.message).toBe(true);
+    const after = build(t.editor.document);
+    expect(after.pauses).toEqual([]);
+    expect(volume(after, one.d.partId)).toBeCloseTo(small, 3);
+    expect(readsClean(t.editor)).toBe(true);
+  }, 60_000);
+
   it('deleted when it bounds a picked island alone, pauses the extrude of the island', () => {
     const d = new DocBuilder();
     let circle = '';
