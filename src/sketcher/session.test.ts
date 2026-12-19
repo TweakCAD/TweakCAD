@@ -374,6 +374,99 @@ describe('selection details and resizing', () => {
     }
     expect(readsClean(t.editor)).toBe(true);
   });
+
+  it('keeps a slot a slot when a centre is dragged further than its radius', () => {
+    const t = openTestSession(gcs);
+    t.session.setTool('slot');
+    for (const c of [
+      [10, -17],
+      [35, -17],
+      [22, -13],
+    ] as [number, number][]) {
+      t.move(...c);
+      t.click(...c);
+    }
+    const curves = rowsOf(t.inputs(), 'curves');
+    const [capB, capA] = curves.filter((c) => c.kind === 'arc') as [Json, Json];
+    const centres = [capA.center, capB.center] as string[];
+    const sides = curves.filter((c) => c.kind === 'line' && !centres.includes(c.start as string));
+    expect(sides).toHaveLength(2);
+    t.session.setTool('select');
+    t.down(10, -17);
+    for (let i = 1; i <= 10; i++) t.move(10, -17 - 1.1 * i);
+    t.up(10, -28);
+    const inputs = t.inputs();
+    const [a, b] = centres.map((id) => pointXY(inputs, id)) as [[number, number], [number, number]];
+    expect(a[0]).toBeCloseTo(10, 6);
+    expect(a[1]).toBeCloseTo(-28, 6);
+    const axis = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const u = [(b[0] - a[0]) / axis, (b[1] - a[1]) / axis] as const;
+    // Each side runs along the axis, as long as it, 4 mm off it on its own side.
+    const offsets = sides.map((l) => {
+      const [s, e] = [pointXY(inputs, l.start as string), pointXY(inputs, l.end as string)];
+      const along = (e[0] - s[0]) * u[0] + (e[1] - s[1]) * u[1];
+      expect(Math.abs(along)).toBeCloseTo(axis, 6);
+      expect(Math.hypot(e[0] - s[0], e[1] - s[1])).toBeCloseTo(axis, 6);
+      return (s[0] - a[0]) * -u[1] + (s[1] - a[1]) * u[0];
+    });
+    expect(offsets.map((o) => Math.abs(o))).toEqual([expect.closeTo(4, 6), expect.closeTo(4, 6)]);
+    expect(Math.sign(offsets[0] as number)).toBe(-Math.sign(offsets[1] as number));
+    expect(readsClean(t.editor)).toBe(true);
+  });
+
+  it('slides a point held on the x axis as near the pointer as the axis lets it', () => {
+    const t = openTestSession(gcs);
+    const l = line(t, [20, 0.2], [40, 30]);
+    expect(pointXY(t.inputs(), l.start as string)).toEqual([20, 0]);
+    expect(kinds(t.inputs(), 'constraints')).toContain('pointOnCurve');
+    t.session.setTool('select');
+    t.down(20, 0);
+    for (let i = 1; i <= 5; i++) t.move(20 + 2 * i, i);
+    t.up(30, 5);
+    const p = pointXY(t.inputs(), l.start as string);
+    expect(p[0]).toBeCloseTo(30, 4);
+    expect(p[1]).toBeCloseTo(0, 9);
+  });
+
+  it.each(['polygon', 'polygonCircumscribed', 'polygonEdge'] as const)(
+    'keeps a %s regular and unfolded when a corner is dragged across it',
+    (tool) => {
+      const t = openTestSession(gcs);
+      t.session.setTool(tool);
+      const clicks: [number, number][] = [
+        [3.3, 2.7],
+        [13.1, 4.6],
+        [8, 9],
+      ];
+      for (const c of clicks.slice(0, tool === 'polygonEdge' ? 3 : 2)) {
+        t.move(...c);
+        t.click(...c);
+      }
+      const sides = () => {
+        const inputs = t.inputs();
+        return rowsOf(inputs, 'curves')
+          .filter((c) => c.kind === 'line')
+          .map((l) => [pointXY(inputs, l.start as string), pointXY(inputs, l.end as string)] as const);
+      };
+      const corner = sides()[0]?.[1] as [number, number];
+      t.session.setTool('select');
+      t.down(...corner);
+      for (let i = 1; i <= 10; i++) t.move(corner[0] - 2.5 * i, corner[1] + 0.3 * i);
+      t.up(corner[0] - 25, corner[1] + 3);
+      const after = sides();
+      expect(after[0]?.[1][0]).toBeCloseTo(corner[0] - 25, 6);
+      expect(after[0]?.[1][1]).toBeCloseTo(corner[1] + 3, 6);
+      const lengths = after.map(([s, e]) => Math.hypot(e[0] - s[0], e[1] - s[1]));
+      for (const l of lengths) expect(l).toBeCloseTo(lengths[0] as number, 6);
+      // Every corner turns the same way: no side folds back over another.
+      const turns = after.map(([s, e], i) => {
+        const [ns, ne] = after[(i + 1) % after.length] as (typeof after)[number];
+        return Math.sign((e[0] - s[0]) * (ne[1] - ns[1]) - (e[1] - s[1]) * (ne[0] - ns[0]));
+      });
+      expect(new Set(turns).size).toBe(1);
+      expect(readsClean(t.editor)).toBe(true);
+    },
+  );
 });
 
 describe('regions', () => {
