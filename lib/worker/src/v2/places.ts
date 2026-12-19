@@ -244,7 +244,8 @@ export function faceFrameOf(w: Where, ref: Json, what = 'a face'): Frame {
 /**
  * `base` with its origin moved to `origin` (a point, 7.3) projected onto its
  * plane and its x along `xAxis` (a direction) projected onto it, each when
- * given: an attached frame's `xAxis`, and the `faceFrame` of a hole on a face.
+ * given: an attached frame's `origin` (in the `plane` mode) and `xAxis`, and
+ * the `faceFrame` of a hole on a face.
  */
 export function steeredFrame(w: Where, base: Frame, origin?: Json, xAxis?: Json): Frame {
   let f = base;
@@ -506,10 +507,12 @@ export function frameOf(w: Where, frame: Json): Frame {
   };
   if ('fixed' in frame) return apply(STANDARD.xy as Frame, placement((frame.fixed as Json).placement));
   const attach = frame.attach as Json;
+  const mode = values.literal(attach.mode, TEXT);
+  if (attach.origin !== undefined && mode !== 'plane') throw new FeaturePause('an origin steers the plane mode only');
   const base = steeredFrame(
     w,
-    modeFrame(w, values.literal(attach.mode, TEXT), attach.support as Json[]),
-    undefined,
+    modeFrame(w, mode, attach.support as Json[]),
+    attach.origin as Json | undefined,
     attach.xAxis as Json | undefined,
   );
   let f = apply(base, placement(attach.offset));

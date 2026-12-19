@@ -37,6 +37,7 @@ import {
   type ValueSlots,
 } from './feature';
 import { clearanceText, handOf, writeClearance, writeHand, type ThreadHand } from './thread';
+import { mmVector } from './common';
 
 export type HoleKind = 'simple' | 'counterbore' | 'countersink';
 
@@ -273,10 +274,6 @@ export function faceFrameInputs(frame: FaceFrame, value: (path: string[], text: 
     };
   return out;
 }
-
-/** A length vector's text from numbers in mm, to a nanometre. */
-const mmVector = (v: readonly number[]) =>
-  `vector(${[0, 1, 2].map((i) => `${Number((v[i] ?? 0).toFixed(6))} mm`).join(', ')})`;
 
 /** The numbers of a `vector(a mm, b mm, c mm)` text of plain lengths; null for any other text. */
 function mmNumbers(text: string): number[] | null {

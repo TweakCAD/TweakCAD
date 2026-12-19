@@ -124,7 +124,7 @@ export function readAttachedFrame(c: InputContext, v: unknown, path: string, inA
   }
   const o = c.r.object(u.payload, u.path, {
     required: ['support', 'mode', 'offset', 'flip'],
-    optional: ['xAxis'],
+    optional: ['xAxis', 'origin'],
   });
   if (!o) return;
   if (c.r.list(o.support, child(u.path, 'support'))) {
@@ -134,6 +134,8 @@ export function readAttachedFrame(c: InputContext, v: unknown, path: string, inA
   value(c, o.offset, child(u.path, 'offset'), PLACEMENT);
   value(c, o.flip, child(u.path, 'flip'), FLAG);
   if (o.xAxis !== undefined) readDirection(c, o.xAxis, child(u.path, 'xAxis'));
+  // The `plane` mode's origin moved to a point projected onto the plane, as a hole's `faceFrame` origin.
+  if (o.origin !== undefined) readPoint(c, o.origin, child(u.path, 'origin'));
 }
 
 /** `[x, y]` in the sketch frame. */

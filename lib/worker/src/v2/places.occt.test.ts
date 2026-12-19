@@ -54,6 +54,93 @@ const point = (d: DocBuilder, at: readonly number[]) =>
 const frameFeature = (d: DocBuilder, frame: Json) => d.feature('core.constructionFrame', { frame });
 
 describe('attachment modes', () => {
+  it("keeps a sketch on a tilting wall where its origin and xAxis put it, through the angle where it faces the part's x axis", () => {
+    // A 40 × 30 block 20 tall, its sides tapered; a sketch on the +X side, written at 3° with the frame the face had then.
+    type V = [number, number, number];
+    const dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const minus = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const times = (a: V, k: number): V => [a[0] * k, a[1] * k, a[2] * k];
+    const unit = (a: V): V => times(a, 1 / Math.hypot(...a));
+    const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const mm = (v: V) => `vector(${v.map((c) => `${c} mm`).join(', ')})`;
+    const d = new DocBuilder();
+    const s = d.sketch('xy', (x) => x.rect(0, 0, 40, 30));
+    d.extrude({ sketch: s.feature, profiles: [s.region([1, 1])], sides: [{ distance: '20 mm', taper: '3 deg' }] });
+    const first = run(d);
+    const part = first.parts.get(d.partId);
+    if (!part) throw new Error('no part');
+    const wallOf = (ev: Evaluation) =>
+      [...(ev.parts.get(d.partId)?.state.entities.values() ?? [])].find(
+        (e) => e.kind === 'face' && ((ev.adapter.measures(e.key).normal as V | undefined)?.[0] ?? 0) > 0.9,
+      ) as NamedEntity;
+    const wall = wallOf(first);
+    const record = writeRecord(wall, part.state, first.adapter);
+    for (const name of Object.values(first.names.toJson())) d.names.intern(name);
+    const n = first.adapter.measures(wall.key).normal as V;
+    const c = first.adapter.measures(wall.key).centroid as V;
+    const origin = times(n, dot(c, n));
+    const x = unit(minus([1, 0, 0], times(n, n[0])));
+    // A point of the sketch at the wall's centre, in the frame written with it.
+    const at: [number, number] = [dot(minus(c, origin), x), dot(minus(c, origin), cross(n, x))];
+    const sketchOn = (steered: boolean) =>
+      d.feature('core.sketch', {
+        frame: {
+          attach: {
+            support: [{ entity: record }],
+            mode: d.val('"plane"'),
+            offset: placement(d),
+            flip: d.val('false'),
+            ...(steered
+              ? {
+                  origin: { at: { v: d.val(mm(origin)) } },
+                  xAxis: { vector: { v: d.val(mm(x)), reversed: d.val('false') } },
+                }
+              : {}),
+          },
+        },
+        points: [],
+        curves: [],
+        constraints: [],
+        regions: [],
+        retired: [],
+        text: [],
+      });
+    const [steered, plain] = [sketchOn(true), sketchOn(false)];
+    // The point's height up the wall from its foot, and its y, at a taper.
+    const placedAt = (taper: string, sketch: string): { up: number; y: number } => {
+      const extrude = (d.document().parts as Json[])[0]!.timeline as Json[];
+      const sides = ((extrude.find((f) => f.type === 'core.extrude') as Json).inputs as Json).sides as Json[];
+      ((sides[0]!.taper as Json).def as Json).expr = { text: taper, grammar: 1, refs: {} };
+      const ev = run(d);
+      expect(ev.pauses).toEqual([]);
+      const frame = ev.parts.get(d.partId)?.sketches.get(sketch)?.frame;
+      if (!frame) throw new Error('no sketch frame');
+      const p = [0, 1, 2].map((i) => frame.origin[i]! + at[0] * frame.x[i]! + at[1] * frame.y[i]!) as V;
+      const wn = ev.adapter.measures(wallOf(ev).key).normal as V;
+      return { up: p[2] / Math.abs(unit(cross(wn, [0, 1, 0]))[2]), y: p[1] };
+    };
+    const start = placedAt('3 deg', steered);
+    expect(start.y).toBeCloseTo(15, 6);
+    for (const [taper, turn] of [
+      ['0 deg', 3],
+      ['-3 deg', 6],
+      ['10 deg', 7],
+    ] as const) {
+      const now = placedAt(taper, steered);
+      expect(now.y).toBeCloseTo(15, 6);
+      expect(Math.abs(now.up - start.up)).toBeLessThan(start.up * (1 - Math.cos((turn * Math.PI) / 180)) + 0.05);
+    }
+    // Without them, the frame turns where the wall faces the x axis: the point lands far from where it was.
+    const before = placedAt('3 deg', plain);
+    const after = placedAt('-3 deg', plain);
+    expect(Math.hypot(after.up - before.up, after.y - before.y)).toBeGreaterThan(5);
+    // An origin steers the `plane` mode only.
+    const centred = attach(d, 'faceCenter', [{ entity: record }]);
+    (centred.attach as Json).origin = { at: { v: d.val(mm(origin)) } };
+    const other = frameFeature(d, centred);
+    expect(run(d).pauses.find((p) => p.feature === other)?.message).toContain('an origin steers the plane mode only');
+  });
+
   it('puts a plane on a planar face: its outward normal, the part origin and x projected onto it', () => {
     const d = new DocBuilder();
     box(d, 20, 20, 10);
