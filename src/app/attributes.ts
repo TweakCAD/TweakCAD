@@ -8,7 +8,8 @@
  * removes it. A body target is the record a pick of the body writes; two
  * records name the same body when their finest names agree. An attribute set
  * before a split divided its body is on every piece (16.1), so a piece's own
- * colour, name or visibility goes on an attribute of its own, which wins.
+ * colour, name or visibility goes on an attribute of its own, which wins;
+ * its `defaults` gives a piece the default colour or name back.
  */
 import { isPlainObject } from '@tweakcad/format';
 import type { CommandResult, Doc, Editor, Json } from '@tweakcad/editor';
@@ -92,10 +93,22 @@ function literal(editor: Editor, text: string): Json {
   return { id: editor.newId('val'), def: { expr: { text, grammar: 1, refs: {} } } };
 }
 
+/** The properties whose default a piece's attribute can stand for in `defaults` (16.1). */
+const DEFAULTABLE = ['color', 'name'];
+
+/** The properties an attribute's `defaults` clears. */
+function defaultsOf(attribute: Json | undefined): string[] {
+  const set = (attribute?.defaults as Json | undefined)?.set;
+  return Array.isArray(set) ? set.filter((m): m is string => typeof m === 'string') : [];
+}
+
 /**
  * Sets one property of `target`'s attribute to the literal `text`, or with
  * null clears it: an edit of the attribute already there, a new attribute,
- * or the attribute removed when it would set nothing.
+ * or the attribute removed when it would set nothing. Cleared on a piece
+ * whose colour or name the attribute set before its split gives, the
+ * property goes in the piece's own `defaults`, so it clears on that piece
+ * alone; set again, it leaves them.
  */
 export function setProperty(
   editor: Editor,
@@ -108,25 +121,40 @@ export function setProperty(
   const doc = editor.document;
   const existing = attributeFor(doc, part, target);
   const names = 'reference' in target ? target.names : undefined;
+  const inherited =
+    text === null &&
+    DEFAULTABLE.includes(property) &&
+    property in (((dividedFrom(doc, part, target)?.properties as Json | undefined) ?? {}) as Json);
   if (existing) {
     const props = (existing.properties as Json | undefined) ?? {};
+    const defaults = defaultsOf(existing);
     if (text === null) {
-      if (!(property in props)) return { ok: true, label, changed: false };
-      if (Object.keys(props).length === 1)
+      const has = property in props;
+      const wants = inherited && !defaults.includes(property);
+      if (!has && !wants) return { ok: true, label, changed: false };
+      const nextDefaults = wants ? [...defaults, property] : defaults;
+      if (Object.keys(props).length === (has ? 1 : 0) && nextDefaults.length === 0)
         return editor.dispatch({ type: 'removeAttribute', attribute: String(existing.id) });
-      return editor.dispatch({ type: 'editAttribute', attribute: String(existing.id), unset: [property] });
+      return editor.dispatch({
+        type: 'editAttribute',
+        attribute: String(existing.id),
+        ...(has ? { unset: [property] } : {}),
+        ...(wants ? { defaults: nextDefaults } : {}),
+      });
     }
     // The same text again on an object target writes nothing; a reference target may still take fresher names.
     const current = (((props[property] as Json | undefined)?.def as Json | undefined)?.expr as Json | undefined)?.text;
-    if (!names && current === text) return { ok: true, label, changed: false };
+    const cleared = defaults.includes(property);
+    if (!names && !cleared && current === text) return { ok: true, label, changed: false };
     return editor.dispatch({
       type: 'editAttribute',
       attribute: String(existing.id),
       set: { [property]: literal(editor, text) },
+      ...(cleared ? { defaults: defaults.filter((d) => d !== property) } : {}),
       ...(names ? { names } : {}),
     });
   }
-  if (text === null) return { ok: true, label, changed: false };
+  if (text === null && !inherited) return { ok: true, label, changed: false };
   const attribute = {
     id: editor.newId('attr'),
     target:
@@ -135,7 +163,8 @@ export function setProperty(
         : 'part' in target
           ? { object: { part: { id: target.part } } }
           : target.reference,
-    properties: { [property]: literal(editor, text) },
+    properties: text === null ? {} : { [property]: literal(editor, text) },
+    ...(text === null ? { defaults: { set: [property] } } : {}),
   };
   return editor.dispatch({ type: 'addAttribute', owner: part, attribute, ...(names ? { names } : {}) });
 }

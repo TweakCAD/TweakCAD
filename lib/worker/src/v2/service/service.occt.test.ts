@@ -580,6 +580,25 @@ describe('a feature that leaves several solids in one shape', { timeout: 60_000 
     const after = service.evaluate(one).definitions[0]!.bodies;
     expect(after.find((b) => b.id === right.id)).toMatchObject({ visible: true, color: '#8e24aa' });
     expect(after.find((b) => b.id === left.id)).toMatchObject({ visible: false, color: '#ff8000' });
+
+    // The default colour on one piece, its own `defaults`; with the cut suppressed, the body is coloured again.
+    const reset = structuredClone(doc);
+    ((reset.parts as Json[])[0]!.attributes as Json[]).push({
+      id: d.id('attr'),
+      target: pick.reference,
+      properties: {},
+      defaults: { set: ['color'] },
+    });
+    Object.assign(reset.names as Json, pick.names);
+    readsClean(reset);
+    const plain = service.evaluate(structuredClone(reset)).definitions[0]!.bodies;
+    expect(plain.find((b) => b.id === right.id)!.color).toBeUndefined();
+    expect(plain.find((b) => b.id === left.id)!.color).toBe('#ff8000');
+    const uncut = structuredClone(reset);
+    const uncutCut = ((uncut.parts as Json[])[0]!.timeline as Json[]).find((f) => f.id === cut)!;
+    ((uncutCut.suppressed as Json).def as Json).expr = { grammar: 1, refs: {}, text: 'true' };
+    const restored = service.evaluate(uncut).definitions[0]!.bodies;
+    expect(restored.find((b) => minX(b.mesh.positions) < 1)!.color).toBe('#ff8000');
   });
 
   /** `doc` with a `visible: false` attribute on each of `targets`, and its one body. */

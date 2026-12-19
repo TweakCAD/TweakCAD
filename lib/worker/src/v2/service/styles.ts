@@ -11,7 +11,8 @@
  * when each of them is, so it shows while any body that went into it was
  * shown, and Hide or Show on it acts on all of them. An attribute set on an
  * entity before a split divided it is on every piece; one set on a piece
- * wins over it.
+ * wins over it, and one whose `defaults` names a property clears that
+ * property on the piece.
  */
 import {
   ValuePause,
@@ -74,6 +75,12 @@ export function readProperties(ev: Evaluation, row: Json): Properties {
   return out;
 }
 
+/** The properties an attribute's `defaults` clears on its target (16.1): its colour and name. */
+export function readDefaults(row: Json): (keyof Properties)[] {
+  const members = ((row.defaults as Json | undefined)?.set as unknown[] | undefined) ?? [];
+  return members.filter((m): m is 'color' | 'name' => m === 'color' || m === 'name');
+}
+
 /** The properties a derived body takes from its source body. */
 export function inheritable(from: Properties): Properties {
   const out: Properties = {};
@@ -101,6 +108,8 @@ export class PartStyles {
   private readonly direct = new Map<ShapeKey, Properties>();
   /** By sub-shape key: properties set directly on the entity a piece was divided from, under its own. */
   private readonly divided = new Map<ShapeKey, Properties>();
+  /** By sub-shape key: properties its own attributes clear (`defaults`), which it takes from none set before a split. */
+  private readonly cleared = new Map<ShapeKey, Set<keyof Properties>>();
   private readonly aliased = new Map<ShapeKey, { rank: [number, string]; props: Properties }[]>();
   /** By sub-shape key: the indices of its aliases an attribute hides. */
   private readonly hiddenAliases = new Map<ShapeKey, Set<number>>();
@@ -119,7 +128,8 @@ export class PartStyles {
     );
     for (const attr of (row.attributes as Json[]) ?? []) {
       const props = readProperties(ev, attr);
-      for (const target of this.expand(attr.target as Json, sets)) this.apply(target, props, ordinals);
+      const defaults = readDefaults(attr);
+      for (const target of this.expand(attr.target as Json, sets)) this.apply(target, props, ordinals, defaults);
     }
     this.visibleFalse.part = this.part.visible === false;
   }
@@ -131,7 +141,12 @@ export class PartStyles {
     return (sets.get(selection.id as string) ?? []).flatMap((m) => this.expand(m, sets, depth + 1));
   }
 
-  private apply(target: Json, props: Properties, ordinals: Map<string, number>): void {
+  private apply(
+    target: Json,
+    props: Properties,
+    ordinals: Map<string, number>,
+    defaults: readonly (keyof Properties)[] = [],
+  ): void {
     const object = target.object as Json | undefined;
     if (object?.part) {
       Object.assign(this.part, props);
@@ -150,6 +165,8 @@ export class PartStyles {
       if (namesDirectly(record, e, this.state)) {
         const into = divided ? this.divided : this.direct;
         into.set(e.key, { ...into.get(e.key), ...props });
+        if (!divided && defaults.length > 0)
+          this.cleared.set(e.key, new Set([...(this.cleared.get(e.key) ?? []), ...defaults]));
         continue;
       }
       if (props.visible === false) {
@@ -189,9 +206,16 @@ export class PartStyles {
     return divided ? { entities: pieces, divided } : none;
   }
 
-  /** What is set directly on one entity: on it, over what is set on the entity it was divided from. */
+  /**
+   * What is set directly on one entity: on it, over what is set on the entity
+   * it was divided from, less what its own attributes clear.
+   */
   private set(key: ShapeKey): Properties {
-    return under({ ...this.direct.get(key) }, this.divided.get(key));
+    const cleared = this.cleared.get(key);
+    const before = Object.fromEntries(
+      Object.entries(this.divided.get(key) ?? {}).filter(([k]) => !cleared?.has(k as keyof Properties)),
+    ) as Properties;
+    return under({ ...this.direct.get(key) }, before);
   }
 
   /** What is set on one entity itself: directly, then through its aliases. */

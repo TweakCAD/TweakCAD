@@ -69,7 +69,16 @@ export type EditorCommand =
   | { type: 'removeConfigurationRow'; configuration: string; option: Literal }
   // Attributes, selection sets and notes; `names` carries the name-table entries of references they bring
   | { type: 'addAttribute'; owner: string; attribute: Json; names?: Json; before?: string }
-  | { type: 'editAttribute'; attribute: string; target?: Json; set?: Json; unset?: string[]; names?: Json }
+  | {
+      type: 'editAttribute';
+      attribute: string;
+      target?: Json;
+      set?: Json;
+      unset?: string[];
+      /** The properties the attribute clears on its target (16.1), replacing those it cleared; empty, none. */
+      defaults?: string[];
+      names?: Json;
+    }
   | { type: 'removeAttribute'; attribute: string }
   | { type: 'addSelectionSet'; part: string; set: Json; names?: Json; before?: string }
   | { type: 'editSelectionSet'; set: string; name?: string; members?: Json[]; names?: Json }
