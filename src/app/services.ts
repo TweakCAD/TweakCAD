@@ -247,6 +247,7 @@ export async function bootApp(o: BootAppOptions): Promise<BootedApp> {
     ids,
     newName: name,
     storage: boot.session,
+    ...(boot.edited ? { edited: true } : {}),
     cloud,
     onLeaving: () => {
       // The last document's build is not waited for: the worker is restarted, and the next document is built on a fresh one.
