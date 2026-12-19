@@ -20,6 +20,8 @@ import {
   SplitPanel,
 } from './modeling/BodyPanels';
 import { MoveBodiesPanel } from './modeling/MoveBodiesPanel';
+import { DraftPanel } from './modeling/DraftPanel';
+import { CoilPanel } from './modeling/CoilPanel';
 import { PrimitivePanel } from './modeling/PrimitivePanel';
 import { ConstructionPanel } from './modeling/ConstructionPanel';
 import { MeasurePanel, MeasureValuesPanel } from './modeling/MeasurePanel';
@@ -52,6 +54,8 @@ const PANELS: Record<string, (props: PanelProps) => React.ReactNode> = {
   hole: (props) => <HolePanel {...props} />,
   thread: (props) => <ThreadPanel {...props} />,
   shell: (props) => <ShellPanel {...props} />,
+  draft: (props) => <DraftPanel {...props} />,
+  coil: (props) => <CoilPanel {...props} />,
   pattern: (props) => <PatternPanel {...props} />,
   mirror: (props) => <MirrorPanel {...props} />,
   move: (props) => <MoveBodiesPanel {...props} />,

@@ -33,7 +33,9 @@ import {
   readSplit,
   readShell,
 } from './bodyFeatures';
+import { buildCoil, newCoilForm, readCoil } from './coil';
 import { buildConstruction, CONSTRUCTION_TYPES, readConstruction, type ConstructionKind } from './construction';
+import { buildDraft, newDraftForm, planePick, readDraft } from './draft';
 import { buildExtrude, readExtrude, type ExtrudeForm, type ExtrudeProfile } from './extrude';
 import { at, ValueSlots, type Built, type FeatureTarget } from './feature';
 import { buildHole, readHole } from './hole';
@@ -77,6 +79,8 @@ const MODELS: Record<string, PanelModel> = {
   'core.loft': plain(readLoft, buildLoft),
   'core.sweep': plain(readSweep, buildSweep),
   'core.derive': plain(readDerive, buildDerive),
+  'core.draft': plain(readDraft, buildDraft),
+  'core.coil': plain(readCoil, buildCoil),
   'core.extrude': {
     read: (doc, part, _inputs, feature) => {
       const read = readExtrude(doc, part, feature);
@@ -194,6 +198,40 @@ function loftAndSweep(): Case {
   return { name: 'loft and sweep', doc: d.document() as Doc };
 }
 
+/** A block with a flipped draft on two of its sides and a left-handed coil cut into it, as their panels write them. */
+function draftAndCoil(): Case {
+  const d = new DocBuilder();
+  const block = d.sketch('xy', (s) => s.rect(-10, -10, 20, 20));
+  d.extrude({ sketch: block.feature, profiles: [block.region([0, 0])], sides: [{ distance: '10 mm' }] });
+  const doc = d.document() as Doc;
+  const target = (name: string): FeatureTarget => ({ part: d.partId, feature: d.id('feat'), name });
+  const values = () => new ValueSlots(() => d.id('val'));
+  const face = (id: string) => ({ reference: { entity: { id: [id] } }, names: {}, label: id });
+  const draft = buildDraft(
+    doc,
+    target('Draft'),
+    { ...newDraftForm(), plane: planePick({ standard: { name: 'xy' } }), faces: [face('f1'), face('f2')], flip: true },
+    values(),
+  );
+  const coil = buildCoil(
+    doc,
+    target('Coil'),
+    {
+      ...newCoilForm(true),
+      flip: true,
+      type: 'turnsPitch',
+      hand: 'left',
+      section: 'triangleExternal',
+      operation: 'cut',
+    },
+    values(),
+  );
+  if (!draft.ok || !coil.ok) throw new Error('not built');
+  d.feature('core.draft', draft.inputs);
+  d.feature('core.coil', coil.inputs);
+  return { name: 'draft and coil', doc: d.document() as Doc };
+}
+
 /** Each feature a panel edits in `c`, read and built with its plain values bound; what went wrong, and the types that had a value to bind. */
 function walk(c: Case): { failures: string[]; types: Set<string> } {
   const failures: string[] = [];
@@ -243,7 +281,7 @@ function walk(c: Case): { failures: string[]; types: Set<string> } {
 }
 
 describe('panel fields bound to parameters', () => {
-  const cases = [...fixtureCases(), loftAndSweep()];
+  const cases = [...fixtureCases(), loftAndSweep(), draftAndCoil()];
   const results = new Map(cases.map((c) => [c.name, walk(c)]));
 
   it('every panel that writes a feature is walked', () => {

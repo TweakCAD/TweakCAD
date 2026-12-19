@@ -13,3 +13,4 @@ export {
   type ParameterHolder,
 } from './hostParameters';
 export { manifestOf, manifestHash } from './manifest';
+export { COIL_SECTIONS } from './coil';

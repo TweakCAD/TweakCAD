@@ -584,6 +584,90 @@ describe('the tool catalogue on the kernel', { timeout: 120_000 }, () => {
     expect(tapped.volume).toBeLessThan(box.volume - Math.PI * 3.5 ** 2 * 8 - 20);
   });
 
+  it('drafts the sides of a block and cuts a coil into a shaft from its top edge', async () => {
+    const { run, s: app } = await boot(37);
+    await call(run, 'feature_primitive', {
+      shape: 'box',
+      width: 20,
+      depth: 20,
+      height: 10,
+      position: [0, 0, 5],
+      operation: 'new',
+    });
+    const [block] = (await call<{ bodies: Body[] }>(run, 'list_bodies')).bodies as [Body];
+    const sides: string[] = [];
+    for (const normal of [
+      [1, 0, 0],
+      [-1, 0, 0],
+      [0, 1, 0],
+      [0, -1, 0],
+    ])
+      sides.push(
+        (await call<{ faces: { handle: string }[] }>(run, 'list_faces', { body: block.handle, normal })).faces[0]!
+          .handle,
+      );
+    expect((await refusal(run, 'feature_draft', { faces: sides, plane: 'xy', angle: 0 })).message).toContain('angle');
+    const draft = await call<{ status: string; feature: string }>(run, 'feature_draft', {
+      faces: sides,
+      plane: 'xy',
+      angle: 5,
+    });
+    expect(draft.status).toBe('ok');
+    // About the bottom, pulled up: the sides lean in by 10 tan 5° at the top.
+    const top = 20 - 2 * 10 * Math.tan((5 * Math.PI) / 180);
+    const frustum = (10 / 3) * (400 + top * top + 20 * top);
+    expect(close((await call<{ bodies: Body[] }>(run, 'list_bodies')).bodies[0]!.volume, frustum, 1e-5)).toBe(true);
+
+    await call(run, 'feature_primitive', {
+      shape: 'cylinder',
+      radius: 5,
+      height: 20,
+      position: [40, 0, 10],
+      operation: 'new',
+    });
+    const shaft = (await call<{ bodies: Body[] }>(run, 'list_bodies')).bodies.find((b) => b.min[0] > 30) as Body;
+    const round = (
+      await call<{ faces: { handle: string }[] }>(run, 'list_faces', { body: shaft.handle, surface: 'cylinder' })
+    ).faces[0]!.handle;
+    expect((await refusal(run, 'feature_draft', { faces: sides, plane: round, angle: 3 })).message).toContain(
+      'not flat',
+    );
+    const lid = (
+      await call<{ faces: { handle: string }[] }>(run, 'list_faces', { body: shaft.handle, normal: [0, 0, 1] })
+    ).faces[0]!.handle;
+    const rim = (
+      await call<{ edges: { handle: string }[] }>(run, 'list_edges', { body: shaft.handle, face: lid, curve: 'circle' })
+    ).edges[0]!.handle;
+    const coil = {
+      plane: lid,
+      centre: rim,
+      flip: true,
+      diameter: 10,
+      type: 'turnsPitch',
+      turns: 4,
+      pitch: 3,
+      hand: 'left',
+      section: 'triangleExternal',
+      size: 1.5,
+      operation: 'cut',
+      targets: [shaft.handle],
+    };
+    expect((await refusal(run, 'feature_coil', { ...coil, height: 12 })).message).toContain('`height`');
+    const cut = await call<{ status: string; feature: string }>(run, 'feature_coil', coil);
+    expect(cut.status).toBe('ok');
+    const inputs = (app.editor.document.parts as Json[])
+      .flatMap((p) => p.timeline as Json[])
+      .find((f) => f.id === cut.feature)?.inputs as Json;
+    expect(inputs.handedness).toMatchObject({ def: { expr: { text: '"left"' } } });
+    expect(inputs.advance).toHaveProperty('turnsAndPitch');
+    // The section's part inside the wall (0.731 mm² at a mean radius of 4.639) over 4 turns, less what lies above the top.
+    const removed =
+      shaft.volume -
+      ((await call<{ bodies: Body[] }>(run, 'list_bodies')).bodies.find((b) => b.min[0] > 30) as Body).volume;
+    expect(removed).toBeGreaterThan(83);
+    expect(removed).toBeLessThan(0.7307 * 2 * Math.PI * 4.639 * 4);
+  });
+
   it('draws every shape, patterns, chamfers, combines and sketches on a construction plane', async () => {
     const { run } = await boot(34);
     const sketch = await call<{ sketch: string }>(run, 'sketch_create', { on: 'xy' });

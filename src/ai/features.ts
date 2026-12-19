@@ -53,6 +53,8 @@ import {
   type FeatureTarget,
   type PickedRef,
 } from '../app/modeling/feature';
+import { buildCoil, newCoilForm, type CoilSection, type CoilType } from '../app/modeling/coil';
+import { buildDraft, newDraftForm, planePick } from '../app/modeling/draft';
 import { buildHole, MAX_EDGES, newHoleForm, tapDrill, type HoleKind } from '../app/modeling/hole';
 import { hiddenBodiesBefore, leaveHiddenOut } from '../app/modeling/hiddenBodies';
 import { buildLoft, newLoftForm } from '../app/modeling/loft';
@@ -603,6 +605,74 @@ export async function featureSplit(ctx: AiContext, args: Args): Promise<Json> {
   form.keep = oneOf(args, 'keep', ['both', 'positive', 'negative'] as const, 'both');
   const target = newTarget(editor, partOfHandles(ctx, handles), 'Split');
   return write(ctx, target, 'core.split', buildSplit(editor.document, target, form, slots(editor)), 'Split');
+}
+
+/** A plane handle or standard plane as the draft and coil panels take it: a face only when it is flat. */
+async function flatPlane(ctx: AiContext, v: unknown, field: string): Promise<PickedRef> {
+  const picked = planeOrAxis(ctx, v, ['face', 'construction'], field);
+  const e = typeof v === 'string' ? ctx.handles.get(v) : undefined;
+  if (e?.kind === 'face' && (await ctx.client.properties(await currentKey(ctx, e)))?.measures.surface !== 'plane')
+    throw invalid(`${e.handle} is not flat; \`${field}\` takes a plane or a flat face`);
+  return planePick(picked.reference, e ? e.handle : `${String(v).trim().toUpperCase()} plane`);
+}
+
+export async function featureDraft(ctx: AiContext, args: Args): Promise<Json> {
+  checkCanEdit(ctx);
+  const { editor } = ctx.services;
+  const handles = strings(args, 'faces') as string[];
+  const form = newDraftForm();
+  form.faces = picks(ctx, args, 'faces', ['face']);
+  form.plane = await flatPlane(ctx, args.plane, 'plane');
+  form.angle = exprArg(args, 'angle', 'deg');
+  form.flip = optBool(args, 'flip') ?? false;
+  const target = newTarget(editor, partOfHandles(ctx, handles), 'Draft');
+  return write(ctx, target, 'core.draft', buildDraft(editor.document, target, form, slots(editor)), 'Draft');
+}
+
+const COIL_FIELDS: Record<CoilType, readonly ('turns' | 'height' | 'pitch')[]> = {
+  turnsHeight: ['turns', 'height'],
+  turnsPitch: ['turns', 'pitch'],
+  heightPitch: ['height', 'pitch'],
+};
+
+export async function featureCoil(ctx: AiContext, args: Args): Promise<Json> {
+  checkCanEdit(ctx);
+  const { editor } = ctx.services;
+  const fromHandles = [args.plane, args.centre].filter(
+    (h): h is string => typeof h === 'string' && !!ctx.handles.get(h),
+  );
+  const part = fromHandles.length > 0 ? partOfHandles(ctx, fromHandles) : partArg(ctx, undefined);
+  const form = newCoilForm(hasBody(ctx, part));
+  form.plane = await flatPlane(ctx, args.plane ?? 'xy', 'plane');
+  if (args.centre !== undefined) {
+    const e = entryOf(ctx, args.centre, ['vertex', 'point', 'construction', 'edge'], 'centre');
+    if (e.kind === 'edge' && (await ctx.client.properties(await currentKey(ctx, e)))?.measures.curve !== 'circle')
+      throw invalid(`${e.handle} is not a circular edge; \`centre\` takes a point, a vertex or a circular edge`);
+    form.centre = picked(ctx, args.centre, ['vertex', 'point', 'construction', 'edge'], 'centre');
+  }
+  form.flip = optBool(args, 'flip') ?? false;
+  form.diameter = exprArg(args, 'diameter', 'mm');
+  form.type = oneOf<CoilType>(args, 'type', ['turnsHeight', 'turnsPitch', 'heightPitch'], 'turnsHeight');
+  const used = COIL_FIELDS[form.type];
+  for (const f of ['turns', 'height', 'pitch'] as const)
+    if (!used.includes(f) && args[f] !== undefined)
+      throw invalid(`A coil of type ${form.type} takes \`${used[0]}\` and \`${used[1]}\`, not \`${f}\``);
+  if (used.includes('turns')) form.turns = exprArg(args, 'turns', '');
+  if (used.includes('height')) form.height = exprArg(args, 'height', 'mm');
+  if (used.includes('pitch')) form.pitch = exprArg(args, 'pitch', 'mm');
+  form.hand = oneOf(args, 'hand', ['right', 'left'] as const, 'right');
+  form.section = oneOf<CoilSection>(
+    args,
+    'section',
+    ['round', 'square', 'triangleExternal', 'triangleInternal'],
+    'round',
+  );
+  form.size = exprArg(args, 'size', 'mm');
+  form.operation = oneOf(args, 'operation', OPERATIONS, form.operation);
+  const target = newTarget(editor, part, 'Coil');
+  const built = buildCoil(editor.document, target, form, slots(editor));
+  if (built.ok) withTargets(ctx, args, built);
+  return write(ctx, target, 'core.coil', built, 'Coil');
 }
 
 export async function featureRemoveBody(ctx: AiContext, args: Args): Promise<Json> {
