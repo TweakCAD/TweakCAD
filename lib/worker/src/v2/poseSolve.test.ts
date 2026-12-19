@@ -190,6 +190,48 @@ describe('the pose solve', () => {
     expect(pinned.limitedBy).toEqual(['pin']);
   });
 
+  it('names a motion link left open only where links are what keep its loop open', () => {
+    // The four-bar above, its crank free and geared to its pin; a screw on a separate held joint, both its values
+    // driven against its lead, when `screw` is set.
+    const geared = (pivots: number, ratio: number, crank: number | null, screw = false) =>
+      solvePose({
+        bodies: [0, 1, 2, 3].map(() => ({ stored: IDENTITY, grounded: false })),
+        nodes: [0, 1, 2, 3].map((body) => ({ body, offset: IDENTITY })),
+        joints: [
+          {
+            ...revolute('crank', { node: null, frame: IDENTITY }, { node: 0, frame: IDENTITY }, crank ?? 0),
+            held: crank !== null,
+          },
+          revolute('pin', { node: 0, frame: at(10) }, { node: 1, frame: IDENTITY }, 0),
+          revolute('close', { node: 1, frame: at(40) }, { node: 2, frame: at(20) }, 90),
+          revolute('rocker', { node: null, frame: at(pivots) }, { node: 2, frame: IDENTITY }, 0),
+          {
+            id: 's',
+            dofs: ['tz', 'rz'],
+            a: { node: null, frame: at(0, 100) },
+            b: { node: 3, frame: IDENTITY },
+            start: screw ? [-20, 360] : [0, 0],
+            limits: [null, null],
+            held: true,
+            from: [0, 0],
+          },
+        ],
+        relations: [
+          { id: 'gear', a: { joint: 0, dof: 0 }, b: { joint: 1, dof: 0 }, ratio },
+          { id: 'lead', a: { joint: 4, dof: 1 }, b: { joint: 4, dof: 0 }, ratio: 1.5 / 360 },
+        ],
+      });
+    // Pivots out of reach: the gear holds as well as anything can, so only the joint left open is named.
+    for (const ratio of [2, -0.5]) expect(geared(100, ratio, null).unsatisfied).toEqual(['rocker']);
+    // Within reach, the gear holding the pin straight with the crank held at 30° is what keeps the loop open.
+    expect(geared(40, 0, null).unsatisfied).toEqual([]);
+    const held = geared(40, 0, 30);
+    expect(held.unsatisfied).toContain('gear');
+    expect(held.open.gear?.angle).toBeGreaterThan(1);
+    // A link that fails on its own, beside a loop that cannot close: both are named.
+    expect(geared(100, 2, null, true).unsatisfied.sort()).toEqual(['lead', 'rocker']);
+  });
+
   it('drives a held screw by either of its values, the link setting the other, and refuses a drive nothing can make', () => {
     const drive = (start: number[], from: number[]) =>
       solvePose({

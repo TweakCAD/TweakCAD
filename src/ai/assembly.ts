@@ -346,8 +346,9 @@ export async function assemblyJoint(ctx: AiContext, args: Args): Promise<Json> {
   const form = {
     ...newJointForm(),
     kind,
-    a,
-    b,
+    // The tool's `b` moves onto its `a`: the panel's first and second components.
+    first: b,
+    second: a,
     flip: optBool(args, 'faceToFace') ?? true,
     offsetX: String(numberArg(args.offsetX, 'offsetX')),
     offsetY: String(numberArg(args.offsetY, 'offsetY')),
@@ -357,9 +358,9 @@ export async function assemblyJoint(ctx: AiContext, args: Args): Promise<Json> {
     limits,
   };
   if (asBuilt) {
-    const worked = await asBuiltOffset(ctx.services, assembly, a, b);
+    const worked = await asBuiltOffset(ctx.services, assembly, b, a);
     if (!worked.ok) throw invalid(worked.message);
-    Object.assign(form, { asBuilt: true, built: { a, b, offset: worked.offset } });
+    Object.assign(form, { asBuilt: true, built: { first: b, second: a, offset: worked.offset } });
   }
   const built = jointCommands(ctx.services.editor, assembly, form);
   if (!built.ok) throw invalid(built.message);

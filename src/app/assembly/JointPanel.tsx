@@ -3,10 +3,12 @@
  * join (a flat face's centre, a round face's axis, a sphere's centre, a
  * round edge's centre, a straight edge's midpoint, a vertex, or a default
  * plane of the assembly), an offset and angle between them, and limits per degree of
- * freedom; a rigid joint as built takes the two components only. Under an
+ * freedom; a rigid joint as built takes the two components only. The
+ * joint moves Component 1 relative to Component 2: its values, offsets,
+ * angle and flip are the first's. Under an
  * axis end it says where the end sits along its axis: at its face's centre
  * of mass, which moves as the face grows. The
- * preview shows the second instance moved onto the first; OK
+ * preview shows the two instances moved together; OK
  * writes both joint origins and the joint, with the pose it solves to. Opened
  * on an existing joint (Edit Joint), it reads the joint back and rewrites
  * what changed.
@@ -71,7 +73,11 @@ const SPEC: AssemblyPanelSpec<JointForm> = {
   build(editor, assembly, form) {
     const built = jointCommands(editor, assembly, form);
     if (!built.ok)
-      return { ok: false, message: built.message, quiet: !form.a || !form.b || (!!form.asBuilt && !builtOffset(form)) };
+      return {
+        ok: false,
+        message: built.message,
+        quiet: !form.first || !form.second || (!!form.asBuilt && !builtOffset(form)),
+      };
     const asm = assemblyOf(editor.document, assembly);
     const label = form.editing
       ? `Edit ${asm ? jointLabel(asm, form.editing.joint) : 'joint'}`
@@ -93,7 +99,7 @@ export function JointPanel(props: PanelProps) {
   const { services, viewport, close } = props;
   const panel = useAssemblyPanel(props, SPEC);
   // An edited joint has both ends: a click replaces the first until another end is armed.
-  const [armed, setArmed] = useState<'a' | 'b'>('a');
+  const [armed, setArmed] = useState<'first' | 'second'>('first');
   const [hint, setHint] = useState<string | null>(null);
   const whole = !!panel && joinsComponents(panel.form);
   usePicking(services, { kinds: ['face', 'edge', 'vertex', 'standard'], standardPlanes: !whole });
@@ -114,39 +120,43 @@ export function JointPanel(props: PanelProps) {
         return;
       }
       setHint(null);
-      panel.update(slot === 'a' ? { a: end } : { b: end });
-      if (slot === 'a') setArmed('b');
+      panel.update(slot === 'first' ? { first: end } : { second: end });
+      if (slot === 'first') setArmed('second');
     });
   });
 
   // Where each axis end sits along its axis, which nothing else shows: it moves as its face grows.
-  const [places, setPlaces] = useState<{ a: string | null; b: string | null }>({ a: null, b: null });
-  const [endA, endB] = [panel?.form.a ?? null, panel?.form.b ?? null];
+  const [places, setPlaces] = useState<{ first: string | null; second: string | null }>({
+    first: null,
+    second: null,
+  });
+  const [endFirst, endSecond] = [panel?.form.first ?? null, panel?.form.second ?? null];
   useEffect(() => {
     if (!panel) return;
     let live = true;
     const of = (end: JointEnd | null) => (end ? axisPlace(services, panel.assembly, end) : Promise.resolve(null));
-    void Promise.all([of(endA), of(endB)]).then(([a, b]) => {
-      if (live) setPlaces({ a, b });
+    void Promise.all([of(endFirst), of(endSecond)]).then(([first, second]) => {
+      if (live) setPlaces({ first, second });
     });
     return () => {
       live = false;
     };
     // Worked out again only when an end changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [endA, endB]);
+  }, [endFirst, endSecond]);
 
-  // As built: once both ends are picked, the second end's offset is worked out from where the parts stand.
-  const pending = panel?.form.asBuilt && panel.form.a && panel.form.b && !builtOffset(panel.form) ? panel.form : null;
+  // As built: once both ends are picked, the first end's offset is worked out from where the parts stand.
+  const pending =
+    panel?.form.asBuilt && panel.form.first && panel.form.second && !builtOffset(panel.form) ? panel.form : null;
   useEffect(() => {
-    if (!panel || !pending?.a || !pending.b) return;
-    const { a, b } = pending;
+    if (!panel || !pending?.first || !pending.second) return;
+    const { first, second } = pending;
     let live = true;
     // An edited joint keeps its values: the offset keeps the parts where they stand at them.
     const edited = pending.editing ? { joint: pending.editing.joint, kind: pending.kind } : undefined;
-    void asBuiltOffset(services, panel.assembly, a, b, edited).then((r) => {
+    void asBuiltOffset(services, panel.assembly, first, second, edited).then((r) => {
       if (!live) return;
-      if (r.ok) panel.update({ built: { a, b, offset: r.offset } });
+      if (r.ok) panel.update({ built: { first, second, offset: r.offset } });
       else setHint(r.message);
     });
     return () => {
@@ -154,7 +164,7 @@ export function JointPanel(props: PanelProps) {
     };
     // Worked out again only when the picks or the option change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pending?.a, pending?.b]);
+  }, [pending?.first, pending?.second]);
 
   if (!panel) return null;
   const { form } = panel;
@@ -184,23 +194,23 @@ export function JointPanel(props: PanelProps) {
       <PickList
         label="Component 1"
         single
-        items={form.a ? [form.a] : []}
-        armed={armed === 'a'}
-        onArm={() => setArmed('a')}
-        onRemove={() => panel.update({ a: null })}
+        items={form.first ? [form.first] : []}
+        armed={armed === 'first'}
+        onArm={() => setArmed('first')}
+        onRemove={() => panel.update({ first: null })}
         empty={whole ? 'Click a component' : 'Click a face, an edge or a vertex'}
       />
-      <Detail text={form.a ? places.a : null} />
+      <Detail text={form.first ? places.first : null} />
       <PickList
         label="Component 2"
         single
-        items={form.b ? [form.b] : []}
-        armed={armed === 'b'}
-        onArm={() => setArmed('b')}
-        onRemove={() => panel.update({ b: null })}
-        empty={whole ? 'Click a component' : 'Click where it joins the first'}
+        items={form.second ? [form.second] : []}
+        armed={armed === 'second'}
+        onArm={() => setArmed('second')}
+        onRemove={() => panel.update({ second: null })}
+        empty={whole ? 'Click a component' : 'Click where the first joins it'}
       />
-      <Detail text={form.b ? places.b : null} />
+      <Detail text={form.second ? places.second : null} />
       {/* What a click could not take is said beside the picks, where the eye is. */}
       <Note message={hint} />
       <Check label="As built" checked={!!form.asBuilt} onChange={(asBuilt) => refit({ asBuilt })} />

@@ -21,7 +21,9 @@
  * stops at the limit that stops it. A loop that does not close pauses its
  * joints and leaves every joint where it stood, a driven one where its drive
  * started; the solve says how far each stays open, and which joints' limits
- * keep it so where it closes with every limit set aside.
+ * keep it so where it closes with every limit set aside. A relation left open
+ * beside an open joint is named only where its joints close with every
+ * relation set aside: otherwise it only shares out their gap.
  */
 import { compose, difference, inverse, qaxis, qmul, type Quat, type Rigid } from './rigid';
 
@@ -78,7 +80,7 @@ export interface SolveOutput {
   placements: Rigid[];
   /** Each joint's solved values, in its kind's order. */
   values: number[][];
-  /** Joints and relations the solve could not satisfy. */
+  /** Joints and relations the solve could not satisfy: a relation beside an open joint only where relations keep its loop open. */
   unsatisfied: string[];
   /**
    * How far each of them stays open where the joints stand: a joint's ends
@@ -300,6 +302,8 @@ export function solvePose(input: SolveInput): SolveOutput {
     return poses;
   };
 
+  // Motion links set aside: only to tell whether they are what keeps a loop open.
+  let withLinks = true;
   const residuals = (q: readonly number[][]): { r: number[]; owners: string[] } => {
     const poses = place(q);
     const at = (e: JointEnd) => (e.node === null ? e.frame : compose(nodePose(e.node, poses), e.frame));
@@ -311,7 +315,7 @@ export function solvePose(input: SolveInput): SolveOutput {
       r.push(...d);
       owners.push(...d.map(() => j.id));
     }
-    for (const rel of relations) {
+    for (const rel of withLinks ? relations : []) {
       const a = (q[rel.a.joint] as number[])[rel.a.dof] as number;
       const b = (q[rel.b.joint] as number[])[rel.b.dof] as number;
       r.push((b - rel.ratio * a) * DEG);
@@ -584,9 +588,47 @@ export function solvePose(input: SolveInput): SolveOutput {
     }
   }
 
-  const unsatisfied = [
+  let unsatisfied = [
     ...new Set(current.r.flatMap((v, i) => (Math.abs(v) > TOLERANCE ? [current.owners[i] as string] : []))),
   ];
+  const best = { r: current, q: q.map((row) => [...row]) };
+  // A motion link left open beside a joint left open is named only where links are what keep its loop open: where
+  // the joints it moves with (sharing a body, or tied by links) close once every link is set aside. Elsewhere the
+  // closing only shared out among the links a gap the joints leave anyway.
+  const isJoint = new Set(joints.map((j) => j.id));
+  if (unsatisfied.some((id) => isJoint.has(id)) && unsatisfied.some((id) => !isJoint.has(id))) {
+    const group = joints.map((_, i) => i);
+    const root = (i: number): number => (group[i] === i ? i : (group[i] = root(group[i] as number)));
+    const join = (a: number, b: number) => (group[root(a)] = root(b));
+    const rider = new Map<number, number>();
+    joints.forEach((j, i) =>
+      [j.a, j.b].forEach((e) => {
+        const body = endBody(e);
+        if (body < 0 || (bodies[body] as SolveBody).grounded) return;
+        const first = rider.get(body);
+        if (first === undefined) rider.set(body, i);
+        else join(i, first);
+      }),
+    );
+    for (const rel of relations) join(rel.a.joint, rel.b.joint);
+    withLinks = false;
+    let freed = best.r;
+    for (const seed of [best.q, initial]) {
+      restore(seed);
+      current = residuals(q);
+      close();
+      if (seed === best.q || norm(current.r) < norm(freed.r)) freed = current;
+      if (norm(current.r) <= TOLERANCE) break;
+    }
+    withLinks = true;
+    const openAside = new Set(freed.r.flatMap((v, i) => (Math.abs(v) > TOLERANCE ? [freed.owners[i] as string] : [])));
+    unsatisfied = unsatisfied.filter((id) => {
+      const rel = relations.find((x) => x.id === id);
+      return !rel || !joints.some((j, i) => openAside.has(j.id) && root(i) === root(rel.a.joint));
+    });
+    restore(best.q);
+    current = best.r;
+  }
   // A loop that does not close leaves every joint where it stood: a driven one where its drive started, not at
   // the value it was driven to, which would draw what it places off the joints it cannot close.
   const stood = initial.map((row) => [...row]);

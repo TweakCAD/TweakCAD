@@ -231,7 +231,7 @@ async function hinged(
   const a = await jointEnd(s, { key: top, instance: { assembly, index: 0 } }, 'Base:1');
   const b = await jointEnd(s, { key: under, instance: { assembly, index: 1 } }, 'Arm:1');
   if ('problem' in a || 'problem' in b) throw new Error('no joint end');
-  const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'revolute', a, b });
+  const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'revolute', first: b, second: a });
   if (!built.ok) throw new Error(built.message);
   expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
   return { assembly, armInstance: row.id as string, joint: built.joint };
@@ -710,7 +710,7 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     expect(await axisPlace(s, assembly, a)).toBeNull();
 
     // A cylindrical joint, the nut's top face on the bore's axis: the nut sits coaxial with the bore.
-    const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'cylindrical', a: b, b: a });
+    const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'cylindrical', first: a, second: b });
     if (!built.ok) throw new Error(built.message);
     expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
     shown = await settled(s);
@@ -721,12 +721,12 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     // Both ends read back as written.
     expect(readJoint(s.editor.document, shown, assembly, built.joint)).toMatchObject({
       kind: 'cylindrical',
-      a: { mode: 'axis', index: 0 },
-      b: { mode: 'face', index: 1 },
+      second: { mode: 'axis', index: 0 },
+      first: { mode: 'face', index: 1 },
     });
     const back = readJoint(s.editor.document, shown, assembly, built.joint);
-    if (!back?.a) throw new Error('not read back');
-    expect(await axisPlace(s, assembly, back.a)).toBe('At the middle of its face, 5 mm from each end');
+    if (!back?.second) throw new Error('not read back');
+    expect(await axisPlace(s, assembly, back.second)).toBe('At the middle of its face, 5 mm from each end');
 
     // A click on the modelled thread itself, a flank face or a helical edge, gives the thread's axis.
     const nutDefinition = shown.parts[nut.id] as number;
@@ -837,7 +837,7 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
       'Arm:1',
     );
     if ('problem' in a || 'problem' in b) throw new Error('no joint end');
-    const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'rigid', a, b });
+    const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'rigid', first: b, second: a });
     if (!built.ok) throw new Error(built.message);
     expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
     const saved = structuredClone(s.editor.document);
@@ -855,8 +855,8 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     expect(s.app.getState().panel).toMatchObject({ kind: 'assembly.joint', from: built.joint });
     expect(readJoint(s.editor.document, d, assembly, built.joint)).toMatchObject({
       kind: 'rigid',
-      a: { mode: 'face', index: 0 },
-      b: { mode: 'face', index: 1 },
+      second: { mode: 'face', index: 0 },
+      first: { mode: 'face', index: 1 },
     });
     s.dispose();
   });
@@ -878,18 +878,18 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     const a = await jointEnd(s, { key: top, instance: { assembly, index: 0 } }, 'Base:1');
     const b = await jointEnd(s, { key: under, instance: { assembly, index: 1 } }, 'Arm:1');
     if ('problem' in a || 'problem' in b) throw new Error('no joint end');
-    const worked = await asBuiltOffset(s, assembly, a, b);
+    const worked = await asBuiltOffset(s, assembly, b, a);
     if (!worked.ok) throw new Error(worked.message);
     const form = {
       ...newJointForm(),
       kind: 'slider' as const,
-      a,
-      b,
+      first: b,
+      second: a,
       asBuilt: true,
-      built: { a, b, offset: worked.offset },
+      built: { first: b, second: a, offset: worked.offset },
     };
     // Until the offset is worked out for these picks, the joint is not ready.
-    expect(jointCommands(s.editor, assembly, { ...form, built: { ...form.built, b: a } }).ok).toBe(false);
+    expect(jointCommands(s.editor, assembly, { ...form, built: { ...form.built, first: a } }).ok).toBe(false);
     const built = jointCommands(s.editor, assembly, form);
     if (!built.ok) throw new Error(built.message);
     expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
@@ -930,15 +930,15 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     const a = await jointEnd(s, { key: top, instance: { assembly, index: 0 } }, 'Base:1');
     const b = await jointEnd(s, { key: armTop, instance: { assembly, index: 1 } }, 'Arm:1');
     if ('problem' in a || 'problem' in b) throw new Error('no joint end');
-    const worked = await asBuiltOffset(s, assembly, a, b);
+    const worked = await asBuiltOffset(s, assembly, b, a);
     if (!worked.ok) throw new Error(worked.message);
     const form = {
       ...newJointForm(),
       kind: 'slider' as const,
-      a,
-      b,
+      first: b,
+      second: a,
       asBuilt: true,
-      built: { a, b, offset: worked.offset },
+      built: { first: b, second: a, offset: worked.offset },
     };
     const built = jointCommands(s.editor, assembly, form);
     if (!built.ok) throw new Error(built.message);
@@ -975,7 +975,7 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     const a = await jointEnd(s, { key: pinTop, instance: { assembly, index: 0 } }, 'Plate:1');
     const b = await jointEnd(s, { key: under, instance: { assembly, index: 1 } }, 'Arm:1');
     if ('problem' in a || 'problem' in b) throw new Error('no joint end');
-    const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'revolute', a, b });
+    const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'revolute', first: b, second: a });
     if (!built.ok) throw new Error(built.message);
     expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
     expect(near(stored(s, row.id as string).position, [20, 5, 20])).toBe(true);
@@ -1041,7 +1041,7 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     if ('problem' in a) throw new Error(a.problem);
     if ('problem' in b) throw new Error(b.problem);
     expect(b).toMatchObject({ mode: 'sphere', label: 'Centre of Head:1' });
-    const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'ball', a, b });
+    const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'ball', first: b, second: a });
     if (!built.ok) throw new Error(built.message);
     expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
     const after = await settled(s);
@@ -1050,7 +1050,7 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     expect(near(stored(s, row.id as string).position, [0, 0, 10])).toBe(true);
     expect(readJoint(s.editor.document, after, assembly, built.joint)).toMatchObject({
       kind: 'ball',
-      b: { mode: 'sphere' },
+      first: { mode: 'sphere' },
     });
     s.dispose();
   });
@@ -1089,7 +1089,7 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     const b = await jointEnd(s, { key: under, instance: { assembly, index: 1 } }, 'Arm:1');
     if ('problem' in a || 'problem' in b) throw new Error('problem' in a ? a.problem : 'no second end');
     expect(a).toMatchObject({ mode: 'circle', label: 'Circle of Plate:1' });
-    const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'revolute', a, b });
+    const built = jointCommands(s.editor, assembly, { ...newJointForm(), kind: 'revolute', first: b, second: a });
     if (!built.ok) throw new Error(built.message);
     expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
     expect((await settled(s)).pauses).toEqual([]);
@@ -1125,15 +1125,15 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     if ('problem' in b) throw new Error(b.problem);
     expect(a).toMatchObject({ mode: 'vertex', label: 'Vertex of Arm:1' });
     expect(b).toMatchObject({ mode: 'edge', label: 'Midpoint of Plate:1' });
-    const worked = await asBuiltOffset(s, assembly, a, b);
+    const worked = await asBuiltOffset(s, assembly, b, a);
     if (!worked.ok) throw new Error(worked.message);
     const form = {
       ...newJointForm(),
       kind: 'revolute' as const,
-      a,
-      b,
+      first: b,
+      second: a,
       asBuilt: true,
-      built: { a, b, offset: worked.offset },
+      built: { first: b, second: a, offset: worked.offset },
     };
     const built = jointCommands(s.editor, assembly, form);
     if (!built.ok) throw new Error(built.message);
@@ -1143,8 +1143,8 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     expect(near(stored(s, row.id as string).position, where.position)).toBe(true);
     expect(readJoint(s.editor.document, shown, assembly, built.joint)).toMatchObject({
       asBuilt: true,
-      a: { mode: 'vertex' },
-      b: { mode: 'edge' },
+      second: { mode: 'vertex' },
+      first: { mode: 'edge' },
     });
 
     // The plate grows 10 mm each way: its end edge, and the arm on it, go 10 mm further out.
@@ -1173,15 +1173,15 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     const a = await jointEnd(s, { key: top, instance: { assembly, index: 0 } }, 'Base:1');
     const b = await jointEnd(s, { key: under(), instance: { assembly, index: 1 } }, 'Arm:1');
     if ('problem' in a || 'problem' in b) throw new Error('no joint end');
-    const worked = await asBuiltOffset(s, assembly, a, b);
+    const worked = await asBuiltOffset(s, assembly, b, a);
     if (!worked.ok) throw new Error(worked.message);
     const built = jointCommands(s.editor, assembly, {
       ...newJointForm(),
       kind: 'revolute',
-      a,
-      b,
+      first: b,
+      second: a,
       asBuilt: true,
-      built: { a, b, offset: worked.offset },
+      built: { first: b, second: a, offset: worked.offset },
     });
     if (!built.ok) throw new Error(built.message);
     expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
@@ -1193,15 +1193,15 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
 
     // Edit Joint: the second end picked again, as built, with the joint at -90 degrees.
     const read = readJoint(s.editor.document, d, assembly, joint);
-    if (!read?.a) throw new Error('not read back');
+    if (!read?.second) throw new Error('not read back');
     const again = await jointEnd(s, { key: under(), instance: { assembly, index: 1 } }, 'Arm:1');
     if ('problem' in again) throw new Error(again.problem);
-    const reworked = await asBuiltOffset(s, assembly, read.a, again, { joint, kind: 'revolute' });
+    const reworked = await asBuiltOffset(s, assembly, again, read.second, { joint, kind: 'revolute' });
     if (!reworked.ok) throw new Error(reworked.message);
     const edit = jointCommands(s.editor, assembly, {
       ...read,
-      b: again,
-      built: { a: read.a, b: again, offset: reworked.offset },
+      first: again,
+      built: { first: again, second: read.second, offset: reworked.offset },
     });
     if (!edit.ok) throw new Error(edit.message);
     expect(await commitSolved(s, 'Edit Joint', edit.commands)).toEqual({ ok: true });
@@ -1243,10 +1243,13 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     const join = async (a: JointEnd | { problem: string }, b: JointEnd | { problem: string }) => {
       if ('problem' in a) throw new Error(a.problem);
       if ('problem' in b) throw new Error(b.problem);
-      const worked = await asBuiltOffset(s, assembly, a, b);
+      const worked = await asBuiltOffset(s, assembly, b, a);
       if (!worked.ok) throw new Error(worked.message);
-      const form = { ...newJointForm(), kind: 'rigid' as const, a, b, asBuilt: true };
-      const built = jointCommands(s.editor, assembly, { ...form, built: { a, b, offset: worked.offset } });
+      const form = { ...newJointForm(), kind: 'rigid' as const, first: b, second: a, asBuilt: true };
+      const built = jointCommands(s.editor, assembly, {
+        ...form,
+        built: { first: b, second: a, offset: worked.offset },
+      });
       if (!built.ok) throw new Error(built.message);
       expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
       shown = await settled(s);
@@ -1296,23 +1299,23 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     // The panel opens the joint on its components, and drops them for picks when it stops being rigid as built.
     const read = readJoint(s.editor.document, d, assembly, byPicks);
     if (!read) throw new Error('not read back');
-    expect(read).toMatchObject({ kind: 'rigid', asBuilt: true, a: { mode: 'face' }, b: { mode: 'face' } });
+    expect(read).toMatchObject({ kind: 'rigid', asBuilt: true, second: { mode: 'face' }, first: { mode: 'face' } });
     const opened = { ...read, ...fitEnds(s.editor.document, d, assembly, read, {}) };
     expect(opened).toMatchObject({
-      a: { mode: 'instance', label: 'Gear:1' },
-      b: { mode: 'instance', label: 'Gear:3' },
+      second: { mode: 'instance', label: 'Gear:1' },
+      first: { mode: 'instance', label: 'Gear:3' },
     });
     expect(fitEnds(s.editor.document, d, assembly, opened, { kind: 'revolute' })).toEqual({
       kind: 'revolute',
-      a: null,
-      b: null,
+      first: null,
+      second: null,
     });
-    if (!opened.a || !opened.b) throw new Error('no components');
-    const worked = await asBuiltOffset(s, assembly, opened.a, opened.b, { joint: byPicks, kind: 'rigid' });
+    if (!opened.first || !opened.second) throw new Error('no components');
+    const worked = await asBuiltOffset(s, assembly, opened.first, opened.second, { joint: byPicks, kind: 'rigid' });
     if (!worked.ok) throw new Error(worked.message);
     const edit = jointCommands(s.editor, assembly, {
       ...opened,
-      built: { a: opened.a, b: opened.b, offset: worked.offset },
+      built: { first: opened.first, second: opened.second, offset: worked.offset },
     });
     if (!edit.ok) throw new Error(edit.message);
     expect(await commitSolved(s, 'Edit Joint', edit.commands)).toEqual({ ok: true });
@@ -1323,7 +1326,12 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     expect(near(after?.rotation ?? [], before?.rotation ?? [])).toBe(true);
     // It reads back on its components; an unchanged edit rewrites the joint row only.
     const again = readJoint(s.editor.document, d, assembly, byPicks);
-    expect(again).toMatchObject({ kind: 'rigid', asBuilt: true, a: { mode: 'instance' }, b: { mode: 'instance' } });
+    expect(again).toMatchObject({
+      kind: 'rigid',
+      asBuilt: true,
+      second: { mode: 'instance' },
+      first: { mode: 'instance' },
+    });
     const same = jointCommands(s.editor, assembly, again!);
     expect(same.ok && same.commands.map((c) => c.type)).toEqual(['editAssemblyRow']);
     // From now on its faces moving leaves it where it stands.
@@ -1356,7 +1364,7 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     });
 
     // A face end kept at a fixed point of its plane adds the offsets to that point, and reads them back apart.
-    const centred = { ...again!.a!, centre: [12.5, -4] as [number, number] };
+    const centred = { ...again!.second!, centre: [12.5, -4] as [number, number] };
     const frame = endFrame(s.editor, centred, {
       offsetX: { text: '3 mm', refs: {} },
       offset: { text: '1 mm', refs: {} },
@@ -1366,10 +1374,12 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
       'placement(vector(12.5 mm + 3 mm, -4 mm, 1 mm), rotate(vector(0, 0, 1), 0 deg))',
     );
     const kept = structuredClone(s.editor.document);
-    const origin = rowsOf(assemblyOf(kept, assembly), 'jointOrigins').find((o) => o.id === again!.editing?.a) as Json;
+    const origin = rowsOf(assemblyOf(kept, assembly), 'jointOrigins').find(
+      (o) => o.id === again!.editing?.second,
+    ) as Json;
     origin.frame = frame;
     expect(readJoint(kept, d, assembly, joint)).toMatchObject({
-      a: { centre: [12.5, -4] },
+      second: { centre: [12.5, -4] },
       offsetX: '3',
       offsetY: '0',
       offset: '1',
@@ -1413,6 +1423,54 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     s.dispose();
   });
 
+  it('moves the first pick relative to the second: its turn, its offsets and its flip', async () => {
+    const { s, base, arm } = await boot();
+    // Component 1 the arm's underside, Component 2 the base's top.
+    const { assembly, armInstance, joint } = await hinged(s, base, arm);
+    let d = await settled(s);
+    const asm = () => assemblyOf(s.editor.document, assembly) as Json;
+    const row = () => rowsOf(asm(), 'joints').find((j) => j.id === joint) as Json;
+    const origin = (side: 'a' | 'b') =>
+      rowsOf(asm(), 'jointOrigins').find((o) => o.id === ((row()[side] as Json).origin as Json).id) as Json;
+    const flipOf = (side: 'a' | 'b') => exprText(((origin(side).frame as Json).attach as Json).flip);
+    // The first pick is the joint's `b`, the end its values move, and carries the flip; the second is `a`.
+    expect(flipOf('b')).toBe('true');
+    expect(flipOf('a')).toBe('false');
+    const read = readJoint(s.editor.document, d, assembly, joint);
+    if (!read) throw new Error('not read');
+    expect(read).toMatchObject({ first: { label: 'Face of Arm:1' }, second: { label: 'Face of Base:1' }, flip: true });
+
+    // +30° turns the first pick 30° counter-clockwise about the second's normal (+z).
+    const drive = [{ type: 'editAssemblyRow' as const, row: joint, set: { state: { rz: 30 } } }];
+    expect(await commitSolved(s, 'Drive', drive)).toEqual({ ok: true });
+    const half = (15 * Math.PI) / 180;
+    expect(near(stored(s, armInstance).rotation, [0, 0, Math.sin(half), Math.cos(half)], 1e-9)).toBe(true);
+    expect(await commitSolved(s, 'Drive', [{ ...drive[0]!, set: { state: { rz: 0 } } }])).toEqual({ ok: true });
+    d = await settled(s);
+
+    // Offset X moves the first pick +x along the second's frame.
+    const start = stored(s, armInstance).position;
+    const shifted = jointCommands(s.editor, assembly, {
+      ...readJoint(s.editor.document, d, assembly, joint)!,
+      offsetX: '7',
+    });
+    if (!shifted.ok) throw new Error(shifted.message);
+    expect(await commitSolved(s, 'Edit Joint', shifted.commands)).toEqual({ ok: true });
+    expect(near(stored(s, armInstance).position, [start[0] + 7, start[1], start[2]])).toBe(true);
+    d = await settled(s);
+
+    // Face to face off: the first pick is no longer turned to face the second, so the arm turns over.
+    const flat = jointCommands(s.editor, assembly, {
+      ...readJoint(s.editor.document, d, assembly, joint)!,
+      flip: false,
+    });
+    if (!flat.ok) throw new Error(flat.message);
+    expect(await commitSolved(s, 'Edit Joint', flat.commands)).toEqual({ ok: true });
+    expect(flipOf('b')).toBe('false');
+    expect(Math.abs(stored(s, armInstance).rotation[3])).toBeLessThan(1e-9);
+    s.dispose();
+  });
+
   it("edits a joint's offset, kind and second end after it is made", async () => {
     const { s, base, arm } = await boot();
     const { assembly, armInstance, joint } = await hinged(s, base, arm);
@@ -1424,8 +1482,8 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
       flip: true,
       offset: '0',
       angle: '0',
-      a: { mode: 'face', index: 0 },
-      b: { mode: 'face', index: 1 },
+      second: { mode: 'face', index: 0 },
+      first: { mode: 'face', index: 1 },
     });
     if (!read) throw new Error('not read');
 
@@ -1447,7 +1505,7 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
       value: { id: newId('val'), def: { expr: { grammar: 1, refs: {}, text: 'true' } } },
     };
     ((asm.parameters ??= []) as Json[]).push({ id: newId('tbl'), name: 'Parameters', parameters: [flip] });
-    const originB = rowsOf(asm, 'jointOrigins').find((o) => o.id === read.editing?.b) as Json;
+    const originB = rowsOf(asm, 'jointOrigins').find((o) => o.id === read.editing?.first) as Json;
     (((originB.frame as Json).attach as Json).flip as Json).def = {
       expr: { grammar: 1, refs: { facing: { parameter: { id: flip.id } } }, text: 'facing' },
     };
@@ -1497,7 +1555,7 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     const top = faceOf(d, arm, [5, 2, 50], [0, 0, -1]);
     const end = await jointEnd(s, { key: top, instance: { assembly, index: 1 } }, 'Arm:1');
     if ('problem' in end || !again) throw new Error('no joint end');
-    const moved = jointCommands(s.editor, assembly, { ...again, b: end });
+    const moved = jointCommands(s.editor, assembly, { ...again, first: end });
     if (!moved.ok) throw new Error(moved.message);
     expect(await commitSolved(s, 'Edit Joint', moved.commands)).toEqual({ ok: true });
     expect(stored(s, armInstance).position).toEqual([

@@ -206,9 +206,13 @@ export function fitEnds(
     if (!end || whole === (end.mode === 'instance')) return end;
     return whole && end.index !== null ? componentAt(doc, display, assembly, end.index) : null;
   };
-  const a = fit(next.a);
-  const b = fit(next.b);
-  return { ...patch, ...(a !== next.a ? { a } : {}), ...(b !== next.b ? { b } : {}) };
+  const first = fit(next.first);
+  const second = fit(next.second);
+  return {
+    ...patch,
+    ...(first !== next.first ? { first } : {}),
+    ...(second !== next.second ? { second } : {}),
+  };
 }
 
 /**
@@ -473,17 +477,28 @@ export function endFrame(editor: Editor, end: JointEnd, o: EndOffsets & { flip?:
   };
 }
 
+/**
+ * The Joint panel's form, in its picks' order (Component 1 and 2).
+ * The first component is the one the joint moves: its values are the first
+ * end's motion in the second end's frame, and the offsets, the angle and
+ * the flip move it. Only `jointCommands`, `editCommands` and `readJoint`
+ * map the picks to the joint's ends (12.1): the first is `b`, the second
+ * `a`, whose frame is the joint's and holds the offsets and the angle.
+ */
 export interface JointForm {
   kind: JointKind;
-  a: JointEnd | null;
-  b: JointEnd | null;
-  /** The second end is turned to face the first. */
+  /** Component 1: where the instance the joint moves joins. */
+  first: JointEnd | null;
+  /** Component 2: where it joins. */
+  second: JointEnd | null;
+  /** The first end is turned to face the second. */
   flip: boolean;
-  /** The first end's offsets along its frame's x and y, as expressions. */
+  /** How far the first component is moved along the second end's x and y, as expressions. */
   offsetX: string;
   offsetY: string;
-  /** Its offset along its z. */
+  /** Along its z. */
   offset: string;
+  /** How far it is turned about that z. */
   angle: string;
   /** The axis of the joint frame a slider slides along. */
   slide: SlideAxis;
@@ -491,12 +506,12 @@ export interface JointForm {
   limits: Record<string, { min: string; max: string }>;
   /**
    * As built: the parts stay where they stand. The
-   * first end's frame is the joint's; the second end is attached to its own
-   * pick with the offset that puts it on the first end's frame where the
+   * second end's frame is the joint's; the first end is attached to its own
+   * pick with the offset that puts it on the second end's frame where the
    * parts stand now (`asBuiltOffset`), so every degree of freedom starts at 0.
    */
   asBuilt?: boolean;
-  /** That offset, in the second end's support frame, with the two picks it was worked out for. */
+  /** That offset, in the first end's support frame, with the two picks it was worked out for. */
   built?: Built;
   /** The joint the form edits, as it read back; absent for a new joint. */
   editing?: JointEditing;
@@ -504,23 +519,25 @@ export interface JointForm {
 
 /** An as-built joint's second offset and the picks it belongs to. */
 export interface Built {
-  a: JointEnd;
-  b: JointEnd;
+  first: JointEnd;
+  second: JointEnd;
   offset: Rigid;
 }
 
 /** The as-built offset of `form`, when it was worked out for the ends picked now. */
 export const builtOffset = (form: JointForm): Rigid | undefined =>
-  form.asBuilt && form.built && form.built.a === form.a && form.built.b === form.b ? form.built.offset : undefined;
+  form.asBuilt && form.built && form.built.first === form.first && form.built.second === form.second
+    ? form.built.offset
+    : undefined;
 
-/** A joint being edited: its row, its two joint origins, and the form it read back as. */
+/** A joint being edited: its row, the joint origins of its first and second ends, and the form it read back as. */
 export interface JointEditing {
   joint: string;
-  a: string;
-  b: string;
+  first: string;
+  second: string;
   read: {
-    a: JointEnd;
-    b: JointEnd;
+    first: JointEnd;
+    second: JointEnd;
     flip: boolean;
     offsetX: string;
     offsetY: string;
@@ -752,13 +769,13 @@ export function readJoint(doc: Json, display: Display | null, assembly: string, 
   if (!aId || !bId || !aRow || !bRow) return null;
   const a = readEnd(doc, display, assembly, aRow.frame);
   const b = readEnd(doc, display, assembly, bRow.frame);
-  // The first end carries the offset and angle; the second only the flip, or, as built, its whole offset.
-  // Components are joined as built only, and to each other.
+  // `a`, the second pick, carries the offset and angle; `b`, the first, only the flip, or, as built, its whole
+  // offset. Components are joined as built only, and to each other.
   const whole = !!b && b.end.mode === 'instance';
   const asBuilt = whole || (!!b && b.moved && !b.flip && b.placed !== null);
   if (!a || !b || a.flip || (b.moved && !asBuilt) || whole !== (a.end.mode === 'instance') || (whole && a.moved))
     return null;
-  const built: Built | undefined = asBuilt ? { a: a.end, b: b.end, offset: b.placed as Rigid } : undefined;
+  const built: Built | undefined = asBuilt ? { first: b.end, second: a.end, offset: b.placed as Rigid } : undefined;
   const limits: JointForm['limits'] = {};
   const stored = isPlainObject(row.limits) ? row.limits : {};
   for (const dof of dofs) {
@@ -770,8 +787,8 @@ export function readJoint(doc: Json, display: Display | null, assembly: string, 
   const { offsetX, offsetY, offset, angle } = a;
   return {
     kind,
-    a: a.end,
-    b: b.end,
+    first: b.end,
+    second: a.end,
     flip: b.flip,
     offsetX,
     offsetY,
@@ -781,11 +798,11 @@ export function readJoint(doc: Json, display: Display | null, assembly: string, 
     limits,
     editing: {
       joint,
-      a: aId,
-      b: bId,
+      first: bId,
+      second: aId,
       read: {
-        a: a.end,
-        b: b.end,
+        first: b.end,
+        second: a.end,
         flip: b.flip,
         offsetX,
         offsetY,
@@ -801,25 +818,25 @@ export function readJoint(doc: Json, display: Display | null, assembly: string, 
 }
 
 /**
- * The offset that puts the second end on the first end's frame where the
+ * The offset that puts the first end on the second end's frame where the
  * parts stand now (As-built): both ends' frames resolved by the model
- * service, the second's without an offset; a message where they do not resolve.
+ * service, the first's without an offset; a message where they do not resolve.
  *
- * For a joint being edited that keeps its kind (`edited`), the second end is
- * put where the joint's current values move the first end's frame, so the
+ * For a joint being edited that keeps its kind (`edited`), the first end is
+ * put where the joint's current values move the second end's frame, so the
  * joint keeps those values and the parts still do not move.
  */
 export async function asBuiltOffset(
   services: AppServices,
   assembly: string,
-  a: JointEnd,
-  b: JointEnd,
+  first: JointEnd,
+  second: JointEnd,
   edited?: { joint: string; kind: JointKind },
 ): Promise<{ ok: true; offset: Rigid } | { ok: false; message: string }> {
   const editor = services.editor;
   const frames = await services.client.assemblyFrames?.(assembly, [
-    endFrame(editor, a),
-    endFrame(editor, b.centre ? { ...b, centre: [0, 0] } : b),
+    endFrame(editor, second),
+    endFrame(editor, first.centre ? { ...first, centre: [0, 0] } : first),
   ]);
   const [fa, fb] = frames ?? [];
   if (!fa || !fb) return { ok: false, message: 'Where the two picks stand cannot be worked out; pick them again' };
@@ -847,8 +864,8 @@ function heldMotion(services: AppServices, assembly: string, edited?: { joint: s
 export function newJointForm(): JointForm {
   return {
     kind: 'revolute',
-    a: null,
-    b: null,
+    first: null,
+    second: null,
     flip: true,
     offsetX: '0',
     offsetY: '0',
@@ -865,9 +882,9 @@ export function jointCommands(
   assembly: string,
   form: JointForm,
 ): { ok: true; commands: EditorCommand[]; joint: string } | { ok: false; message: string } {
-  if (!form.a) return { ok: false, message: 'Click where the first instance joins' };
-  if (!form.b) return { ok: false, message: 'Click where the second instance joins' };
-  if ((form.a.index !== null && form.a.index === form.b.index) || sameComponent(form.a, form.b))
+  if (!form.first) return { ok: false, message: 'Click where the first instance joins' };
+  if (!form.second) return { ok: false, message: 'Click where the second instance joins' };
+  if ((form.first.index !== null && form.first.index === form.second.index) || sameComponent(form.first, form.second))
     return { ok: false, message: 'The two ends lie on the same instance' };
   // Each field is an expression over the parameters in scope; one with no unit takes the field's.
   const bind = (label: string, text: string, quantity: 'length' | 'angle') => {
@@ -919,17 +936,22 @@ export function jointCommands(
     return editCommands(
       editor,
       assembly,
-      form as JointForm & { a: JointEnd; b: JointEnd; editing: JointEditing },
+      form as JointForm & { first: JointEnd; second: JointEnd; editing: JointEditing },
       offsets,
       limits,
     );
-  const a = jointOriginRow(editor, form.asBuilt ? endFrame(editor, form.a) : endFrame(editor, form.a, offsets));
+  // The second pick is the joint's `a`: its frame is the joint's, with the offsets and angle. The first is `b`, the
+  // end the values move, turned by the flip or, as built, attached where it stands.
+  const a = jointOriginRow(
+    editor,
+    form.asBuilt ? endFrame(editor, form.second) : endFrame(editor, form.second, offsets),
+  );
   const b = jointOriginRow(
     editor,
-    placed ? endFrame(editor, form.b, { placed }) : endFrame(editor, form.b, { flip: form.flip }),
+    placed ? endFrame(editor, form.first, { placed }) : endFrame(editor, form.first, { flip: form.flip }),
   );
   const joint = jointRow(editor, form.kind, a.id as string, b.id as string, { limits, slide: slideOf(form) });
-  const names = { ...form.a.names, ...form.b.names };
+  const names = { ...form.first.names, ...form.second.names };
   return {
     ok: true,
     joint: joint.id as string,
@@ -959,7 +981,7 @@ const slideOf = (form: Pick<JointForm, 'kind' | 'slide'>): SlideAxis | undefined
 function editCommands(
   editor: Editor,
   assembly: string,
-  form: JointForm & { a: JointEnd; b: JointEnd; editing: JointEditing },
+  form: JointForm & { first: JointEnd; second: JointEnd; editing: JointEditing },
   offsets: EndOffsets,
   limits: Record<string, { min: Json; max: Json }>,
 ): { ok: true; commands: EditorCommand[]; joint: string } {
@@ -982,7 +1004,7 @@ function editCommands(
   if (form.kind !== row.kind || slide !== row.slide) set.state = {};
   const end = (side: 'a' | 'b', changed: boolean, frame: () => Json, names: Json) => {
     if (!changed) return;
-    const origin = editing[side];
+    const origin = side === 'a' ? editing.second : editing.first;
     if (shared(origin)) {
       const added = jointOriginRow(editor, frame());
       commands.push({ type: 'addAssemblyRow', assembly, table: 'jointOrigins', row: added, names });
@@ -996,20 +1018,23 @@ function editCommands(
     form.offsetY !== read.offsetY ||
     form.offset !== read.offset ||
     form.angle !== read.angle;
+  // As when added: the second pick is `a`, with the offsets and angle; the first is `b`, with the flip.
   end(
     'a',
-    form.a !== read.a || asBuilt !== read.asBuilt || (!asBuilt && offsetsChanged),
-    () => (asBuilt ? endFrame(editor, form.a) : endFrame(editor, form.a, offsets)),
-    form.a.names,
+    form.second !== read.second || asBuilt !== read.asBuilt || (!asBuilt && offsetsChanged),
+    () => (asBuilt ? endFrame(editor, form.second) : endFrame(editor, form.second, offsets)),
+    form.second.names,
   );
   end(
     'b',
-    form.b !== read.b || asBuilt !== read.asBuilt || (asBuilt ? form.built !== read.built : form.flip !== read.flip),
+    form.first !== read.first ||
+      asBuilt !== read.asBuilt ||
+      (asBuilt ? form.built !== read.built : form.flip !== read.flip),
     () => {
       const placed = builtOffset(form);
-      return placed ? endFrame(editor, form.b, { placed }) : endFrame(editor, form.b, { flip: form.flip });
+      return placed ? endFrame(editor, form.first, { placed }) : endFrame(editor, form.first, { flip: form.flip });
     },
-    form.b.names,
+    form.first.names,
   );
   const unset = !slide && row.slide !== undefined ? { unset: ['slide'] } : {};
   commands.push({ type: 'editAssemblyRow', row: editing.joint, set, ...unset });
