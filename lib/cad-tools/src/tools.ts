@@ -1139,6 +1139,55 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
     },
   },
   {
+    name: 'feature_draft',
+    description:
+      'Tilt faces (face handles) by `angle` so a part leaves its mould. `plane` is the neutral plane, where the faces keep their ' +
+      'place, and its normal is the pull direction (`flip` turns it over); a positive angle narrows the part along the pull ' +
+      'direction, a negative one widens it. Returns `{feature, status}`.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        faces: handles('Face handles to tilt, all on one part.'),
+        plane,
+        angle: expr('Draft angle (deg), between -90 and 90 and not 0.'),
+        flip: { type: 'boolean', description: 'Pull the other way along the plane normal. Default false.' },
+      },
+      required: ['faces', 'plane', 'angle'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'feature_coil',
+    description:
+      "Wind a section along a helix about the normal of `plane` (default 'xy') through `centre`, going up the normal (`flip` turns " +
+      "it the other way). `type`: 'turnsHeight' (default; `turns` and `height`), 'turnsPitch' (`turns` and `pitch`) or " +
+      "'heightPitch' (`height` and `pitch`). `diameter` is the helix's, through the section's centre. `section`: 'round' " +
+      "(default), 'square', 'triangleExternal' (a point away from the axis) or 'triangleInternal' (a point towards it), `size` " +
+      "across (a triangle's side). Returns `{feature, status}`.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        plane,
+        centre: handle(
+          'Optional: a vertex, sketch point or construction point, or a circular edge for its centre; default the origin.',
+        ),
+        flip: { type: 'boolean', description: 'Wind down the plane normal. Default false.' },
+        diameter: expr('Helix diameter (mm).'),
+        type: { type: 'string', enum: ['turnsHeight', 'turnsPitch', 'heightPitch'] },
+        turns: expr('Number of turns.'),
+        height: expr('Height along the axis (mm).'),
+        pitch: expr('Rise per turn (mm).'),
+        hand: { type: 'string', enum: ['right', 'left'], description: 'Right-handed (default) or left-handed.' },
+        section: { type: 'string', enum: ['round', 'square', 'triangleExternal', 'triangleInternal'] },
+        size: expr('Section size (mm): the diameter of a round section, the side of a square or triangle.'),
+        operation: operation(['new', 'join', 'cut', 'intersect']),
+        targets,
+      },
+      required: ['diameter', 'size'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'feature_remove_body',
     description: 'Remove bodies from the part from here on (they stay in earlier states). Returns `{feature, status}`.',
     inputSchema: {
