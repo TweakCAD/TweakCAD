@@ -211,6 +211,65 @@ describe('a tapped hole', () => {
   });
 });
 
+describe("a hole's target bodies (Objects To Cut)", () => {
+  const body = (id: string, label = 'Body'): PickedRef => ({
+    reference: { entity: { id: [id] } },
+    names: { [id]: { body: id } as Json },
+    label,
+  });
+  const hidden = [{ reference: { entity: { id: ['h_low'] } }, names: { h_low: { body: 'low' } as Json } }] as never[];
+  const setup = () => {
+    const { doc, ids } = standardDocument();
+    const editor = new Editor(doc, { ids: seededIds(5) });
+    const target = { part: ids.part, feature: editor.newId('feat'), name: 'Hole 1' };
+    const slots = (base?: Json) => new ValueSlots(() => editor.newId('val'), base, editor.document);
+    const build = (form: HoleForm, t: typeof target & { base?: Json } = target, h = hidden, base?: Json) => {
+      const built = buildHole(editor.document, t, form, slots(base), h);
+      if (!built.ok) throw new Error(built.message);
+      return built;
+    };
+    return { editor, ids, target, build };
+  };
+
+  it('cuts every body in its way, written as no targets, with none picked and none hidden', () => {
+    const { build } = setup();
+    expect(build(formOn(face('top')), undefined, []).inputs.targets).toBeUndefined();
+  });
+
+  it('leaves out the bodies hidden when the panel opened, with their names, and cuts the ones picked', () => {
+    const { build, editor, ids } = setup();
+    const left = build(formOn(face('top')));
+    expect(left.inputs.targets).toEqual({ all: { except: { set: [{ entity: { id: ['h_low'] } }] } } });
+    expect(left.names).toMatchObject({ h_low: { body: 'low' } });
+    const picked = build({ ...formOn(face('top')), targets: [body('b_high')], targetsChanged: true });
+    expect(picked.inputs.targets).toEqual({ bodies: { set: [{ entity: { id: ['b_high'] } }] } });
+    expect(readHole(editor.document, ids.part, picked.inputs)?.targets.map((t) => t.reference)).toEqual([
+      { entity: { id: ['b_high'] } },
+    ]);
+    expect(readHole(editor.document, ids.part, left.inputs)?.leftOut.map((t) => t.reference)).toEqual([
+      { entity: { id: ['h_low'] } },
+    ]);
+  });
+
+  it('keeps an edited hole as stored until its list changes: no targets stays none, hidden bodies or not', () => {
+    const { build, editor, ids, target } = setup();
+    const first = build(formOn(face('top')), target, []);
+    const base = first.inputs;
+    const read = readHole(editor.document, ids.part, base) as HoleForm;
+    expect(read.targets).toEqual([]);
+    expect(build(read, { ...target, base }, hidden, base).inputs.targets).toBeUndefined();
+    // Changed back to every body, the hole leaves out the bodies hidden when the panel opened.
+    expect(build({ ...read, targetsChanged: true }, { ...target, base }, hidden, base).inputs.targets).toEqual({
+      all: { except: { set: [{ entity: { id: ['h_low'] } }] } },
+    });
+    const kept = build({ ...formOn(face('top')), targets: [body('b_high')], targetsChanged: true }, target, []);
+    const readKept = readHole(editor.document, ids.part, kept.inputs) as HoleForm;
+    expect(build(readKept, { ...target, base: kept.inputs }, hidden, kept.inputs).inputs.targets).toEqual(
+      kept.inputs.targets,
+    );
+  });
+});
+
 describe('hole checks', () => {
   const build = (patch: Partial<HoleForm>) => {
     const { doc, ids } = standardDocument();

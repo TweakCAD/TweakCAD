@@ -12,7 +12,7 @@ import { isPlainObject } from '@tweakcad/format';
 import type { EditorCommand, Json } from '@tweakcad/editor';
 import { partsOf, shownRoot } from '../app/features';
 import { ValueSlots, newTarget } from '../app/modeling/feature';
-import { planarFrame } from '../app/modeling/picks';
+import { givesAxis, planarFrame } from '../app/modeling/picks';
 import {
   JOINT_KINDS,
   dofsOf,
@@ -699,16 +699,19 @@ const textArg = (v: unknown, field: string): string => {
   throw invalid(`\`${field}\` is a number or an expression`);
 };
 
-/** An axis of the assembly, or a straight edge of an instance. */
+/** An axis of the assembly, or a line of an instance: a straight edge, or a circular edge's or cylindrical face's axis. */
 async function lineArg(ctx: AiContext, assembly: string, v: unknown, field: string): Promise<AxisChoice> {
   if (v === 'x' || v === 'y' || v === 'z') return { standard: v };
   if (typeof v === 'string') throw invalid(`\`${field}\` is 'x', 'y', 'z' or {instance, at}`);
-  const at = await instanceItem(ctx, assembly, v, ['edge'], field);
-  if ((await ctx.services.client.properties(at.item.key))?.measures.curve !== 'line')
-    throw invalid(`\`${field}.at\` is not a straight edge`);
+  const at = await instanceItem(ctx, assembly, v, ['edge', 'face'], field);
+  const p = await ctx.services.client.properties(at.item.key);
+  if (!p || !givesAxis(p.kind, p.measures))
+    throw invalid(`\`${field}.at\` is not a straight or circular edge, or a cylindrical, conical or toroidal face`);
   const picked = await ctx.services.pick(at.item);
-  if (!picked || 'region' in picked) throw new ToolError('STALE_HANDLE', 'The edge is no longer shown; list it again');
-  return { picked: { reference: picked.reference, names: picked.names, label: `Edge of ${at.label}` } };
+  if (!picked || 'region' in picked)
+    throw new ToolError('STALE_HANDLE', 'The geometry is no longer shown; list it again');
+  const what = p.kind === 'face' ? 'Face' : 'Edge';
+  return { picked: { reference: picked.reference, names: picked.names, label: `${what} of ${at.label}` } };
 }
 
 /** Writes a built assembly feature and returns it with how many copies it placed. */

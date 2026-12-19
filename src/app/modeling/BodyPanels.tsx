@@ -71,7 +71,17 @@ import {
   ToggleRow,
   Toggles,
 } from './panelKit';
-import { bodyItem, bodyName, entityOf, inOtherPart, kindOf, OWN_GEOMETRY, pickFor, shownConstruction } from './picks';
+import {
+  bodyItem,
+  bodyName,
+  entityOf,
+  inOtherPart,
+  kindOf,
+  noAxis,
+  OWN_GEOMETRY,
+  pickFor,
+  shownConstruction,
+} from './picks';
 import type { AxisChoice, StandardAxis } from './revolve';
 import {
   useClicks,
@@ -231,7 +241,9 @@ export function AxisRows({
         armed={armed}
         onArm={onArm}
         onRemove={() => onAxis(null)}
-        empty={armed ? 'Click an edge, a sketch line or an axis' : 'Click here, then a line in the view'}
+        empty={
+          armed ? 'Click an edge, a cylindrical face, a sketch line or an axis' : 'Click here, then a line in the view'
+        }
       />
       <Check label="Flip" checked={reversed} onChange={onReversed} bound={reversedBound} />
     </>
@@ -544,7 +556,7 @@ export function PatternPanel(props: PanelProps) {
   const [armed, setArmed] = useState<PatternSlot>('items');
   const [hint, setHint] = useState<string | null>(null);
   usePicking(services, {
-    kinds: armed === 'items' ? ['face', 'edge'] : ['edge', 'sketchCurve', 'construction'],
+    kinds: armed === 'items' ? ['face', 'edge'] : ['edge', 'face', 'sketchCurve', 'construction'],
     standardPlanes: false,
   });
   const form = panel?.form;
@@ -574,6 +586,11 @@ export function PatternPanel(props: PanelProps) {
         if (line.datum === 'origin') return;
         axis = { standard: line.datum };
       } else {
+        const refused = await noAxis(services, line);
+        if (refused) {
+          setHint(refused);
+          return;
+        }
         const picked = await pickFor(services, panel.target, line);
         if (!picked) {
           setHint('Pick a line that is there before this pattern');

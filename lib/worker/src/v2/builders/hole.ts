@@ -308,7 +308,8 @@ registerBuilder('core.hole', (ctx) => {
     at: positionOf(ctx, frame, face, row),
   }));
   const tools = positions.map((p) => toolAt(ctx, namer, shape, frame, p.at, p.id));
-  runOperation(ctx, namer, tools, 'cut', { all: {} });
+  // Absent, the hole cuts every body in its way.
+  runOperation(ctx, namer, tools, 'cut', (inputs.targets as Json | undefined) ?? { all: {} });
   if (!thread) return;
   // Each body the hole cuts is tapped along its own stretch of the bore, the first one the hole reaches first.
   const axis = scale(frame.normal, -1);

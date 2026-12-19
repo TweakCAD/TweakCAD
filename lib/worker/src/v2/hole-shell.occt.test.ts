@@ -134,6 +134,8 @@ interface HoleOptions {
   counterbore?: { diameter: string; depth: string };
   countersink?: { diameter: string; angle: string };
   thread?: Json;
+  /** The bodies the hole cuts, as written; absent, every body in its way. */
+  targets?: Json;
 }
 
 function hole(d: DocBuilder, o: HoleOptions): string {
@@ -151,6 +153,7 @@ function hole(d: DocBuilder, o: HoleOptions): string {
       ? { countersink: { diameter: d.val(o.countersink.diameter), angle: d.val(o.countersink.angle) } }
       : {}),
     thread: o.thread ?? { none: {} },
+    ...(o.targets ? { targets: o.targets } : {}),
   });
 }
 
@@ -431,6 +434,40 @@ describe('hole', () => {
     const ev = build(d);
     expect(volume(ev, d)).toBeCloseTo(2 * (400 * 5 - circleArea(3) * 5), 6);
     expect(at(ev, d, 'bore', id)).toHaveLength(2);
+  });
+
+  it('cuts only the bodies its targets name, or every body but those left out', () => {
+    const lowZ = (ev: Evaluation, key: ShapeKey) => (ev.adapter.measures(key).bbox as [Vec3, Vec3])[0][2];
+    const stack = () => {
+      const d = new DocBuilder();
+      const s = d.sketch('xy', (x) => x.rect(0, 0, 20, 20));
+      d.extrude({ sketch: s.feature, profiles: [s.region([1, 1])], sides: [{ distance: '5 mm' }] });
+      const t = d.sketch('xy', (x) => x.rect(0, 0, 20, 20), 10);
+      d.extrude({ sketch: t.feature, profiles: [t.region([1, 1])], sides: [{ distance: '5 mm' }] });
+      const ev = build(d);
+      const [low, high] = all(ev, d)
+        .filter((e) => e.kind === 'body')
+        .sort((a, b) => lowZ(ev, a.key) - lowZ(ev, b.key))
+        .map((b) => ({ entity: pick(ev, d, b) }));
+      adopt(d, ev);
+      return { d, low: low as Json, high: high as Json };
+    };
+    const cut = (targets: (s: { low: Json; high: Json }) => Json) => {
+      const s = stack();
+      const id = s.d.id('hp');
+      hole(s.d, { placement: frameAt(s.d, 15), positions: [{ id, at: point(s.d, 10, 10) }], targets: targets(s) });
+      const ev = build(s.d);
+      return { volume: volume(ev, s.d), bores: at(ev, s.d, 'bore', id).length };
+    };
+    const one = 400 * 5 - circleArea(3) * 5;
+    for (const r of [
+      cut((s) => ({ bodies: makeSet([s.high]) })),
+      cut((s) => ({ all: { except: makeSet([s.low]) } })),
+    ]) {
+      expect(r.volume).toBeCloseTo(one + 400 * 5, 6);
+      expect(r.bores).toBe(1);
+    }
+    expect(cut(() => ({ all: {} })).volume).toBeCloseTo(2 * one, 6);
   });
 
   it('stacks a counterbore, a bore and an angled tip into one blind hole', () => {

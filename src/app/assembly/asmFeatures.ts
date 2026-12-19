@@ -4,7 +4,8 @@
  *
  * - Component Pattern (`core.asm.pattern`): copies along one or two
  *   directions or about an axis; a direction or axis is an axis of the
- *   assembly or a straight edge of an instance.
+ *   assembly, a straight edge of an instance, or the axis of a circular
+ *   edge or cylindrical face of one.
  * - Component Mirror (`core.asm.mirror`): copies reflected in a default
  *   plane or a flat face of an instance. The same hand places the seed's
  *   own part turned to face the mirror (an identical mirror); the

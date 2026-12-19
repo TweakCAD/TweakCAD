@@ -56,20 +56,26 @@ export function readOperation(c: InputContext, v: unknown, path: string): void {
   const o = r.object(v, path, { required: ['op', 'targets', 'keepTools'] });
   if (!o) return;
   value(c, o.op, child(path, 'op'), choice('new', 'join', 'cut', 'intersect'));
-  const t = r.union(o.targets, child(path, 'targets'), ['all', 'bodies']);
+  readTargetSet(c, o.targets, child(path, 'targets'));
+  value(c, o.keepTools, child(path, 'keepTools'), FLAG);
+}
+
+/** An operation's `targets` (7.3): `{"all": {"except"?: body set}}` or `{"bodies": body set}`. */
+export function readTargetSet(c: InputContext, v: unknown, path: string): void {
+  const { r } = c;
+  const t = r.union(v, path, ['all', 'bodies']);
   if (t?.tag === 'all') {
     const all = r.object(t.payload, t.path, { required: [], optional: ['except'] });
     if (all && 'except' in all) {
-      const path = child(t.path, 'except');
-      const members = r.set(all.except, path);
-      if (members?.length === 0) r.diagnostics.refuse('bad-value', path, 'a set of bodies left out is not empty');
-      members?.forEach((m, i) => readReference(r, m, child(child(path, 'set'), i)));
+      const at = child(t.path, 'except');
+      const members = r.set(all.except, at);
+      if (members?.length === 0) r.diagnostics.refuse('bad-value', at, 'a set of bodies left out is not empty');
+      members?.forEach((m, i) => readReference(r, m, child(child(at, 'set'), i)));
     }
   } else if (t?.tag === 'bodies') {
     const members = r.set(t.payload, t.path);
     members?.forEach((m, i) => readReference(r, m, child(child(t.path, 'set'), i)));
   }
-  value(c, o.keepTools, child(path, 'keepTools'), FLAG);
 }
 
 /** Profile set (7.3): a set of region and face references. */

@@ -29,6 +29,7 @@ import {
   ToggleRow,
   Toggles,
 } from '../modeling/panelKit';
+import { givesAxis } from '../modeling/picks';
 import { useClicks, usePicking, useTreeClicks } from '../modeling/usePanel';
 import type { AxisChoice } from '../modeling/revolve';
 import { assemblyOf, instanceAt, instanceLabel } from './assembly';
@@ -76,15 +77,17 @@ function clickedInstance(
   return id && asm ? { id, label: instanceLabel(services.editor.document, asm, id) } : null;
 }
 
-/** A straight edge of an instance, as a direction or axis. */
+/** A line of an instance, as a direction or axis: a straight edge, or a circular edge's or cylindrical face's axis. */
 async function pickLine(services: AppServices, assembly: string, item: SelectionItem): Promise<AxisChoice | string> {
+  const refusal = 'Click a straight or circular edge, or a cylindrical face, of an instance';
   const at = clickedInstance(services, assembly, item);
-  if (!at || !('key' in item)) return 'Click a straight edge of an instance';
-  const measures = (await services.client.properties(item.key))?.measures;
-  if (measures?.curve !== 'line') return 'Click a straight edge of an instance';
+  if (!at || !('key' in item)) return refusal;
+  const p = await services.client.properties(item.key);
+  if (!p || !givesAxis(p.kind, p.measures)) return refusal;
   const picked = await services.pick(item);
   if (!picked || 'region' in picked) return 'Click it again';
-  return { picked: { reference: picked.reference, names: picked.names, label: `Edge of ${at.label}` } };
+  const what = p.kind === 'face' ? 'Face' : 'Edge';
+  return { picked: { reference: picked.reference, names: picked.names, label: `${what} of ${at.label}` } };
 }
 
 // ---- Component Pattern ----
@@ -109,7 +112,7 @@ export function AsmPatternPanel(props: PanelProps) {
   const panel = useAssemblyPanel(props, PATTERN);
   const [armed, setArmed] = useState<PatternSlot>('items');
   const [hint, setHint] = useState<string | null>(null);
-  usePicking(services, { kinds: armed === 'items' ? ['face', 'edge'] : ['edge'], standardPlanes: false });
+  usePicking(services, { kinds: armed === 'items' ? ['face', 'edge'] : ['edge', 'face'], standardPlanes: false });
 
   useClicks(services, viewport, (item) => {
     if (!panel || !item) return;

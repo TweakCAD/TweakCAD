@@ -255,7 +255,7 @@ export function ExtrudePanel({ services, request, viewport, close }: PanelProps)
     latest.current = { form, profiles, armed };
   });
   useBeforeState(services, setup?.target ?? null, setup?.form ?? null, setForm);
-  const { hidden, settled } = useHiddenBodies(services, setup?.target ?? null);
+  const { hidden, names: leftOut, settled } = useHiddenBodies(services, setup?.target ?? null);
   const part = setup?.target.part ?? null;
   // The sketch a new extrude starts from: the one it was started on, or the one guessed once the model is shown.
   const [from, setFrom] = useState(request.from);
@@ -764,6 +764,7 @@ export function ExtrudePanel({ services, request, viewport, close }: PanelProps)
       {form.operation !== 'new' && (
         <TargetBodies
           targets={form.targets ?? []}
+          leftOut={leftOut}
           armed={armed === 'targets'}
           onArm={() => setArmed('targets')}
           onChange={(targets) => set({ targets })}
