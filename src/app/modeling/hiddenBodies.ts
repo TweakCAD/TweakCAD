@@ -2,15 +2,14 @@
  * A join, cut or intersect that names no bodies acts on every body but
  * those hidden when it is written: a panel records the bodies hidden in the
  * part just before its feature in the operation's `targets.all.except`, as
- * they are when it writes the feature, and records them again each time the
+ * they are when the panel opens, and records them again each time the
  * feature is edited. An operation with bodies picked, and a new body, is
  * written as the form says.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { isPlainObject, makeSet } from '@tweakcad/format';
 import type { Doc, Json } from '@tweakcad/editor';
 import type { PickedEntity } from '@tweakcad/worker/src/v2/service/types';
-import { useSlice } from '../hooks';
 import type { AppServices } from '../services';
 import { fieldReader, type Built, type FeatureTarget } from './feature';
 
@@ -36,73 +35,66 @@ export function leaveHiddenOut<B extends Built | BuiltInputs>(doc: Doc, built: B
 /**
  * The bodies hidden in `scope.part` just before `scope.feature` (at the
  * part's rollback for a feature it does not hold yet), each written
- * against that state.
+ * against that state, with its name as the browser shows it.
  */
+export async function hiddenListed(
+  services: AppServices,
+  scope: { part: string; feature: string },
+): Promise<{ hidden: PickedEntity[]; names: string[] }> {
+  if (!services.client.bodiesBefore) return { hidden: [], names: [] };
+  const listed = await services.client.bodiesBefore({ part: scope.part, feature: scope.feature }, [], {
+    picks: true,
+  });
+  const shown = listed.bodies.filter((b) => !b.visible && b.picked);
+  return { hidden: shown.map((b) => b.picked as PickedEntity), names: shown.map((b) => b.name) };
+}
+
+/** The bodies hidden in `scope.part` just before `scope.feature`, each written against that state. */
 export async function hiddenBodiesBefore(
   services: AppServices,
   scope: { part: string; feature: string },
 ): Promise<PickedEntity[]> {
-  if (!services.client.bodiesBefore) return [];
-  const listed = await services.client.bodiesBefore({ part: scope.part, feature: scope.feature }, [], {
-    picks: true,
-  });
-  return listed.bodies.flatMap((b) => (!b.visible && b.picked ? [b.picked] : []));
+  return (await hiddenListed(services, scope)).hidden;
 }
 
+const NONE = { hidden: [] as readonly PickedEntity[], names: [] as readonly string[] };
+
 /**
- * The bodies hidden in the state a panel works in, as the browser lists
- * them while it is open, kept current as bodies are hidden and shown.
- * `settled` gives them once a reading of a newer listing is in.
+ * The bodies hidden in the state a panel works in, read once when it opens:
+ * hiding or showing a body while the panel is open changes nothing it
+ * writes or shows, as a command's bodies are settled when it starts.
+ * `settled` gives them once the reading is in.
  */
 export function useHiddenBodies(
   services: AppServices,
   target: FeatureTarget | null,
 ): {
   hidden: readonly PickedEntity[];
-  /** The names of the hidden bodies, as the browser shows them. */
+  /** The names of the hidden bodies, as the browser showed them when the panel opened. */
   names: readonly string[];
   settled(): readonly PickedEntity[] | Promise<readonly PickedEntity[]>;
 } {
-  const [hidden, setHidden] = useState<readonly PickedEntity[]>([]);
-  const latest = useRef<readonly PickedEntity[]>(hidden);
+  const [read, setRead] = useState(NONE);
+  const latest = useRef<readonly PickedEntity[]>(NONE.hidden);
   const reading = useRef<Promise<readonly PickedEntity[]> | null>(null);
-  // Which bodies the listing shows hidden, by identity; a change reads their references again.
-  const ids = useSlice(services.display, (s) =>
-    target && s.before?.part === target.part && s.before.feature === target.feature
-      ? s.before.bodies
-          .filter((b) => !b.visible)
-          .map((b) => b.id)
-          .join('\n')
-      : '',
-  );
-  const listed = useSlice(services.display, (s) =>
-    target && s.before?.part === target.part && s.before.feature === target.feature
-      ? s.before.bodies
-          .filter((b) => !b.visible)
-          .map((b) => b.name)
-          .join('\n')
-      : '',
-  );
-  const names = useMemo(() => (listed === '' ? [] : listed.split('\n')), [listed]);
   useEffect(() => {
     if (!target) return;
     let live = true;
-    const publish = (next: readonly PickedEntity[]) => {
-      if (!live) return next;
-      latest.current = next;
-      setHidden(next);
-      reading.current = null;
-      return next;
-    };
-    if (ids === '') {
-      publish([]);
-      return;
-    }
-    reading.current = hiddenBodiesBefore(services, target).then(publish, () => publish([]));
+    reading.current = hiddenListed(services, target).then(
+      (r) => {
+        if (live) {
+          latest.current = r.hidden;
+          setRead(r);
+          reading.current = null;
+        }
+        return r.hidden;
+      },
+      () => [],
+    );
     return () => {
       live = false;
     };
-  }, [services, target, ids]);
+  }, [services, target]);
   const settled = useCallback(() => reading.current ?? latest.current, []);
-  return { hidden, names, settled };
+  return { hidden: read.hidden, names: read.names, settled };
 }
