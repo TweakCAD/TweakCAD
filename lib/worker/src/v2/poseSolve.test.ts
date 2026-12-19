@@ -492,6 +492,109 @@ describe('the pose solve', () => {
     expect(free.values[1]?.[0]).toBeCloseTo(30, 9);
   });
 
+  it('solves a drive straight to a pose with slides left free, moving them no further than it must', () => {
+    // Two scotch yokes on one shaft turning about x, as hand-built: each follower slides along z, follower 1 on a pin
+    // whose slot the shaft carries, follower 2 on its own slot, cut along its slide, so its height is free there and
+    // at the dead centres follower 1's is too. Between the dead centres the pins leave their slots' lines, so a drive
+    // from 180° to 0° is solved at 0° directly, from turns of half a revolution in both slots. The steps of least
+    // norm leave follower 1 where it is and share pin 2's 12 mm equally between follower 2 and its slot: a mismatch
+    // no motion cancels takes no part in a step, so it cannot fling the followers along their free slides.
+    const turned = (x: number, y: number, z: number, w: number, position: [number, number, number]): Rigid => ({
+      position,
+      rotation: [x, y, z, w],
+    });
+    const h = Math.SQRT1_2;
+    const shaftAxis = (at: number) => turned(-0.5, -0.5, 0.5, 0.5, [at, 0, 25]);
+    const slider = (id: string, node: number, end: [number, number, number], tz: number): SolveJoint => ({
+      id,
+      dofs: ['tz'],
+      a: { node: 1, frame: at(0, 0, 60) },
+      b: { node, frame: at(...end) },
+      start: [tz],
+      limits: [null],
+    });
+    const out = solvePose({
+      bodies: [
+        { stored: at(0, 0, -6), grounded: false },
+        { stored: IDENTITY, grounded: true },
+        { stored: turned(-1, 0, 0, 0, [0, 0, 50]), grounded: false },
+        { stored: at(40), grounded: false },
+      ],
+      nodes: [0, 1, 2, 3].map((body) => ({ body, offset: IDENTITY })),
+      joints: [
+        {
+          ...revolute('shaft', { node: 1, frame: shaftAxis(37) }, { node: 2, frame: shaftAxis(37) }, 0),
+          held: true,
+          from: [180],
+        },
+        slider('follower 1', 0, [0, 0, 60], -6.0000254),
+        slider('follower 2', 3, [-40, 0, 72], 18.0186881),
+        {
+          id: 'yoke 1',
+          dofs: ['tx', 'rz'],
+          a: { node: 2, frame: turned(-h, 0, -h, 0, [-18, 0, 31]) },
+          b: { node: 0, frame: turned(0.5, 0.5, 0.5, 0.5, [-18, 0, 31]) },
+          start: [-5.9999746, 450],
+          limits: [null, null],
+        },
+        {
+          id: 'yoke 2',
+          dofs: ['tx', 'rz'],
+          a: { node: 3, frame: turned(h, 0, -h, 0, [-23.5, 0, 31]) },
+          b: { node: 2, frame: turned(-0.5, -0.5, 0.5, 0.5, [16.5, 0, 19]) },
+          start: [6.0186881, 810],
+          limits: [null, null],
+        },
+      ],
+      relations: [],
+    });
+    expect(out.unsatisfied).toEqual([]);
+    expect(out.values[0]).toEqual([0]);
+    expect(out.values[1]?.[0]).toBeCloseTo(-6, 4);
+    expect(out.values[2]?.[0]).toBeCloseTo(12.0186881, 4);
+    expect(out.values[4]?.[0]).toBeCloseTo(12.0186881, 4);
+  });
+
+  it('turns a joint half a revolution in one step where its frames stand turned so', () => {
+    // A shaft turning about x carries a pin 6 mm out into a follower's slot cut along the follower's slide (z). A
+    // drive from 180° to 0° is solved at 0° directly, the slot's turn starting half a revolution off: a turn whose
+    // axis flips under the least change is still the change itself, so the steps see it and close the loop.
+    const alongX: Rigid = { position: [0, 0, 0], rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2] };
+    const out = solvePose({
+      bodies: [0, 1].map(() => ({ stored: IDENTITY, grounded: false })),
+      nodes: [0, 1].map((body) => ({ body, offset: IDENTITY })),
+      joints: [
+        {
+          ...revolute('shaft', { node: null, frame: alongX }, { node: 0, frame: IDENTITY }, 0),
+          held: true,
+          from: [180],
+        },
+        {
+          id: 'follower',
+          dofs: ['tz'],
+          a: { node: null, frame: IDENTITY },
+          b: { node: 1, frame: IDENTITY },
+          start: [6],
+          limits: [null],
+        },
+        {
+          id: 'yoke',
+          dofs: ['tx', 'rz'],
+          a: { node: 1, frame: { ...alongX, position: [0, 0, -6] } },
+          b: { node: 0, frame: at(6) },
+          start: [-6, 180],
+          limits: [null, null],
+        },
+      ],
+      relations: [],
+    });
+    expect(out.unsatisfied).toEqual([]);
+    expect(out.values[1]?.[0]).toBeCloseTo(0, 6);
+    expect(out.values[2]?.[0]).toBeCloseTo(0, 6);
+    const [shaft, follower] = out.placements as [Rigid, Rigid];
+    expect(distance(apply(shaft, [6, 0, 0]), apply(follower, [0, 0, -6]))).toBeLessThan(1e-6);
+  });
+
   it('moves a copy with its seed', () => {
     const shift = (p: Rigid): Rigid => ({ ...p, position: [p.position[0] + 100, p.position[1], p.position[2]] });
     const back = (p: Rigid): Rigid => ({ ...p, position: [p.position[0] - 100, p.position[1], p.position[2]] });

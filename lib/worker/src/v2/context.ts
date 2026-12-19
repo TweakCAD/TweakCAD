@@ -138,6 +138,11 @@ export interface Drive {
   /** Its values before the drive: the solve steps it from there, so the mechanism stays on the branch it is in. */
   from?: Record<string, number>;
   /**
+   * The degrees of freedom the drive holds, by name: the others move with the
+   * loop, as a slide follows the turn driven. Absent, all of the joint's.
+   */
+  dofs?: string[];
+  /**
    * Where the assembly's other joints stand as the drive starts, by joint:
    * they close the loop from there rather than from their stored state, so
    * a drive goes on from the pose shown. A locked joint keeps its own.

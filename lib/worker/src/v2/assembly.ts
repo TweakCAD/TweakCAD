@@ -478,6 +478,10 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
         start,
         limits,
         ...(held ? { held: true } : {}),
+        // A drive holds the degrees of freedom it names; a lock holds them all.
+        ...(drivenNow && !locked.has(jid) && ev.drive?.dofs
+          ? { holds: dofs.flatMap((dof, k) => (ev.drive?.dofs?.includes(dof) ? [k] : [])) }
+          : {}),
         // A value the joint had none of before stood at rest.
         ...(from ? { from: dofs.map((dof) => from[dof] ?? atRest(dof)) } : {}),
       });
