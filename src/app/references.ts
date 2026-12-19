@@ -21,12 +21,18 @@ function agree(a: unknown, b: unknown): boolean {
   return empty(a) || empty(b) || JSON.stringify(a) === JSON.stringify(b);
 }
 
+/** A branch entry's `side` as one string: each entry once, in order, so a list written with an entry twice compares equal. */
+function sideKey(side: unknown): string {
+  if (!Array.isArray(side)) return '[]';
+  return JSON.stringify([...new Set(side.map((s) => JSON.stringify(s)))].sort());
+}
+
 /** The side of each split a `branch` list records, and the piece number where it has one, by the split's id. */
 function branchSides(branch: unknown): Map<string, { side: string; piece: unknown }> {
   const out = new Map<string, { side: string; piece: unknown }>();
   if (!Array.isArray(branch)) return out;
   for (const b of branch as { split?: { id?: unknown }; side?: unknown; piece?: unknown }[]) {
-    if (typeof b?.split?.id === 'string') out.set(b.split.id, { side: JSON.stringify(b.side ?? []), piece: b.piece });
+    if (typeof b?.split?.id === 'string') out.set(b.split.id, { side: sideKey(b.side), piece: b.piece });
   }
   return out;
 }
@@ -44,6 +50,16 @@ function sameBranch(a: unknown, b: unknown): boolean {
     if (ours.piece !== undefined && theirs.piece !== undefined && ours.piece !== theirs.piece) return false;
   }
   return true;
+}
+
+/**
+ * Whether the entity record of `reference` names every split that of
+ * `piece` does: a record written before a split divided its entity names
+ * every piece (16.1), not one of them.
+ */
+export function namesEverySplit(reference: Json, piece: Json): boolean {
+  const own = branchSides(at(reference, 'entity', 'branch'));
+  return [...branchSides(at(piece, 'entity', 'branch')).keys()].every((split) => own.has(split));
 }
 
 /**

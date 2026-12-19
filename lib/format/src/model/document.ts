@@ -445,6 +445,9 @@ const ATTRIBUTE_PROPERTIES = [
   'properties',
 ];
 
+/** The properties an attribute's `defaults` may clear on its target (16.1). */
+const DEFAULT_PROPERTIES = ['color', 'name'];
+
 /** The properties an attribute on a joint may set (16.1); a joint is not drawn, so only `locked`. */
 const JOINT_ATTRIBUTE_PROPERTIES = ['locked'];
 
@@ -478,7 +481,11 @@ function readAttributes(
   if (!r.list(value, path)) return;
   value.forEach((a, i) => {
     const ap = child(path, i);
-    const ao = r.object(a, ap, { required: ['id', 'target', 'properties'], class: 'presentational' });
+    const ao = r.object(a, ap, {
+      required: ['id', 'target', 'properties'],
+      optional: ['defaults'],
+      class: 'presentational',
+    });
     if (!ao || !r.define(ao.id, child(ap, 'id'), 'attr')) return;
     const onJoint = joints && readJointTarget(r, ao.target, child(ap, 'target'));
     if (!onJoint) readReference(r, ao.target, child(ap, 'target'));
@@ -498,6 +505,7 @@ function readAttributes(
       if (key === 'properties') readProperties(r, index.values, prop, child(props, key), owner);
       else readValue(r, index.values, prop, child(props, key), { owner });
     }
+    const defaults = 'defaults' in ao ? readDefaults(r, ao.defaults, child(ap, 'defaults'), set, onJoint) : [];
     if (isPlainObject(ao.target)) {
       const info: AttributeInfo = {
         path: ap,
@@ -505,10 +513,36 @@ function readAttributes(
         target: canonicalize(ao.target),
         targetValue: ao.target,
         properties: set,
+        defaults,
       };
       index.attributes.push(info);
     }
   });
+}
+
+/**
+ * An attribute's `defaults` (16.1): the properties its target takes as if no
+ * attribute set them on it, over one set before a split divided it. Never
+ * empty, never a property the attribute also sets. Returns those read.
+ */
+function readDefaults(r: Reader, value: unknown, path: string, set: readonly string[], onJoint: boolean): string[] {
+  const members = r.set(value, path);
+  if (!members) return [];
+  if (members.length === 0) r.diagnostics.refuse('bad-value', path, '"defaults" is never empty');
+  const out: string[] = [];
+  members.forEach((m, i) => {
+    const mp = child(child(path, 'set'), i);
+    if (typeof m !== 'string' || onJoint || !DEFAULT_PROPERTIES.includes(m)) {
+      r.diagnostics.ignore('bad-value', mp, `"${String(m)}" has no default here; kept`);
+      return;
+    }
+    if (set.includes(m)) {
+      r.diagnostics.refuse('bad-value', mp, `"${m}" is both set and cleared by one attribute`);
+      return;
+    }
+    out.push(m);
+  });
+  return out;
 }
 
 function readNotes(r: Reader, value: unknown, path: string): void {

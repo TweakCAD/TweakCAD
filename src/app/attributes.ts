@@ -6,12 +6,15 @@
  * One attribute per target holds every property set on it, so setting a
  * property edits the attribute already there, and clearing the last one
  * removes it. A body target is the record a pick of the body writes; two
- * records name the same body when their finest names agree.
+ * records name the same body when their finest names agree. An attribute set
+ * before a split divided its body is on every piece (16.1), so a piece's own
+ * colour, name or visibility goes on an attribute of its own, which wins;
+ * its `defaults` gives a piece the default colour or name back.
  */
 import { isPlainObject } from '@tweakcad/format';
 import type { CommandResult, Doc, Editor, Json } from '@tweakcad/editor';
 import { partOf } from './features';
-import { sameReference } from './references';
+import { namesEverySplit, sameReference } from './references';
 import type { StandardDatum, StandardPlane } from './selection';
 
 /** The swatches the body menu offers. */
@@ -54,28 +57,58 @@ function finestOf(reference: unknown): string | undefined {
 export function attributeFor(doc: Doc, part: string, target: AttributeTarget): Json | undefined {
   return attributesOf(doc, part).find((a) => {
     const t = a.target as Json | undefined;
-    if ('part' in target)
-      return isPlainObject(t?.object) && isPlainObject(t.object.part) && t.object.part.id === target.part;
-    if ('feature' in target)
-      return isPlainObject(t?.object) && isPlainObject(t.object.feature) && t.object.feature.id === target.feature;
-    const standard =
-      isPlainObject(target.reference) && isPlainObject(target.reference.standard)
-        ? target.reference.standard.name
-        : undefined;
-    if (standard !== undefined) return isPlainObject(t?.standard) && t.standard.name === standard;
-    // The pieces of a split share their names: a piece's attribute is told apart by the side of the split it lies on.
-    return finestOf(target.reference) !== undefined && t !== undefined && sameReference(t, target.reference);
+    return matches(t, target) && (!('reference' in target) || namesEverySplit(t as Json, target.reference));
   });
+}
+
+/**
+ * The attribute set on the entity `target`, a piece, was divided from, before
+ * the split: it names the piece's name but not each split the piece's record
+ * names.
+ */
+function dividedFrom(doc: Doc, part: string, target: AttributeTarget): Json | undefined {
+  if (!('reference' in target)) return undefined;
+  return attributesOf(doc, part).find((a) => {
+    const t = a.target as Json | undefined;
+    return t !== undefined && matches(t, target) && !namesEverySplit(t, target.reference);
+  });
+}
+
+/** Whether an attribute's target `t` names `target`, a piece of it or the entity a piece came from. */
+function matches(t: Json | undefined, target: AttributeTarget): boolean {
+  if ('part' in target)
+    return isPlainObject(t?.object) && isPlainObject(t.object.part) && t.object.part.id === target.part;
+  if ('feature' in target)
+    return isPlainObject(t?.object) && isPlainObject(t.object.feature) && t.object.feature.id === target.feature;
+  const standard =
+    isPlainObject(target.reference) && isPlainObject(target.reference.standard)
+      ? target.reference.standard.name
+      : undefined;
+  if (standard !== undefined) return isPlainObject(t?.standard) && t.standard.name === standard;
+  // The pieces of a split share their names: a piece's attribute is told apart by the side of the split it lies on.
+  return finestOf(target.reference) !== undefined && t !== undefined && sameReference(t, target.reference);
 }
 
 function literal(editor: Editor, text: string): Json {
   return { id: editor.newId('val'), def: { expr: { text, grammar: 1, refs: {} } } };
 }
 
+/** The properties whose default a piece's attribute can stand for in `defaults` (16.1). */
+const DEFAULTABLE = ['color', 'name'];
+
+/** The properties an attribute's `defaults` clears. */
+function defaultsOf(attribute: Json | undefined): string[] {
+  const set = (attribute?.defaults as Json | undefined)?.set;
+  return Array.isArray(set) ? set.filter((m): m is string => typeof m === 'string') : [];
+}
+
 /**
  * Sets one property of `target`'s attribute to the literal `text`, or with
  * null clears it: an edit of the attribute already there, a new attribute,
- * or the attribute removed when it would set nothing.
+ * or the attribute removed when it would set nothing. Cleared on a piece
+ * whose colour or name the attribute set before its split gives, the
+ * property goes in the piece's own `defaults`, so it clears on that piece
+ * alone; set again, it leaves them.
  */
 export function setProperty(
   editor: Editor,
@@ -88,25 +121,40 @@ export function setProperty(
   const doc = editor.document;
   const existing = attributeFor(doc, part, target);
   const names = 'reference' in target ? target.names : undefined;
+  const inherited =
+    text === null &&
+    DEFAULTABLE.includes(property) &&
+    property in (((dividedFrom(doc, part, target)?.properties as Json | undefined) ?? {}) as Json);
   if (existing) {
     const props = (existing.properties as Json | undefined) ?? {};
+    const defaults = defaultsOf(existing);
     if (text === null) {
-      if (!(property in props)) return { ok: true, label, changed: false };
-      if (Object.keys(props).length === 1)
+      const has = property in props;
+      const wants = inherited && !defaults.includes(property);
+      if (!has && !wants) return { ok: true, label, changed: false };
+      const nextDefaults = wants ? [...defaults, property] : defaults;
+      if (Object.keys(props).length === (has ? 1 : 0) && nextDefaults.length === 0)
         return editor.dispatch({ type: 'removeAttribute', attribute: String(existing.id) });
-      return editor.dispatch({ type: 'editAttribute', attribute: String(existing.id), unset: [property] });
+      return editor.dispatch({
+        type: 'editAttribute',
+        attribute: String(existing.id),
+        ...(has ? { unset: [property] } : {}),
+        ...(wants ? { defaults: nextDefaults } : {}),
+      });
     }
     // The same text again on an object target writes nothing; a reference target may still take fresher names.
     const current = (((props[property] as Json | undefined)?.def as Json | undefined)?.expr as Json | undefined)?.text;
-    if (!names && current === text) return { ok: true, label, changed: false };
+    const cleared = defaults.includes(property);
+    if (!names && !cleared && current === text) return { ok: true, label, changed: false };
     return editor.dispatch({
       type: 'editAttribute',
       attribute: String(existing.id),
       set: { [property]: literal(editor, text) },
+      ...(cleared ? { defaults: defaults.filter((d) => d !== property) } : {}),
       ...(names ? { names } : {}),
     });
   }
-  if (text === null) return { ok: true, label, changed: false };
+  if (text === null && !inherited) return { ok: true, label, changed: false };
   const attribute = {
     id: editor.newId('attr'),
     target:
@@ -115,7 +163,8 @@ export function setProperty(
         : 'part' in target
           ? { object: { part: { id: target.part } } }
           : target.reference,
-    properties: { [property]: literal(editor, text) },
+    properties: text === null ? {} : { [property]: literal(editor, text) },
+    ...(text === null ? { defaults: { set: [property] } } : {}),
   };
   return editor.dispatch({ type: 'addAttribute', owner: part, attribute, ...(names ? { names } : {}) });
 }
@@ -130,7 +179,16 @@ export function setProperty(
 export function setVisible(editor: Editor, part: string, target: AttributeTarget, visible: boolean): CommandResult {
   const label = visible ? 'Show' : 'Hide';
   const targets: AttributeTarget[] = 'reference' in target ? [target, ...(target.merged ?? [])] : [target];
-  const set = (t: AttributeTarget) => setProperty(editor, part, t, 'visible', visible ? null : 'false', label);
+  // Shown is the default, but a piece the attribute set before its split hides is shown by one of its own.
+  const set = (t: AttributeTarget) =>
+    setProperty(
+      editor,
+      part,
+      t,
+      'visible',
+      visible ? (hidesPiece(editor.document, part, t) ? 'true' : null) : 'false',
+      label,
+    );
   const showPart = visible && !('part' in target) && partHidden(editor.document, part);
   if (targets.length === 1 && !showPart) return set(target);
   return editor.transaction(label, () => {
@@ -147,6 +205,13 @@ export function setVisible(editor: Editor, part: string, target: AttributeTarget
     }
     return { ok: true, label, changed };
   });
+}
+
+/** Whether the attribute set before a split divided `target`'s entity hides it, `target` being a piece. */
+function hidesPiece(doc: Doc, part: string, target: AttributeTarget): boolean {
+  const v = (dividedFrom(doc, part, target)?.properties as Json | undefined)?.visible as Json | undefined;
+  const text = ((v?.def as Json | undefined)?.expr as Json | undefined)?.text;
+  return typeof text === 'string' && text.trim() === 'false';
 }
 
 /** Colours a body, or with null gives it the default colour again. */

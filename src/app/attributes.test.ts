@@ -10,6 +10,7 @@ import {
   partHidden,
   setBom,
   setColor,
+  setName,
   setOriginShown,
   setPartsVisible,
   setVisible,
@@ -230,5 +231,92 @@ describe('colours of split pieces', () => {
     expect(setColor(editor, part, { reference: piece(1), names: {} }, '#e53935').ok).toBe(true);
     expect(colorOf(editor, part, piece(-1))).toBe('"#fafafa"');
     expect(colorOf(editor, part, piece(1))).toBe('"#e53935"');
+  });
+
+  /** The body before the split: the pieces' names, no branch. */
+  const whole: Json = { entity: { ...(piece(1).entity as Json), branch: [] } };
+  const attributes = (editor: Editor, part: string) =>
+    ((editor.document.parts as Json[]).find((x) => x.id === part)!.attributes as Json[] | undefined) ?? [];
+  const textOf = (attribute: Json, property: string) =>
+    (
+      (((attribute.properties as Json)[property] as Json | undefined)?.def as Json | undefined)?.expr as
+        Json | undefined
+    )?.text;
+
+  it('leaves what was set before the split on every piece, and gives a piece its own colour, name and Hide', () => {
+    const { editor, part } = setup();
+    expect(setColor(editor, part, { reference: whole, names: {} }, '#43a047').ok).toBe(true);
+    expect(setName(editor, part, { reference: whole, names: {} }, 'Main').ok).toBe(true);
+    expect(attributes(editor, part)).toHaveLength(1);
+    // Neither piece has an attribute of its own yet.
+    expect(attributeFor(editor.document, part, { reference: piece(1), names: {} })).toBeUndefined();
+
+    expect(setColor(editor, part, { reference: piece(1), names: {} }, '#8e24aa').ok).toBe(true);
+    expect(setName(editor, part, { reference: piece(1), names: {} }, 'Freed').ok).toBe(true);
+    expect(setVisible(editor, part, { reference: piece(-1), names: {} }, false).ok).toBe(true);
+    const [before, freed, hidden] = attributes(editor, part) as [Json, Json, Json];
+    expect([textOf(before, 'color'), textOf(before, 'name'), textOf(before, 'visible')]).toEqual([
+      '"#43a047"',
+      '"Main"',
+      undefined,
+    ]);
+    expect(freed.target).toEqual(piece(1));
+    expect([textOf(freed, 'color'), textOf(freed, 'name')]).toEqual(['"#8e24aa"', '"Freed"']);
+    expect(hidden.target).toEqual(piece(-1));
+    expect(textOf(hidden, 'visible')).toBe('false');
+    // Show takes the piece's Hide away again.
+    expect(setVisible(editor, part, { reference: piece(-1), names: {} }, true).ok).toBe(true);
+    expect(attributes(editor, part)).toHaveLength(2);
+  });
+
+  it('shows one piece of a body hidden before the split with an attribute of its own', () => {
+    const { editor, part } = setup();
+    expect(setVisible(editor, part, { reference: whole, names: {} }, false).ok).toBe(true);
+    expect(setVisible(editor, part, { reference: piece(1), names: {} }, true).ok).toBe(true);
+    const [before, shown] = attributes(editor, part) as [Json, Json];
+    expect(textOf(before, 'visible')).toBe('false');
+    expect(shown.target).toEqual(piece(1));
+    expect(textOf(shown, 'visible')).toBe('true');
+    // Hidden again, then shown: the same attribute, never a second one.
+    expect(setVisible(editor, part, { reference: piece(1), names: {} }, false).ok).toBe(true);
+    expect(textOf(attributes(editor, part)[1] as Json, 'visible')).toBe('false');
+    expect(setVisible(editor, part, { reference: piece(1), names: {} }, true).ok).toBe(true);
+    expect(attributes(editor, part)).toHaveLength(2);
+    expect(textOf(attributes(editor, part)[1] as Json, 'visible')).toBe('true');
+  });
+
+  it('gives one piece the default colour and name back with defaults of its own, and takes them away when set', () => {
+    const { editor, part } = setup();
+    expect(setColor(editor, part, { reference: whole, names: {} }, '#43a047').ok).toBe(true);
+    expect(setName(editor, part, { reference: whole, names: {} }, 'Main').ok).toBe(true);
+    expect(setColor(editor, part, { reference: piece(1), names: {} }, null).ok).toBe(true);
+    expect(setName(editor, part, { reference: piece(1), names: {} }, null).ok).toBe(true);
+    const [before, own] = attributes(editor, part) as [Json, Json];
+    expect([textOf(before, 'color'), textOf(before, 'name')]).toEqual(['"#43a047"', '"Main"']);
+    expect(own).toMatchObject({ target: piece(1), properties: {}, defaults: { set: ['color', 'name'] } });
+    expect(readDocument(JSON.parse(editor.save())).refused).toBe(false);
+    // Default again writes nothing; the other piece has no attribute of its own.
+    expect(setColor(editor, part, { reference: piece(1), names: {} }, null).changed).toBe(false);
+    expect(attributeFor(editor.document, part, { reference: piece(-1), names: {} })).toBeUndefined();
+    // A colour set again leaves the defaults; the name cleared too, the attribute goes.
+    expect(setColor(editor, part, { reference: piece(1), names: {} }, '#e53935').ok).toBe(true);
+    expect(attributes(editor, part)[1]).toMatchObject({ defaults: { set: ['name'] } });
+    expect(textOf(attributes(editor, part)[1] as Json, 'color')).toBe('"#e53935"');
+    expect(setName(editor, part, { reference: piece(1), names: {} }, 'Freed').ok).toBe(true);
+    expect((attributes(editor, part)[1] as Json).defaults).toBeUndefined();
+    expect(setColor(editor, part, { reference: piece(1), names: {} }, null).ok).toBe(true);
+    expect(attributes(editor, part)[1]).toMatchObject({ defaults: { set: ['color'] } });
+    expect(textOf(attributes(editor, part)[1] as Json, 'color')).toBeUndefined();
+    expect(readDocument(JSON.parse(editor.save())).refused).toBe(false);
+  });
+
+  it('finds the attribute of a piece whose record lists a side entry twice', () => {
+    const { editor, part } = setup();
+    const twice = structuredClone(piece(1));
+    const entry = ((twice.entity as Json).branch as Json[])[0]!;
+    entry.side = [...(entry.side as Json[]), ...(entry.side as Json[])];
+    expect(setColor(editor, part, { reference: twice, names: {} }, '#e53935').ok).toBe(true);
+    expect(colorOf(editor, part, piece(1))).toBe('"#e53935"');
+    expect(colorOf(editor, part, piece(-1))).toBeUndefined();
   });
 });
