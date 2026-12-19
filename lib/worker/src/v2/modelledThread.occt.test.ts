@@ -256,7 +256,7 @@ describe('a modelled tapped hole', () => {
     }
   });
 
-  it('measures each body once along a row of tapped holes', { timeout: 60_000 }, () => {
+  it('measures no body along a row of tapped holes', { timeout: 60_000 }, () => {
     const d = new DocBuilder();
     plate(d, 8);
     hole(d, 8, spec(d, 'M5', '6H'), { at: [[15, 20]] });
@@ -273,9 +273,8 @@ describe('a modelled tapped hole', () => {
     } finally {
       k.getVolume = getVolume;
     }
-    // Each drill checks the body before and after it: the body before a drill is the last hole's threaded body.
-    expect(measured.size).toBe(6);
-    expect([...measured.values()].every((n) => n === 1)).toBe(true);
+    // Each drill tells from its history that it took some of the body away.
+    expect(measured.size).toBe(0);
   });
 
   it('taps each body a through hole cuts along its own stretch of the bore', { timeout: 60_000 }, () => {
