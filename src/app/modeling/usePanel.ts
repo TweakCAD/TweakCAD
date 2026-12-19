@@ -77,6 +77,8 @@ export interface FeaturePanel<F> {
   blocked: string | null;
   confirm(): void;
   values: ValueSlots;
+  /** The bodies hidden just before the feature, by name: a join, cut or intersect on all bodies leaves them out. */
+  leftOut: readonly string[];
 }
 
 /** The panel's target, form, preview and commit; null when it cannot open (no part, or a feature it cannot edit). */
@@ -132,7 +134,7 @@ export function useFeaturePanel<F>(
   });
   const relabel = useCallback((next: (f: F) => F) => setForm((f) => (f === null ? f : next(f))), []);
   useBeforeState(services, setup?.target ?? null, setup?.form ?? null, relabel);
-  const { hidden, settled } = useHiddenBodies(services, setup?.target ?? null);
+  const { hidden, names: leftOut, settled } = useHiddenBodies(services, setup?.target ?? null);
 
   // The preview follows the form, and the document, a moment after they change. A form that
   // cannot build shows the state before the feature at once, never the last preview it built.
@@ -232,6 +234,7 @@ export function useFeaturePanel<F>(
     blocked: check ?? refusal?.message ?? null,
     confirm,
     values,
+    leftOut,
   };
 }
 

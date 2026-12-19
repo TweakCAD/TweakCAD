@@ -6,7 +6,7 @@
  * feature is edited. An operation with bodies picked, and a new body, is
  * written as the form says.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isPlainObject, makeSet } from '@tweakcad/format';
 import type { Doc, Json } from '@tweakcad/editor';
 import type { PickedEntity } from '@tweakcad/worker/src/v2/service/types';
@@ -57,7 +57,12 @@ export async function hiddenBodiesBefore(
 export function useHiddenBodies(
   services: AppServices,
   target: FeatureTarget | null,
-): { hidden: readonly PickedEntity[]; settled(): readonly PickedEntity[] | Promise<readonly PickedEntity[]> } {
+): {
+  hidden: readonly PickedEntity[];
+  /** The names of the hidden bodies, as the browser shows them. */
+  names: readonly string[];
+  settled(): readonly PickedEntity[] | Promise<readonly PickedEntity[]>;
+} {
   const [hidden, setHidden] = useState<readonly PickedEntity[]>([]);
   const latest = useRef<readonly PickedEntity[]>(hidden);
   const reading = useRef<Promise<readonly PickedEntity[]> | null>(null);
@@ -70,6 +75,15 @@ export function useHiddenBodies(
           .join('\n')
       : '',
   );
+  const listed = useSlice(services.display, (s) =>
+    target && s.before?.part === target.part && s.before.feature === target.feature
+      ? s.before.bodies
+          .filter((b) => !b.visible)
+          .map((b) => b.name)
+          .join('\n')
+      : '',
+  );
+  const names = useMemo(() => (listed === '' ? [] : listed.split('\n')), [listed]);
   useEffect(() => {
     if (!target) return;
     let live = true;
@@ -90,5 +104,5 @@ export function useHiddenBodies(
     };
   }, [services, target, ids]);
   const settled = useCallback(() => reading.current ?? latest.current, []);
-  return { hidden, settled };
+  return { hidden, names, settled };
 }
