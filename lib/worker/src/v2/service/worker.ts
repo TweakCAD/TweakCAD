@@ -180,6 +180,10 @@ const api = {
     return (await service()).sourceReference(scope, key);
   },
 
+  async tangentChainBefore(scope: BeforeScope, record: EntityRecord) {
+    return (await service()).tangentChainBefore(scope, record);
+  },
+
   async outlinesBefore(scope: BeforeScope, records: EntityRecord[]) {
     const outlines = (await service()).outlinesBefore(scope, records);
     return Comlink.transfer(outlines, buffers(outlines));

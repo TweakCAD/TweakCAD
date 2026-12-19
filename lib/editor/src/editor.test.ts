@@ -268,6 +268,18 @@ describe('feature groups', () => {
 });
 
 describe('features', () => {
+  it('refuses the commands a rule gives a reason for, until the rule is lifted', () => {
+    const { editor, ids } = setup();
+    const lift = editor.refuse((c) => (c.type === 'removeFeature' ? 'not now' : null));
+    expect(refused(editor, { type: 'removeFeature', feature: ids.extrude2 }).error).toEqual({
+      code: 'not-allowed',
+      message: 'not now',
+    });
+    run(editor, { type: 'renameFeature', feature: ids.extrude2, name: 'Kept' });
+    lift();
+    run(editor, { type: 'removeFeature', feature: ids.extrude2 });
+  });
+
   it('adds a feature at the end or before another', () => {
     const { editor, ids, t } = setup();
     const plane = t.feature('core.constructionPlane', { frame: t.fixedFrame() }, 'Plane');

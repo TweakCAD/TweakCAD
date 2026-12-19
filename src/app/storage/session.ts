@@ -91,6 +91,8 @@ export interface BootResult {
   storage: StorageSnapshot;
   /** Where Save writes. */
   session: DocumentStorage;
+  /** Whether the document holds changes Save has not written: a restored record that says so, or says nothing. */
+  edited?: boolean;
   /** Something to tell the user about what boot opened. */
   /** `reopen`: the notice offers to open the original file again. */
   notice?: { title?: string; message: string; reopen?: boolean };
@@ -156,6 +158,7 @@ export async function bootDocument(o: BootOptions): Promise<BootResult> {
     localId: record.id,
     storage: record.storage,
     session: sessionOf(record.storage),
+    edited: record.edited !== false,
     ...(notice ? { notice } : {}),
   };
 }
@@ -207,6 +210,8 @@ export interface SessionOptions {
   /** The name of a new document. */
   newName: () => string;
   storage?: DocumentStorage;
+  /** Whether the document opens holding changes Save has not written (`BootResult.edited`). */
+  edited?: boolean;
   /** Cloud projects, when the site is there. */
   cloud?: CloudProjects | null;
   /** Told when the document has a fresh working-copy record (New and Open). */
@@ -230,8 +235,8 @@ export class DocumentSession {
   private readonly onStorage: (storage: DocumentStorage, localId: string | null) => void;
   /** Counts preview requests and their ends, so a revision fetched after its preview was closed or replaced is not shown. */
   private previewTurn = 0;
-  /** The live document as it was opened, made or last saved. */
-  private saved: Doc;
+  /** The live document as it was opened, made or last saved; null when it opened holding changes Save has not written. */
+  private saved: Doc | null;
 
   constructor(o: SessionOptions) {
     this.editor = o.editor;
@@ -244,7 +249,8 @@ export class DocumentSession {
     this.onRebound = o.onRebound ?? (() => undefined);
     this.onStorage = o.onStorage ?? (() => undefined);
     this.state = createStore<SessionState>(() => ({ storage: o.storage ?? { kind: 'unsaved' }, preview: null }));
-    this.saved = o.editor.store.liveDocument;
+    this.saved = o.edited ? null : o.editor.store.liveDocument;
+    this.autosave?.followUnsaved(() => this.edited);
   }
 
   get storage(): DocumentStorage {
@@ -279,6 +285,12 @@ export class DocumentSession {
   private setStorage(storage: DocumentStorage): void {
     this.state.setState({ storage });
     this.autosave?.setStorage(snapshotOf(storage));
+  }
+
+  /** `written` is what Save last wrote; the working copy says so at once. */
+  private markSaved(written: Doc): void {
+    this.saved = written;
+    this.autosave?.saved();
   }
 
   /** Replaces the document with `doc`, which gets a working-copy record of its own; `keep` writes it there at once. */
@@ -316,6 +328,29 @@ export class DocumentSession {
     return this.openText(file.text, { filename: file.filename, handle: file.handle });
   }
 
+  /**
+   * A restored document's file opened again, so Save writes back to it: the
+   * file the document came from, which came back without its handle, is
+   * attached and the restored work stays, edited unless it matches the file.
+   * Any other file is opened in its place, once `mayReplace` agrees.
+   * `attached` says which happened.
+   */
+  async reopenOriginal(mayReplace: () => Promise<boolean>): Promise<FileOutcome & { attached?: boolean }> {
+    if (this.preview) return { ok: false, message: PREVIEW_MESSAGE };
+    const file = await this.disk.openFileFromDisk();
+    if (!file) return { ok: 'cancelled' };
+    const storage = this.storage;
+    if (storage.kind === 'disk' && storage.handle === null && storage.filename === file.filename) {
+      const live = this.editor.store.liveDocument;
+      const loaded = loadDocument(file.text);
+      this.setStorage({ kind: 'disk', handle: file.handle, filename: file.filename });
+      if (loaded.ok && saveDocument(loaded.document) === saveDocument(live)) this.markSaved(live);
+      return { ok: true, attached: true };
+    }
+    if (!(await mayReplace())) return { ok: 'cancelled' };
+    return this.openText(file.text, { filename: file.filename, handle: file.handle });
+  }
+
   /** What the last cloud write left to tell the user, or null when it went through. */
   private cloudProblem(): string | null {
     const status = this.autosave?.getStatus();
@@ -339,7 +374,7 @@ export class DocumentSession {
       await this.autosave.flushNow();
       const problem = this.cloudProblem();
       if (problem) return { ok: false, message: problem };
-      this.saved = written;
+      this.markSaved(written);
       try {
         await this.keepVersion(storage.projectId);
       } catch (e) {
@@ -351,8 +386,8 @@ export class DocumentSession {
     if (storage.kind === 'disk' && storage.handle) {
       const written = this.editor.store.liveDocument;
       const saved = await this.disk.writeToHandle(storage.handle, saveDocument(written));
-      this.saved = written;
       this.setStorage({ kind: 'disk', handle: saved.handle, filename: saved.filename });
+      this.markSaved(written);
       return { ok: true };
     }
     return this.saveAs();
@@ -368,16 +403,17 @@ export class DocumentSession {
     const written = this.editor.store.liveDocument;
     const saved = await this.disk.saveFileAs(saveDocument(written), suggested);
     if (!saved) return { ok: 'cancelled' };
-    this.saved = written;
     const next: DocumentStorage = { kind: 'disk', handle: saved.handle, filename: saved.filename };
     if (storage.kind === 'cloud' || isCloudRecord(this.autosave?.recordId ?? null)) {
       // A copy on disk is a separate document from the project: its own record from now on.
+      this.saved = written;
       this.autosave?.reset(null, snapshotOf(next), true);
       this.state.setState({ storage: next });
       this.onStorage(next, null);
       return { ok: true };
     }
     this.setStorage(next);
+    this.markSaved(written);
     return { ok: true };
   }
 
@@ -409,7 +445,7 @@ export class DocumentSession {
     await this.autosave.flushNow();
     const problem = this.cloudProblem();
     if (problem) return { ok: false, message: problem };
-    this.saved = written;
+    this.markSaved(written);
     try {
       await this.cloud.createVersion(created.id, 'Created');
     } catch (e) {

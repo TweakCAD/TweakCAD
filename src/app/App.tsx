@@ -126,7 +126,7 @@ export function App() {
   const cloud = useMemo(() => new CloudProjects(new CloudStorageProvider({ baseUrl: '' }), captureThumbnail), []);
   /** Boots the services on `boot`; set once the worker is spawned. */
   const startRef = useRef<((boot: BootResult) => Promise<void>) | null>(null);
-  /** Opens a file in place of the document: what a restored session's "Re-open original" does. */
+  /** A restored session's "Re-open original" (`onReopen`). */
   const reopenRef = useRef<() => void>(() => undefined);
   /** The worker service, for the importers' calls beyond what the services use. */
   const clientRef = useRef<ServiceClient | null>(null);
@@ -289,9 +289,20 @@ export function App() {
     });
   }, [services, mayDiscard]);
 
+  /** A restored document's "Re-open original": its file is attached and the work kept; another file is opened in its place. */
+  const onReopen = useCallback(() => {
+    if (!services) return;
+    services.session.reopenOriginal(mayDiscard).then((reopened) => {
+      if (reopened.ok === true && !reopened.attached) cancelImports();
+      reportOutcome('Open failed', reopened, () =>
+        reopened.attached ? `Attached ${storageName(services)}` : `Opened ${storageName(services)}`,
+      );
+    }, reportError('Open failed'));
+  }, [services, mayDiscard]);
+
   useEffect(() => {
-    reopenRef.current = onOpen;
-  }, [onOpen]);
+    reopenRef.current = onReopen;
+  }, [onReopen]);
 
   const onSave = useCallback(() => {
     if (!services) return;

@@ -59,6 +59,8 @@ export class Editor {
   readonly store: DocumentStore;
   private readonly ids: IdGenerator;
   private readonly entries: LogEntry[] = [];
+  /** What `refuse` set: each gives a reason to refuse a command, or null. */
+  private readonly refusals = new Set<(command: EditorCommand) => string | null>();
 
   constructor(document: Doc | DocumentStore, options: EditorOptions = {}) {
     this.store = document instanceof DocumentStore ? document : new DocumentStore(document, options);
@@ -99,6 +101,10 @@ export class Editor {
     if (!handler) {
       return { ok: false, error: { code: 'unknown-command', message: `unknown command ${String(command?.type)}` } };
     }
+    for (const rule of this.refusals) {
+      const reason = rule(command);
+      if (reason !== null) return { ok: false, error: { code: 'not-allowed', message: reason } };
+    }
     const doc = this.store.document;
     const replay = [...(options.ids ?? [])];
     const made: string[] = [];
@@ -121,6 +127,16 @@ export class Editor {
     if (made.length > 0) entry.ids = made;
     this.entries.push(entry);
     return { ok: true, label, changed: true };
+  }
+
+  /**
+   * Refuses, until the returned function lifts it, every command `rule`
+   * gives a reason for: it fails with `not-allowed` and that reason and
+   * changes nothing, whoever dispatched it.
+   */
+  refuse(rule: (command: EditorCommand) => string | null): () => void {
+    this.refusals.add(rule);
+    return () => this.refusals.delete(rule);
   }
 
   /** Runs `body` as one undo step; when it throws, everything it did is reverted. */

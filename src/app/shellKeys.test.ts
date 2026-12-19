@@ -48,10 +48,13 @@ describe('shell keys', () => {
     expect(shellAction(press('Escape'), { ...building, typing: true })).toBeNull();
   });
 
-  it('deletes selected features while modelling only', () => {
+  it('deletes selected features while modelling with no panel open only', () => {
     expect(shellAction(press('Delete'), idle)).toBe('delete');
     expect(shellAction(press('Backspace'), idle)).toBe('delete');
     expect(shellAction(press('Delete'), { ...idle, sketching: true })).toBeNull();
+    // A panel's picks show selected; Delete leaves them, and the features they name, in the document.
+    expect(shellAction(press('Delete'), { ...idle, panel: true })).toBeNull();
+    expect(shellAction(press('Backspace'), { ...idle, panel: true })).toBeNull();
     expect(shellAction(press('x'), idle)).toBeNull();
   });
 

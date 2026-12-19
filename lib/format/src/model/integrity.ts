@@ -36,6 +36,8 @@ export interface AttributeInfo {
   /** The target as written, to name it in a message. */
   targetValue: unknown;
   properties: string[];
+  /** The properties its `defaults` clears on the target. */
+  defaults: string[];
 }
 
 export interface DocumentIndex {
@@ -571,13 +573,17 @@ function checkConfigurations(r: Reader, index: DocumentIndex): void {
 function checkAttributes(r: Reader, index: DocumentIndex): void {
   const seen = new Map<string, string>();
   for (const a of index.attributes) {
-    for (const prop of a.properties) {
+    const props = [
+      ...a.properties.map((prop) => ({ prop, at: child(child(a.path, 'properties'), prop) })),
+      ...a.defaults.map((prop) => ({ prop, at: child(a.path, 'defaults') })),
+    ];
+    for (const { prop, at } of props) {
       const key = `${a.owner}\u0000${a.target}\u0000${prop}`;
       const earlier = seen.get(key);
       if (earlier) {
         r.diagnostics.refuse(
           'bad-value',
-          child(child(a.path, 'properties'), prop),
+          at,
           `"${prop}" is set twice on ${describeTarget(a.targetValue)} of ${a.owner}: also by the attribute at ${earlier}`,
         );
       } else {

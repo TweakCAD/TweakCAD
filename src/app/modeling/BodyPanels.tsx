@@ -71,7 +71,6 @@ import {
   ToggleRow,
   Toggles,
 } from './panelKit';
-import { tangentFaces } from './edgeChains';
 import { bodyItem, bodyName, entityOf, inOtherPart, kindOf, OWN_GEOMETRY, pickFor, shownConstruction } from './picks';
 import type { AxisChoice, StandardAxis } from './revolve';
 import {
@@ -297,6 +296,31 @@ const SHELL_DIRECTIONS: { id: ShellDirection; label: string }[] = [
   { id: 'both', label: 'Both' },
 ];
 
+/**
+ * What a click on a face picks for a shell: the face, the body it opens, and
+ * with `chain` the faces tangent to it, read on the body the shell is made
+ * on (its preview has opened faces a chain could otherwise stop at). Null
+ * for a face the shell itself made.
+ */
+export async function shellFacePick(
+  services: AppServices,
+  target: FeatureTarget,
+  item: SelectionItem,
+  chain: boolean,
+): Promise<{ face: PickedRef; body: PickedRef; chained: PickedRef[] } | null> {
+  const face = await pickFor(services, target, item);
+  const body = await pickBody(services, target, item);
+  if (!face || !body) return null;
+  const chained: PickedRef[] = [];
+  const record = recordOf(face.reference);
+  const chainBefore = services.client.tangentChainBefore?.bind(services.client);
+  if (chain && record && chainBefore) {
+    for (const p of await chainBefore({ part: target.part, feature: target.feature }, record))
+      chained.push({ reference: p.reference as unknown as Json, names: p.names as unknown as Json, label: face.label });
+  }
+  return { face, body, chained };
+}
+
 export function ShellPanel(props: PanelProps) {
   const { services, viewport, close } = props;
   const panel = useFeaturePanel(props, SHELL);
@@ -368,23 +392,14 @@ export function ShellPanel(props: PanelProps) {
       setHint(OWN_GEOMETRY);
       return;
     }
-    void (async () => {
-      const face = await pickFor(services, panel.target, item);
-      const body = await pickBody(services, panel.target, item);
-      if (!face || !body) {
+    void shellFacePick(services, panel.target, item, chain).then((picked) => {
+      if (!picked) {
         setHint('That face is made by this shell; pick another');
         return;
       }
-      const chained: PickedRef[] = [];
-      if (chain && 'key' in item) {
-        for (const key of tangentFaces(services.display.getState().display, item.key).slice(1)) {
-          const p = await pickFor(services, panel.target, { key });
-          if (p) chained.push(p);
-        }
-      }
       setHint(null);
-      panel.update((f) => withShellFaces(f, toggledChain(f.faces, face, chained), body));
-    })();
+      panel.update((f) => withShellFaces(f, toggledChain(f.faces, picked.face, picked.chained), picked.body));
+    });
   });
   // A body clicked in the browser is shelled as a body.
   useTreeClicks(services, (item) => {

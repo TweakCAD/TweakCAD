@@ -206,6 +206,22 @@ export function startFeature(
   };
 
   /**
+   * A body piece's sides: one entry per dividing face of any step of the
+   * feature (9.4), a face that divides in several steps (one tool cutting
+   * several targets) counted once, sorted by finest hash.
+   */
+  const bodySides = (k: ShapeKey): SideEntry[] => {
+    const seen = new Set<ShapeKey>();
+    const out: SideEntry[] = [];
+    for (const d of allDividers) {
+      const fresh = d.dividers().filter((f) => !seen.has(f));
+      for (const f of fresh) seen.add(f);
+      if (fresh.length > 0) out.push(...sides(k, fresh, d.test));
+    }
+    return out.sort((a, b) => (a.of < b.of ? -1 : a.of > b.of ? 1 : 0));
+  };
+
+  /**
    * Pieces of one division that tie on every side entry, numbered by their
    * sample points: by x, then y, then z, in the part frame (9.4). Only those
    * among `pieces` with an entry for this feature and no number take part.
@@ -234,17 +250,28 @@ export function startFeature(
         }
         return 0;
       });
-      placed.forEach(({ e }, i) =>
-        out.push({ ...e, branch: e.branch.map((b) => (b.split === feature ? { ...b, piece: i + 1 } : b)) }),
-      );
+      placed.forEach(({ e }, i) => {
+        const numbered = (branch: readonly BranchEntry[]) =>
+          branch.map((b) => (b.split === feature ? { ...b, piece: i + 1 } : b));
+        out.push({
+          ...e,
+          branch: numbered(e.branch),
+          aliases: e.aliases.map((a) => ({ ...a, branch: numbered(a.branch) })),
+        });
+      });
     }
     return out;
   };
 
-  const withBranch = (e: NamedEntity, entry: BranchEntry): NamedEntity => ({
-    ...e,
-    branch: [...e.branch.filter((b) => b.split !== feature), entry],
-  });
+  /**
+   * `e` as a piece of this feature's division: its `branch`, and that of each
+   * identity merged into it, take `entry` (9.4), so the pieces of a joined
+   * body are told apart under every identity they hold.
+   */
+  const withBranch = (e: NamedEntity, entry: BranchEntry): NamedEntity => {
+    const put = (branch: readonly BranchEntry[]) => [...branch.filter((b) => b.split !== feature), entry];
+    return { ...e, branch: put(e.branch), aliases: e.aliases.map((a) => ({ ...a, branch: put(a.branch) })) };
+  };
 
   /** The `branch` entries an entity made from `src` inherits, in `src` order, one per split (9.4). */
   const inheritedFrom = (src: readonly SrcFact[]): BranchEntry[] => {
@@ -652,7 +679,7 @@ export function startFeature(
             entity = { ...survivor, key: outcome.solid, body: shape, aliases };
             const pieces = carriedFrom.get(outcome.from.carry.join('\u0000')) ?? 1;
             if (inputs.length === 1 && pieces > 1) {
-              const side = allDividers.flatMap((d) => sides(outcome.solid, d.dividers(), d.test));
+              const side = bodySides(outcome.solid);
               entity = withBranch(entity, { split: feature, side });
               splits.add(feature);
             }

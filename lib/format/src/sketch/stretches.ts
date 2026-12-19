@@ -31,13 +31,17 @@ interface Location {
 
 /**
  * The sketch as it lay before a fate command, and the keys of the curves the
- * command added, removed or reshaped: a `cross` end against one of them that
- * the command took away is placed where that crossing lay (8.3). A solve has
- * none, and there such an end does not exist.
+ * command added, removed or reshaped: a `cross` end of a use on, or against,
+ * one of them that the command took away is placed where that crossing lay
+ * (8.3). Only on the curves that bounded the stored region before it was first
+ * divided (`bounding`; null for a region never divided): a stretch along a
+ * curve that divided it is never placed. A solve has none, and there such an
+ * end does not exist.
  */
 export interface FormerCrossings {
   arrangement: () => Arrangement;
   keys: ReadonlySet<string>;
+  bounding: ReadonlySet<string> | null;
 }
 
 function locate(arrangement: Arrangement, key: string, end: UseEnd, former?: FormerCrossings): Location[] {
@@ -47,7 +51,9 @@ function locate(arrangement: Arrangement, key: string, end: UseEnd, former?: For
     const withKey = keyText(end.cross.with);
     const hit = arrangement.crossing(key, withKey, sense, k, kWith);
     if (hit) return [{ curve: hit.curve, s: hit.s }];
-    return former?.keys.has(withKey) ? formerCrossing(group, former.arrangement(), key, withKey, end) : [];
+    return former && placesFormer(former, key, withKey)
+      ? formerCrossing(group, former.arrangement(), key, withKey, end)
+      : [];
   }
   if ('extremity' in end) {
     const live = group.find((g) => g.source.anchors.kind === 'extremities');
@@ -57,10 +63,15 @@ function locate(arrangement: Arrangement, key: string, end: UseEnd, former?: For
   return locatePoint(group, end.point.id);
 }
 
+function placesFormer(former: FormerCrossings, key: string, withKey: string): boolean {
+  if (!former.keys.has(key) && !former.keys.has(withKey)) return false;
+  return former.bounding === null || former.bounding.has(key);
+}
+
 /**
  * Where a crossing the command took away lay, on the same live curve as it is
- * now, by its arc length from the curve's start then; the curve is the one with
- * the same key and end points.
+ * now, at the same fraction of its length from its start as then; the curve is
+ * the one with the same key and end points.
  */
 function formerCrossing(
   group: readonly LiveCurve[],
@@ -72,9 +83,11 @@ function formerCrossing(
   const { sense, k, kWith } = end.cross;
   const hit = before.crossing(key, withKey, sense, k, kWith);
   if (!hit) return [];
-  const anchors = canonicalize(at(before.curves, hit.curve).source.anchors);
+  const then = at(before.curves, hit.curve);
+  const anchors = canonicalize(then.source.anchors);
   const live = group.find((g) => canonicalize(g.source.anchors) === anchors);
-  return live ? [{ curve: live.index, s: Math.min(hit.s, live.curve.length) }] : [];
+  if (!live || !(then.curve.length > 0)) return [];
+  return [{ curve: live.index, s: Math.min(1, hit.s / then.curve.length) * live.curve.length }];
 }
 
 /** Where a sketch point lies on the live curves that own it; a point not theirs does not exist. */

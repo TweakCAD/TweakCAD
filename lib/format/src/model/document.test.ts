@@ -639,6 +639,27 @@ describe('attributes, sets and names', () => {
     expect(result.diagnostics.map((d) => d.code)).not.toContain('unknown-key');
   });
 
+  it("reads an attribute's defaults: the colour or name it clears on its target, never one it also sets", () => {
+    const clearing = (n: number, defaults: unknown, properties: Json = {}) => ({ ...attr(n, properties), defaults });
+    const ok = read(doc({}, { attributes: [clearing(1, { set: ['color', 'name'] })] }));
+    expect(ok.diagnostics.filter((d) => d.severity !== 'ignore')).toEqual([]);
+    expect(codes(read(doc({}, { attributes: [clearing(1, { set: [] })] })), 'refuse')).toEqual([
+      'bad-value /parts/0/attributes/0/defaults',
+    ]);
+    expect(
+      codes(read(doc({}, { attributes: [clearing(1, { set: ['color'] }, { color: val('"#ff0000"') })] })), 'refuse'),
+    ).toEqual(['bad-value /parts/0/attributes/0/defaults/set/0']);
+    // A property with no default here is kept and skipped.
+    const other = read(doc({}, { attributes: [clearing(1, { set: ['visible'] })] }));
+    expect(other.refused).toBe(false);
+    expect(codes(other, 'ignore')).toEqual(['bad-value /parts/0/attributes/0/defaults/set/0']);
+    // Cleared by one attribute and set by another on the same target is set twice.
+    const twice = read(
+      doc({}, { attributes: [attr(1, { color: val('"#ff0000"') }), clearing(2, { set: ['color'] })] }),
+    );
+    expect(codes(twice, 'refuse')).toEqual(['bad-value /parts/0/attributes/1/defaults']);
+  });
+
   it('refuses selection-set members out of canonical order', () => {
     const a = { standard: { name: 'xy' } };
     const b = { standard: { name: 'xz' } };

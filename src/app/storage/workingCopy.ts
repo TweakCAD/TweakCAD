@@ -34,6 +34,12 @@ export interface WorkingCopyRecord {
   /** ISO time of the write. */
   updatedAt: string;
   storage: StorageSnapshot;
+  /**
+   * Whether the text holds changes Save has not written to the document's
+   * file or project. Absent in records written before it was kept: taken as
+   * changed.
+   */
+  edited?: boolean;
 }
 
 export interface WorkingCopyStore {

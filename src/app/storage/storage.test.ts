@@ -258,6 +258,81 @@ describe('DocumentSession and the working copy', () => {
     await autosave.flushNow();
     expect(writes).not.toHaveBeenCalled();
   });
+
+  /** Opens `file` from `disk`, edits it unless `edit` is false, and boots again from the working copy, as after a closed tab. */
+  async function restored(disk: FakeDisk, file: string, edit = true) {
+    const store = new MemoryWorkingCopy();
+    const first = new Editor(newDocument({ ids, name: 'a' }));
+    const autosave = new Autosave(first, store, null, { kind: 'unsaved' }, { debounceMs: 10, mintId: () => 'doc_1' });
+    autosave.attach();
+    const session = new DocumentSession({ editor: first, disk, autosave, ids, newName: name });
+    disk.nextOpen = file;
+    await session.open();
+    if (edit) first.dispatch({ type: 'renameDocument', name: 'Kept work' });
+    await vi.advanceTimersByTimeAsync(20);
+    const boot = await bootDocument({ workingCopy: store, localId: null, reset: false, ids, name });
+    const editor = new Editor(boot.doc);
+    const again = new Autosave(editor, store, boot.localId, boot.storage, { debounceMs: 10, mintId: () => 'doc_2' });
+    again.attach();
+    const reopened = new DocumentSession({
+      editor,
+      disk,
+      autosave: again,
+      ids,
+      newName: name,
+      storage: boot.session,
+      ...(boot.edited ? { edited: true } : {}),
+    });
+    return { store, editor, session: reopened, autosave: again };
+  }
+
+  it('keeps restored work that its file lacks: Open asks first, and Re-open original attaches the file and keeps the work', async () => {
+    const disk = new FakeDisk();
+    disk.files.set('plate.cadjson', plateText());
+    const { store, editor, session, autosave } = await restored(disk, 'plate.cadjson');
+    expect(store.records.get('doc_1')?.edited).toBe(true);
+    expect((editor.document.metadata as { name: string }).name).toBe('Kept work');
+    expect(session.storage).toEqual({ kind: 'disk', handle: null, filename: 'plate.cadjson' });
+    // The work is in no file: New and Open ask before replacing it.
+    expect(session.asksBeforeReplacing()).toBe(true);
+
+    // Re-open original, picking the file: no question, the work stays, and Save writes it back.
+    const asked = vi.fn(() => Promise.resolve(false));
+    expect(await session.reopenOriginal(asked)).toEqual({ ok: true, attached: true });
+    expect(asked).not.toHaveBeenCalled();
+    expect((editor.document.metadata as { name: string }).name).toBe('Kept work');
+    expect(session.storage).toMatchObject({ kind: 'disk', filename: 'plate.cadjson' });
+    expect(session.storage.kind === 'disk' && session.storage.handle).toBeTruthy();
+    expect(session.asksBeforeReplacing()).toBe(true);
+    expect(await session.save()).toEqual({ ok: true });
+    expect(disk.files.get('plate.cadjson')).toBe(editor.save());
+    await autosave.flushNow();
+    expect(store.records.get('doc_1')?.edited).toBe(false);
+    expect(session.asksBeforeReplacing()).toBe(false);
+  });
+
+  it('opens another file picked from Re-open original only once replacing the restored work is agreed', async () => {
+    const disk = new FakeDisk();
+    disk.files.set('plate.cadjson', plateText());
+    disk.files.set('other.cadjson', new Editor(newDocument({ ids, name: 'Other' })).save());
+    const { editor, session } = await restored(disk, 'plate.cadjson');
+    disk.nextOpen = 'other.cadjson';
+    expect(await session.reopenOriginal(() => Promise.resolve(false))).toEqual({ ok: 'cancelled' });
+    expect((editor.document.metadata as { name: string }).name).toBe('Kept work');
+    expect(await session.reopenOriginal(() => Promise.resolve(true))).toEqual({ ok: true });
+    expect((editor.document.metadata as { name: string }).name).toBe('Other');
+  });
+
+  it('restores work saved to its file as unedited, and attaching that file leaves it so', async () => {
+    const disk = new FakeDisk();
+    disk.files.set('plate.cadjson', plateText());
+    const { store, session } = await restored(disk, 'plate.cadjson', false);
+    expect(store.records.get('doc_1')?.edited).toBe(false);
+    expect(session.asksBeforeReplacing()).toBe(false);
+    disk.nextOpen = 'plate.cadjson';
+    expect(await session.reopenOriginal(() => Promise.resolve(false))).toEqual({ ok: true, attached: true });
+    expect(session.asksBeforeReplacing()).toBe(false);
+  });
 });
 
 describe('DocumentSession', () => {

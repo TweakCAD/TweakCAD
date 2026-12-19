@@ -251,6 +251,10 @@ export const structureHandlers: Handlers<
       mergeNames(ctx, c.names);
       if (c.target !== undefined) row.target = c.target;
       mergeFields(objectAt(row, ['properties']), c.set, c.unset, []);
+      if (c.defaults !== undefined) {
+        if (c.defaults.length === 0) delete row.defaults;
+        else row.defaults = { set: [...new Set(c.defaults)].sort() };
+      }
     },
   },
 
