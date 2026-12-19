@@ -1907,8 +1907,8 @@ describe('releasing shapes', { timeout: 60_000 }, () => {
 });
 
 describe('volumes measured once', { timeout: 60_000 }, () => {
-  it("lets a preview of a cut take the body's volume from the build before it", () => {
-    // A square with a hole cut through it: the cut measures the body it leaves, to tell that it took some away.
+  it('lets a preview of a cut measure no volume: its history tells that it took some away', () => {
+    // A square with a hole cut through it.
     const d = new DocBuilder();
     const square = d.sketch('xy', (x) => x.rect(0, 0, 20, 20));
     d.extrude({ sketch: square.feature, profiles: [square.region([1, 1])], sides: [{ distance: '10 mm' }] });
@@ -1926,7 +1926,7 @@ describe('volumes measured once', { timeout: 60_000 }, () => {
     } finally {
       k.getVolume = own;
     }
-    // Only the cut's result is measured, to tell that the cut took some away.
-    expect(measured).toBe(1);
+    // The cut's history shows the tool's faces left in the body, which tells that it took some away.
+    expect(measured).toBe(0);
   });
 });
