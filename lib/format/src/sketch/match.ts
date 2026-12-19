@@ -162,22 +162,25 @@ function namePiece(
   return { region, sides, dividers, paused };
 }
 
+/** Per stored row, where a fate command places the crossings it took away; absent at a solve. */
+export type FormerOf = (row: RegionRow) => FormerCrossings | undefined;
+
 function layAll(
   arrangement: Arrangement,
-  rows: readonly { loop: readonly Use[]; holes: JsonSet<readonly Use[]> }[],
-  former?: FormerCrossings,
+  rows: readonly RegionRow[],
+  formerOf?: FormerOf,
 ): { stretches: Stretch[]; length: number }[] {
-  return rows.map((row) => layRegion(arrangement, row.loop, row.holes.set, former));
+  return rows.map((row) => layRegion(arrangement, row.loop, row.holes.set, formerOf?.(row)));
 }
 
 function assignRegions(
   detection: Detection,
   stored: readonly RegionRow[],
   ties: TieRule,
-  former?: FormerCrossings,
+  formerOf?: FormerOf,
 ): RegionMatching {
   const { arrangement, regions } = detection;
-  const laidStored = layAll(arrangement, stored, former);
+  const laidStored = layAll(arrangement, stored, formerOf);
   const laidDetected = regions.map((region) => layDetected(arrangement, region));
   const shared = shareLengths(arrangement, laidDetected, laidStored);
   const rows = assignRows(shared, ties);
@@ -225,10 +228,6 @@ export function matchRegions(detection: Detection, stored: readonly RegionRow[])
  * The same rule for a fate command, which must name a winner where lengths tie,
  * and places the crossings its own curves took away where they lay before it.
  */
-export function matchForFates(
-  detection: Detection,
-  stored: readonly RegionRow[],
-  former?: FormerCrossings,
-): RegionMatching {
-  return assignRegions(detection, stored, 'earliest', former);
+export function matchForFates(detection: Detection, stored: readonly RegionRow[], formerOf?: FormerOf): RegionMatching {
+  return assignRegions(detection, stored, 'earliest', formerOf);
 }

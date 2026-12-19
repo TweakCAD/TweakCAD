@@ -216,6 +216,45 @@ describe('merging back, given the sketch before the command', () => {
     expect(merged.retired.map((r) => [r.id, r.fate])).toEqual([[disc.id, { deleted: {} }]]);
   });
 
+  describe('a disc divided by a second circle, then drawn clear of it', () => {
+    const disc = (r = 10) => new SketchBuilder().circle('a', 0, 0, r);
+    // The picked disc, then divided by circle b: its pieces come from it.
+    const divided = () => {
+      const before = disc().circle('b', 12, 0, 6).build();
+      const table = write(tableFrom(disc().build()), before, [drawn('b')]);
+      expect(table.regions.map((r) => r.id)).toEqual(['n0', 'n1']);
+      return { before, table };
+    };
+    const largerPiece = (before: SolvedSketch, table: RegionTable): RegionRow => {
+      const detected = detectRegions(before).regions;
+      const same = (d: (typeof detected)[number], row: RegionRow) =>
+        JSON.stringify(d.loop) === JSON.stringify(row.loop);
+      const area = (row: RegionRow) => detected.find((d) => same(d, row))?.area ?? 0;
+      return [...table.regions].sort((x, y) => area(y) - area(x))[0]!;
+    };
+
+    it('merges back into the disc when the disc itself shrinks, and never follows the circle that divided it', () => {
+      const { before, table } = divided();
+      const after = disc(5).circle('b', 12, 0, 6).build();
+      const merged = withBefore(table, before, after, [drawn('a')]);
+      const wide = largerPiece(before, table);
+      expect(merged.regions.map((r) => r.id)).toEqual([wide.id]);
+      expect(merged.regions[0]!.loop).toEqual([{ closed: { curve: drawn('a') } }]);
+      const narrow = table.regions.find((r) => r !== wide)!;
+      expect(merged.retired.slice(-1).map((r) => [r.id, r.fate])).toEqual([
+        [narrow.id, { merged: { into: { id: wide.id } } }],
+      ]);
+    });
+
+    it('merges back into the disc when the dividing circle moves away', () => {
+      const { before, table } = divided();
+      const after = disc().circle('b', 30, 0, 6).build();
+      const merged = withBefore(table, before, after, [drawn('b')]);
+      expect(merged.regions.map((r) => r.id)).toEqual([largerPiece(before, table).id]);
+      expect(merged.regions[0]!.loop).toEqual([{ closed: { curve: drawn('a') } }]);
+    });
+  });
+
   it('measures nothing more at a solve, where a crossing a value took away still counts nothing', () => {
     const table = tableFrom(across().build());
     const whole = detectRegions(new SketchBuilder().circle('c', 0, 0, 10).build());
