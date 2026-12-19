@@ -527,7 +527,21 @@ export interface SolveOptions {
    * adding constraints asks for the curves it had before the edit.
    */
   keepSizes?: ReadonlySet<string>;
+  /**
+   * Where a first solve pulls points and radii, as far as the constraints let
+   * them (`solveAt`): a drag pulls the dragged points toward the pointer, or
+   * a circle's or arc's radius to the pointer's distance from its centre.
+   */
+  pull?: SolvePull;
 }
+
+/** Positions for points and radii for round curves, by row id, that a solve pulls toward. */
+export interface SolvePull {
+  points?: ReadonlyMap<string, P2>;
+  radii?: ReadonlyMap<string, number>;
+}
+
+type Pass = 'plain' | 'ellipses' | 'sizes' | 'pull';
 
 export function solveSketchPositions(
   inputs: Json,
@@ -537,7 +551,7 @@ export function solveSketchPositions(
   options: SolveOptions = {},
 ): SolvedPositions {
   const moved = solverSystemSize(inputs) > MAX_SOLVER_SYSTEM_SIZE ? [] : movedDimensions(inputs, values);
-  if (!moved || moved.length === 0) return solveAt(inputs, values, gcs, externals, new Map(), options.keepSizes);
+  if (!moved || moved.length === 0) return solveAt(inputs, values, gcs, externals, new Map(), options);
   // A signed dimension passing through zero turns what it measures round on purpose.
   if (moved.some((m) => SIGNED.has(kindOf(inputs, m.id)) && m.from * m.to < 0))
     return solveAt(inputs, values, gcs, externals);
@@ -583,7 +597,10 @@ function kindOf(inputs: Json, id: string): string {
  * an ellipse or elliptical arc in it, a first solve holds each one's turn and
  * minor radius as the solver's lower-priority wishes, so a constraint that
  * moves its centre carries it along unturned rather than turning it about its
- * major end. The solve proper starts from there.
+ * major end. With `pull`, that first solve also pulls the points and radii
+ * it names, as wishes too, so they go as far toward their positions as the
+ * constraints let them while every curve keeps the way round it has. The
+ * solve proper starts from there.
  */
 function solveAt(
   inputs: Json,
@@ -591,18 +608,20 @@ function solveAt(
   gcs: GcsWrapper,
   externals: readonly ExternalCurve[] = [],
   overrides: ReadonlyMap<string, number> = new Map(),
-  keepSizes: ReadonlySet<string> = new Set(),
+  options: SolveOptions = {},
 ): SolvedPositions {
   let start = inputs;
-  const firstSolve = (pass: 'sizes' | 'ellipses') => {
+  const firstSolve = (pass: Exclude<Pass, 'plain'>) => {
     try {
-      start = placed(start, solveOnce(start, values, gcs, externals, overrides, pass, keepSizes));
+      start = placed(start, solveOnce(start, values, gcs, externals, overrides, pass, options));
     } catch (e) {
       if (!(e instanceof SketchSolvePause)) throw e;
     }
   };
-  if (keepSizes.size > 0) firstSolve('sizes');
-  if ((inputs.curves as Json[]).some((c) => ELLIPTIC.includes(c.kind as string))) firstSolve('ellipses');
+  if (options.keepSizes && options.keepSizes.size > 0) firstSolve('sizes');
+  const { pull } = options;
+  if ((pull?.points?.size ?? 0) + (pull?.radii?.size ?? 0) > 0) firstSolve('pull');
+  else if ((inputs.curves as Json[]).some((c) => ELLIPTIC.includes(c.kind as string))) firstSolve('ellipses');
   return solveOnce(start, values, gcs, externals, overrides, 'plain');
 }
 
@@ -612,7 +631,9 @@ function solveAt(
  * `ellipses` adds each ellipse's turn and minor radius at their stored values
  * as temporary constraints, which the solver meets only as far as the others
  * let it; `sizes` holds the length of each line and the radius of each circle
- * and arc in `keepSizes` at their stored values.
+ * and arc in `keepSizes` at their stored values. `pull` adds the ellipses'
+ * wishes and the pulled points' and radii's positions as temporary constraints
+ * too, and is taken when the solver gets only as near them as it can.
  */
 function solveOnce(
   inputs: Json,
@@ -620,9 +641,10 @@ function solveOnce(
   gcs: GcsWrapper,
   externals: readonly ExternalCurve[],
   overrides: ReadonlyMap<string, number>,
-  pass: 'plain' | 'ellipses' | 'sizes',
-  keepSizes: ReadonlySet<string> = new Set(),
+  pass: Pass,
+  options: SolveOptions = {},
 ): SolvedPositions {
+  const keepSizes = options.keepSizes ?? new Set<string>();
   gcs.clear_data();
   // Too big to solve: it stays as stored, rather than the solver being lost.
   if (solverSystemSize(inputs) > MAX_SOLVER_SYSTEM_SIZE) {
@@ -888,16 +910,20 @@ function solveOnce(
             push({ type: 'arc_of_ellipse_rules', id: `${id}:rules`, a_id: id });
           }
         }
-        if (pass === 'ellipses') {
+        // A pull on the major end alone turns the ellipse on purpose, so its turn is held only otherwise.
+        const pulled = options.pull?.points;
+        const turned = pulled?.has(row.majorEnd as string) === true && pulled.has(row.center as string) !== true;
+        if (pass === 'ellipses' || pass === 'pull') {
           const turn = Math.atan2(u[1], u[0]);
-          push({
-            type: 'p2p_angle',
-            id: `${id}:holdTurn`,
-            p1_id: row.center as string,
-            p2_id: row.majorEnd as string,
-            angle: turn,
-            temporary: true,
-          });
+          if (!turned)
+            push({
+              type: 'p2p_angle',
+              id: `${id}:holdTurn`,
+              p1_id: row.center as string,
+              p2_id: row.majorEnd as string,
+              angle: turn,
+              temporary: true,
+            });
           push({
             type: 'equal',
             id: `${id}:holdMinor`,
@@ -1394,7 +1420,23 @@ function solveOnce(
     const minor = minorDims.get(ellipse) ?? (curves.get(ellipse)?.row.minorRadius as number);
     if (major < minor - 1e-9 * Math.max(1, minor)) throw new SketchSolvePause(MAJOR_SHORTER);
   }
-  if (pass !== 'plain') {
+  if (pass === 'pull') {
+    for (const [id, [x, y]] of options.pull?.points ?? []) {
+      if (!own.has(id) || held.has(id)) continue;
+      push({ type: 'equal', id: `${id}:pullX`, param1: { o_id: id, prop: 'x' }, param2: x, temporary: true });
+      push({ type: 'equal', id: `${id}:pullY`, param1: { o_id: id, prop: 'y' }, param2: y, temporary: true });
+    }
+    for (const [id, r] of options.pull?.radii ?? []) {
+      const c = curves.get(id);
+      if (!c || !ROUND.includes(c.kind) || boundArcs.has(id)) continue;
+      push({ type: 'equal', id: `${id}:pullR`, param1: { o_id: id, prop: 'radius' }, param2: r, temporary: true });
+    }
+    // The pulled positions are wishes: a start that gets only as near them as the constraints let it is taken.
+    const status = gcs.solve(Algorithm.DogLeg);
+    if (status !== SolveStatus.Success && status !== SolveStatus.Converged)
+      throw new SketchSolvePause('no pulled start');
+    gcs.apply_solution();
+  } else if (pass !== 'plain') {
     // Only a start that meets every constraint is taken: one held wishes left unmet (the solve merely converged)
     // would carry its unmet values into the solve proper, a blocked curve's among them.
     if (gcs.solve(Algorithm.DogLeg) !== SolveStatus.Success) throw new SketchSolvePause('no held start');
