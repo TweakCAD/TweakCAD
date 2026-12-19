@@ -10,8 +10,11 @@ import {
   componentsOf,
   duplicateDerive,
   freshInputs,
+  menuSelect,
   withRange,
 } from './browserActions';
+import { createAppStore } from './appState';
+import { createSelectionStore } from './selection';
 import { buildDerive, newDeriveForm } from './assembly/derive';
 import type { FeatureRow } from './features';
 import { ValueSlots, newTarget, writeFeature } from './modeling/feature';
@@ -168,6 +171,28 @@ describe('body rows clicked with Shift or Ctrl', () => {
       { key: 2 },
       { key: 3 },
     ]);
+  });
+});
+
+describe('a right-click on a browser row', () => {
+  it('selects the row its menu opens on', () => {
+    const services = { app: createAppStore(), selection: createSelectionStore() };
+    services.selection.setState({ items: [{ key: 3 }] });
+    menuSelect(services, { key: 7 });
+    expect(services.selection.getState().items).toEqual([{ key: 7 }]);
+    menuSelect(services, { feature: 'feat_a' });
+    expect(services.selection.getState().items).toEqual([{ feature: 'feat_a' }]);
+  });
+
+  it("leaves an open panel's picks as they are, and gives the panel nothing", () => {
+    const services = { app: createAppStore(), selection: createSelectionStore() };
+    const taken: unknown[] = [];
+    services.app.setState({ treeClicks: (item) => taken.push(item) });
+    services.selection.setState({ items: [{ feature: 'feat_peg' }] });
+    menuSelect(services, { key: 7 });
+    menuSelect(services, { feature: 'feat_disc' });
+    expect(services.selection.getState().items).toEqual([{ feature: 'feat_peg' }]);
+    expect(taken).toEqual([]);
   });
 });
 

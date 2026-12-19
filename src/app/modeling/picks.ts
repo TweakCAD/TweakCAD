@@ -32,6 +32,29 @@ export function inOtherPart(item: SelectionItem | null): boolean {
 /** Why a feature cannot take another part's geometry where it would change it (9.1). */
 export const OWN_GEOMETRY = 'Pick geometry of the part being edited';
 
+/** What an axis slot takes from the model (7.3 Axis `along`), as its hint says. */
+export const AXIS_GEOMETRY = 'Pick a straight or circular edge, a cylindrical face, a sketch line or an axis';
+
+/**
+ * Whether a model edge or face gives an axis (7.3 Axis `along`): a straight
+ * edge its line, a circular edge or a cylindrical, conical or toroidal face
+ * its axis.
+ */
+export function givesAxis(kind: string, measures: Measures | undefined): boolean {
+  if (kind === 'edge') return measures?.curve === 'line' || measures?.curve === 'circle';
+  if (kind === 'face')
+    return measures?.surface === 'cylinder' || measures?.surface === 'cone' || measures?.surface === 'torus';
+  return false;
+}
+
+/** Why a click cannot be an axis: a model edge or face that gives none; null for one that does, and for anything else. */
+export async function noAxis(services: AppServices, item: SelectionItem): Promise<string | null> {
+  if (!('key' in item)) return null;
+  const p = await services.client.properties(item.key);
+  if (!p || (p.kind !== 'edge' && p.kind !== 'face')) return null;
+  return givesAxis(p.kind, p.measures) ? null : AXIS_GEOMETRY;
+}
+
 /**
  * The matrix taking an item's own part frame into the frame the scene
  * shows: for another instance while a part is edited in context, its

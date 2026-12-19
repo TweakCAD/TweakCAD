@@ -314,6 +314,8 @@ export interface BrowserTreeProps {
   onSelectDatum: (name: StandardDatum, additive: boolean) => void;
   onSelectFeature: (feature: string, additive: boolean) => void;
   onSelectBody: (key: number, additive: boolean) => void;
+  /** A right-click on a feature or body row, before its menu opens: the row to select, if anything is selected. */
+  onMenuSelect: (item: { feature: string } | { key: number }) => void;
   /** A Shift-click on a body row: the rows from the one clicked last to this one. */
   onSelectBodies?: (keys: number[]) => void;
   onFeatureAction: (action: FeatureAction, feature: string) => void;
@@ -866,7 +868,7 @@ export function BrowserTree(props: BrowserTreeProps) {
                   })}
               onContextMenu={(e) => {
                 e.preventDefault();
-                props.onSelectFeature(row.id, false);
+                props.onMenuSelect({ feature: row.id });
                 const index = part.features.findIndex((f) => f.id === row.id);
                 openMenu(row.id, featureMenu(row, index, part.features.length, part.rollbackIndex), e);
               }}
@@ -897,7 +899,7 @@ export function BrowserTree(props: BrowserTreeProps) {
                 onRename={(name) => renamed(row, name)}
                 onContextMenu={(e) => {
                   e.preventDefault();
-                  props.onSelectFeature(row.id, false);
+                  props.onMenuSelect({ feature: row.id });
                   const index = part.features.findIndex((f) => f.id === row.id);
                   openMenu(row.id, featureMenu(row, index, part.features.length, part.rollbackIndex), e);
                 }}
@@ -943,7 +945,7 @@ export function BrowserTree(props: BrowserTreeProps) {
                 onRename={(name) => renamed(row, name)}
                 onContextMenu={(e) => {
                   e.preventDefault();
-                  props.onSelectFeature(row.id, false);
+                  props.onMenuSelect({ feature: row.id });
                   const index = part.features.findIndex((f) => f.id === row.id);
                   openMenu(row.id, featureMenu(row, index, part.features.length, part.rollbackIndex), e);
                 }}
@@ -1052,7 +1054,7 @@ export function BrowserTree(props: BrowserTreeProps) {
                   // A row in the selection keeps it, and the menu acts on all of it; another row becomes the selection.
                   const partKeys = part.bodies.flatMap(keysOf);
                   const on = contextBodies(props.selectedKeys, partKeys, b.key);
-                  if (!on.keep) props.onSelectBody(b.key, false);
+                  if (!on.keep) props.onMenuSelect({ key: b.key });
                   // Everything a body's menu offers writes to the document.
                   if (!readOnly)
                     setBodyMenu({

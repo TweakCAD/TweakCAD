@@ -59,7 +59,17 @@ import { kindOf, pickFor, planarFrame } from './picks';
 import { SnapMarker } from './snapMarker';
 import { ThreadSizeRows } from './ThreadSizeRows';
 import { HANDS, INTERNAL_CLASSES, mmOf } from './thread';
-import { keysOf, useClicks, useFeaturePanel, usePicking, useShownPicks, type PanelSpec } from './usePanel';
+import { select } from '../selection';
+import { TARGET_PICKING, TargetBodies, toggleTarget } from './TargetBodies';
+import {
+  keysOf,
+  useClicks,
+  useFeaturePanel,
+  usePicking,
+  useShownPicks,
+  useTreeClicks,
+  type PanelSpec,
+} from './usePanel';
 import { T } from '../theme/tokens';
 import { H } from '../theme/hues';
 
@@ -98,13 +108,32 @@ export function HolePanel(props: PanelProps) {
   const [hint, setHint] = useState<string | null>(null);
   // The position edges clicked next measure; the last one placed unless another is chosen.
   const [active, setActive] = useState<string | null>(null);
-  usePicking(services, { kinds: ['face', 'edge'], standardPlanes: false });
+  // Clicks place the hole, or, with the target list armed, pick the bodies it cuts.
+  const [armed, setArmed] = useState<'place' | 'targets'>('place');
+  usePicking(services, armed === 'targets' ? TARGET_PICKING : { kinds: ['face', 'edge'], standardPlanes: false });
   const edgeRefs = (panel?.form.positions ?? []).flatMap((p) => (p.from ?? []).map((f) => f.edge.reference));
+  const targetRefs = (panel?.form.targets ?? []).map((t) => t.reference);
   useShownPicks(
     services,
     panel?.target.part ?? null,
-    panel?.form.face ? [panel.form.face.reference, ...edgeRefs] : edgeRefs,
+    panel?.form.face ? [panel.form.face.reference, ...edgeRefs, ...targetRefs] : [...edgeRefs, ...targetRefs],
   );
+  /** The body a click or a browser row lands on, toggled in the targets (only added with `add`). */
+  const pickTarget = (item: SelectionItem, add = false) => {
+    if (!panel) return;
+    void toggleTarget(services, panel.target, item, add).then((r) => {
+      if ('hint' in r) setHint(r.hint);
+      else {
+        setHint(null);
+        panel.update((f) => ({ targets: r.toggle(f.targets), targetsChanged: true }));
+      }
+    });
+  };
+  // A body row of the browser is a target while the list is armed; otherwise a browser click selects, as with no panel.
+  useTreeClicks(services, (item, add) => {
+    if (armed === 'targets' && 'key' in item) pickTarget(item, add);
+    else select(services.selection, item, add);
+  });
 
   // The placement frame of each face asked about, for the display it was read from.
   const frames = useRef(new Map<string, Promise<FrameDisplay | null>>());
@@ -278,6 +307,10 @@ export function HolePanel(props: PanelProps) {
     (item, e) => {
       hideMarker();
       if (!panel || !viewport || !item || !('key' in item)) return;
+      if (armed === 'targets') {
+        pickTarget(item);
+        return;
+      }
       if (kindOf(services.display.getState().display, item) === 'edge') {
         void clickOnEdge(item);
         return;
@@ -360,7 +393,8 @@ export function HolePanel(props: PanelProps) {
         label="Face"
         single
         items={form.face ? [form.face] : form.keptPlacement ? [{ label: 'Placement frame' }] : []}
-        armed
+        armed={armed === 'place'}
+        onArm={() => setArmed('place')}
         onRemove={() => set(removeFace())}
         empty="Click a flat face where the hole goes"
       />
@@ -580,6 +614,15 @@ export function HolePanel(props: PanelProps) {
           )}
         </>
       )}
+      <TargetBodies
+        targets={form.targets}
+        leftOut={
+          panel.target.base !== undefined && !form.targetsChanged ? form.leftOut.map((b) => b.label) : panel.leftOut
+        }
+        armed={armed === 'targets'}
+        onArm={() => setArmed('targets')}
+        onChange={(targets) => set({ targets, targetsChanged: true })}
+      />
       <ErrorLine message={panel.error} />
       <Actions onCancel={close} onOk={panel.confirm} blocked={panel.blocked} />
     </PanelCard>
