@@ -1,9 +1,10 @@
 /**
- * The tangent chain of an edge of a body, read from the body's exact
- * geometry: two edges continue each other when they share an end vertex
- * and leave it in opposite directions, within a degree. A chain is the
- * edges reached that way from one edge, as fillet and chamfer picking takes
- * them.
+ * Tangent chains on a body, read from its exact geometry. Two edges
+ * continue each other when they share an end vertex and leave it in
+ * opposite directions, within a degree; two faces do when they share an
+ * edge and their normals agree along it, within a degree. A chain is what
+ * is reached that way from one edge or face, as fillet and chamfer picking
+ * (edges) and shell picking (faces) take them.
  */
 import type { OcctKernel } from 'occt-wasm';
 import type { NamingAdapter } from '@tweakcad/kernel/src/namingAdapter.ts';
@@ -69,6 +70,60 @@ export function tangentChain(k: OcctKernel, adapter: NamingAdapter, body: ShapeR
         chain.push(other);
         queue.push(other);
       }
+    }
+  }
+  return chain;
+}
+
+/** Where along a shared edge two faces' normals are compared. */
+const ALONG = [0.25, 0.5, 0.75];
+
+/** The faces in `face`'s tangent chain on body `body`, `face` first. */
+export function tangentFaceChain(k: OcctKernel, adapter: NamingAdapter, body: ShapeRef, face: ShapeKey): ShapeKey[] {
+  const topology = adapter.topology(body);
+  const cos = Math.cos((TANGENT_DEGREES * Math.PI) / 180);
+  // The edges between two different faces, by face.
+  const across = new Map<ShapeKey, { edge: ShapeKey; other: ShapeKey }[]>();
+  for (const e of topology.edges) {
+    if (e.form !== 'normal' || e.faces.length !== 2) continue;
+    const [a, b] = [e.faces[0]?.face, e.faces[1]?.face] as [ShapeKey, ShapeKey];
+    if (a === b) continue;
+    across.set(a, [...(across.get(a) ?? []), { edge: e.edge, other: b }]);
+    across.set(b, [...(across.get(b) ?? []), { edge: e.edge, other: a }]);
+  }
+  const normalAt = (f: ShapeKey, at: V3): V3 | null => {
+    try {
+      const handle = adapter.handleOf(f);
+      const { u, v } = k.uvFromPoint(handle, { x: at[0], y: at[1], z: at[2] });
+      const n = k.surfaceNormal(handle, u, v);
+      const l = Math.hypot(n.x, n.y, n.z);
+      return l === 0 ? null : [n.x / l, n.y / l, n.z / l];
+    } catch {
+      return null;
+    }
+  };
+  /** Whether `a` and `b` meet smoothly all along `edge`. Either orientation counts: a face's normal may be read reversed. */
+  const smooth = (edge: ShapeKey, a: ShapeKey, b: ShapeKey): boolean => {
+    const range = adapter.edgeRange(edge);
+    if (!range) return false;
+    const handle = adapter.handleOf(edge);
+    return ALONG.every((t) => {
+      const p = k.curvePointAtParam(handle, range[0] + t * (range[1] - range[0]));
+      const at: V3 = [p.x, p.y, p.z];
+      const [na, nb] = [normalAt(a, at), normalAt(b, at)];
+      return na !== null && nb !== null && Math.abs(dot(na, nb)) >= cos;
+    });
+  };
+  const chain: ShapeKey[] = [face];
+  const seen = new Set<ShapeKey>([face]);
+  const queue: ShapeKey[] = [face];
+  while (queue.length > 0) {
+    const current = queue.shift() as ShapeKey;
+    for (const { edge, other } of across.get(current) ?? []) {
+      if (seen.has(other) || !smooth(edge, current, other)) continue;
+      seen.add(other);
+      chain.push(other);
+      queue.push(other);
     }
   }
   return chain;

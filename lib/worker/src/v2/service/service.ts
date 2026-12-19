@@ -72,7 +72,7 @@ import {
 import type { AssemblyNode, AssemblyResult } from '../assembly';
 import { emptyPart, variantsOf, documentOf } from '../variants';
 import { deriveSourceOf } from '../deriveRecords';
-import { tangentChain } from './tangentChain';
+import { tangentChain, tangentFaceChain } from './tangentChain';
 import { frameOf } from '../places';
 import { lift } from '../profiles';
 import { externalIntersections, externalProjection } from '../sketchExternal';
@@ -2221,12 +2221,12 @@ export class EvaluationService {
   }
 
   /**
-   * The edges in the tangent chain of a stored edge, in a part as it stands
-   * just before `scope.feature` (as `bodiesBefore` reads that state), the
-   * edge itself left out, each written against that state: what a fillet or
-   * chamfer picks with the edge, read on the body it is made on, never on a
-   * preview of it. Empty for a record that lands on no single edge there.
-   * Nothing is evaluated.
+   * The tangent chain of a stored edge or face, in a part as it stands just
+   * before `scope.feature` (as `bodiesBefore` reads that state), the edge or
+   * face itself left out, each written against that state: what a fillet or
+   * chamfer picks with an edge, or a shell with a face, read on the body the
+   * feature is made on, never on a preview of it. Empty for a record that
+   * lands on no single edge or face there. Nothing is evaluated.
    */
   tangentChainBefore(scope: BeforeScope, record: EntityRecord): PickedEntity[] {
     const { kernel: k, adapter } = this.ev;
@@ -2239,9 +2239,10 @@ export class EvaluationService {
     } catch {
       return [];
     }
-    const edge = found.outcome === 'same' && found.entities.length === 1 ? found.entities[0] : undefined;
-    if (!edge || edge.kind !== 'edge') return [];
-    return tangentChain(k, adapter, edge.body, edge.key)
+    const start = found.outcome === 'same' && found.entities.length === 1 ? found.entities[0] : undefined;
+    if (!start || (start.kind !== 'edge' && start.kind !== 'face')) return [];
+    const walk = start.kind === 'edge' ? tangentChain : tangentFaceChain;
+    return walk(k, adapter, start.body, start.key)
       .slice(1)
       .flatMap((key) => {
         const entity = state.get(key);
