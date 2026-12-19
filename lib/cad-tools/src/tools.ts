@@ -905,6 +905,9 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
         clearance: expr(
           'With `thread`: how much bigger across the thread and its drill are (mm), for printed parts. Default 0.',
         ),
+        targets: handles(
+          'Body handles the hole cuts (Objects To Cut). Default: every body in its way but those hidden.',
+        ),
       },
       required: ['face', 'positions', 'diameter'],
       additionalProperties: false,

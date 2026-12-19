@@ -1,5 +1,5 @@
 import { child } from './diagnostics';
-import { readExtent } from './extrude';
+import { readExtent, readTargetSet } from './extrude';
 import { registerFeatureType } from './features';
 import type { Json, Reader } from './reader';
 import { readReference } from './references';
@@ -11,12 +11,14 @@ import type { Scope, ValueIndex } from './values';
  * `core.hole` (appendix A), typeVersion 1. A position's optional `from`
  * lists one or two straight edges of the hole's face, each `{edge, d}`:
  * the position lies `d` from the edge's line, on the face's side of it.
+ * The optional `targets` names the bodies the hole cuts, as an operation's
+ * do; absent, it cuts every body in its way.
  */
 export function readHoleInputs(r: Reader, values: ValueIndex, inputs: Json, path: string, scope: Scope): void {
   const c: InputContext = { r, values, scope };
   const o = r.object(inputs, path, {
     required: ['placement', 'positions', 'kind', 'diameter', 'depth', 'tip', 'thread'],
-    optional: ['counterbore', 'countersink'],
+    optional: ['counterbore', 'countersink', 'targets'],
   });
   if (!o) return;
 
@@ -47,6 +49,8 @@ export function readHoleInputs(r: Reader, values: ValueIndex, inputs: Json, path
       }
     });
   }
+
+  if (o.targets !== undefined) readTargetSet(c, o.targets, child(path, 'targets'));
 
   value(c, o.kind, child(path, 'kind'), choice('simple', 'counterbore', 'countersink'));
   value(c, o.diameter, child(path, 'diameter'), LENGTH);

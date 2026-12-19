@@ -438,9 +438,11 @@ export async function featureHole(ctx: AiContext, args: Args): Promise<Json> {
     form.hand = oneOf(args, 'hand', ['right', 'left'], 'right');
     form.clearance = exprArg(args, 'clearance', 'mm', '0');
   }
+  if (args.targets !== undefined) form.targets = picks(ctx, args, 'targets', ['body']);
   const target = newTarget(editor, faceEntry.part, 'Hole');
   const r = (v: readonly number[]) => v.map((n) => Math.round(n * 1e6) / 1e6);
-  return write(ctx, target, 'core.hole', buildHole(editor.document, target, form, slots(editor)), 'Hole', {
+  const hidden = await hiddenBodiesBefore(ctx.services, target);
+  return write(ctx, target, 'core.hole', buildHole(editor.document, target, form, slots(editor), hidden), 'Hole', {
     frame: { origin: r(frame.origin), x: r(frame.x), y: r(frame.y), normal: r(frame.normal) },
   });
 }

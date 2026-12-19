@@ -10,7 +10,8 @@
  * optionally measured from one or two straight edges of the face (`from`):
  * each distance is from the edge's line, into the face.
  */
-import { isPlainObject } from '@tweakcad/format';
+import { isPlainObject, makeSet } from '@tweakcad/format';
+import type { PickedEntity } from '@tweakcad/worker/src/v2/service/types';
 import { bindExpression, withDefaultUnit, type Doc, type Json } from '@tweakcad/editor';
 import { ISO_METRIC, threadSize } from '@tweakcad/worker/src/v2/threadTable';
 import {
@@ -25,7 +26,9 @@ import {
   namesOf,
   fieldReader,
   LENGTH,
+  picksOf,
   sameReference,
+  targetsInput,
   type Built,
   type FeatureTarget,
   type PickedRef,
@@ -137,6 +140,12 @@ export interface HoleForm {
   hand: ThreadHand;
   /** How much bigger across the bore's thread is, and its drill (mm). */
   clearance: string;
+  /** The bodies picked for the hole to cut (Objects To Cut); none: every body but those hidden. */
+  targets: PickedRef[];
+  /** An edited hole's bodies left out (`targets.all.except`), as stored. */
+  leftOut: PickedRef[];
+  /** Whether the target list was changed in the panel; until it is, an edited hole keeps its `targets` as stored. */
+  targetsChanged: boolean;
 }
 
 export function newHoleForm(): HoleForm {
@@ -159,6 +168,9 @@ export function newHoleForm(): HoleForm {
     threadClass: '6H',
     hand: 'right',
     clearance: '0',
+    targets: [],
+    leftOut: [],
+    targetsChanged: false,
   };
 }
 
@@ -221,7 +233,37 @@ export function vectorText(parts: readonly string[]): string {
 
 const LENGTH_VECTOR = { type: 'vector', quantity: 'length' } as const;
 
-export function buildHole(doc: Doc, target: FeatureTarget, form: HoleForm, values: ValueSlots): Built {
+/**
+ * The hole's `targets` (appendix A), and the name entries they use: as
+ * stored for an edited hole whose list was not changed (absent stays
+ * absent); otherwise the bodies picked, or with none every body but those
+ * hidden when the panel opened (`hidden`), absent when none was.
+ */
+export function holeTargets(
+  form: HoleForm,
+  edited: boolean,
+  base: unknown,
+  hidden: readonly PickedEntity[],
+): { targets?: Json; names: Json } {
+  if (edited && !form.targetsChanged) {
+    const stored = at(base, 'targets');
+    return stored === undefined ? { names: {} } : { targets: structuredClone(stored as Json), names: {} };
+  }
+  if (form.targets.length > 0) return { targets: targetsInput(form.targets), names: namesOf(form.targets) };
+  if (hidden.length === 0) return { names: {} };
+  return {
+    targets: { all: { except: makeSet(hidden.map((h) => h.reference)) as unknown as Json } },
+    names: Object.assign({}, ...hidden.map((h) => h.names)) as Json,
+  };
+}
+
+export function buildHole(
+  doc: Doc,
+  target: FeatureTarget,
+  form: HoleForm,
+  values: ValueSlots,
+  hidden: readonly PickedEntity[] = [],
+): Built {
   if (!form.face && !form.keptPlacement) return needsPick('Pick a face to drill', 'face');
   if (form.positions.length === 0) return needsPick('Click on the face where the hole goes', 'positions');
   const len = (path: (string | number)[], text: string, field: string, label: string) =>
@@ -363,7 +405,9 @@ export function buildHole(doc: Doc, target: FeatureTarget, form: HoleForm, value
     );
     if (failed) return failed;
   } else inputs.thread = { none: {} };
-  return { ok: true, inputs, names: namesOf([form.face, ...edges]) };
+  const cut = holeTargets(form, target.base !== undefined, target.base, hidden);
+  if (cut.targets !== undefined) inputs.targets = cut.targets;
+  return { ok: true, inputs, names: { ...namesOf([form.face, ...edges]), ...cut.names } };
 }
 
 export function readHole(doc: Doc, _part: string, inputs: Json): HoleForm | null {
@@ -413,5 +457,8 @@ export function readHole(doc: Doc, _part: string, inputs: Json): HoleForm | null
     form.hand = handOf(read, thread.hand);
     form.clearance = clearanceText(thread);
   }
+  const targets = inputs.targets as Json | undefined;
+  if (targets && 'bodies' in targets) form.targets = picksOf(targets.bodies, 'Body');
+  else if (targets && 'all' in targets) form.leftOut = picksOf(at(targets, 'all', 'except'), 'Body');
   return form;
 }

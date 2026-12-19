@@ -57,8 +57,8 @@ export interface PanelSpec<F> {
   create(services: AppServices, part: string, request: PanelProps['request']): F;
   /** The form an existing feature reads back as, or null when this panel cannot show it. */
   read(doc: Doc, part: string, inputs: Json): F | null;
-  /** The inputs the form makes. */
-  build(doc: Doc, target: FeatureTarget, form: F, values: ValueSlots): Built;
+  /** The inputs the form makes; `hidden`, the bodies hidden just before the feature when the panel opened. */
+  build(doc: Doc, target: FeatureTarget, form: F, values: ValueSlots, hidden?: readonly PickedEntity[]): Built;
 }
 
 export interface FeaturePanel<F> {
@@ -141,7 +141,11 @@ export function useFeaturePanel<F>(
   const doc = useDocument(editor);
   useEffect(() => {
     if (!setup || form === null) return;
-    const built = leaveHiddenOut(editor.document, spec.build(editor.document, setup.target, form, values), hidden);
+    const built = leaveHiddenOut(
+      editor.document,
+      spec.build(editor.document, setup.target, form, values, hidden),
+      hidden,
+    );
     if (!built.ok) scheduler.setPreview(null);
     const timer = setTimeout(() => {
       if (!built.ok) {
@@ -186,7 +190,7 @@ export function useFeaturePanel<F>(
       if (!open.current) return;
       const built = leaveHiddenOut(
         editor.document,
-        spec.build(editor.document, setup.target, latest.current, values),
+        spec.build(editor.document, setup.target, latest.current, values, hidden),
         hidden,
       );
       if (!built.ok) {
