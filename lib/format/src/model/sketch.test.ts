@@ -146,6 +146,23 @@ describe('core.sketch', () => {
     expect(codes(read(withMode('sideways')), 'refuse')).toEqual([]);
   });
 
+  it("reads a frame's optional origin point beside its xAxis, and refuses a malformed one", () => {
+    const steered = (more: Json): Json => {
+      const s = rectangle();
+      Object.assign((s.frame as Json).attach as Json, more);
+      return s;
+    };
+    const origin = { at: { v: val('vector(40 mm, 0 mm, -2 mm)') } };
+    const xAxis = { vector: { v: val('vector(0.05 mm, 0 mm, 1 mm)'), reversed: val('false') } };
+    expect(codes(read(steered({ origin })), 'refuse')).toEqual([]);
+    expect(codes(read(steered({ origin, xAxis })), 'refuse')).toEqual([]);
+    expect(codes(read(steered({ origin: { at: {} } })), 'refuse')).toEqual([
+      'missing-field /frame/attach/origin/at/v',
+      'wrong-type /frame/attach/origin/at/v',
+    ]);
+    expect(codes(read(steered({ origin: val('vector(1 mm, 2 mm, 3 mm)') })), 'refuse').length).toBeGreaterThan(0);
+  });
+
   it('refuses a curve naming a point the sketch does not have', () => {
     const s = rectangle();
     (s.curves as Json[])[0]!.end = pt(9);

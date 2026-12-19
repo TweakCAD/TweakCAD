@@ -27,6 +27,7 @@ import {
   clickEdge,
   dropEdge,
   clickFace,
+  steerFrame,
   MAX_EDGES,
   fieldLength,
   newHoleForm,
@@ -166,7 +167,10 @@ export function HolePanel(props: PanelProps) {
       (i) => 'key' in i && i.instance === undefined,
     );
     const frame = item && 'key' in item ? await frameOf(item) : null;
-    return item && 'key' in item && frame ? { key: item.key, frame } : null;
+    // In the frame the hole is built in: steered by the frame its face had when it was clicked.
+    return item && 'key' in item && frame
+      ? { key: item.key, frame: steerFrame(frame, panel.latest.current.faceFrame) }
+      : null;
   };
   // A field's text in mm, as the feature evaluates it.
   const lengthOf = () =>
@@ -320,8 +324,8 @@ export function HolePanel(props: PanelProps) {
         return;
       }
       void (async () => {
-        const frame = await frameOf(item);
-        if (!frame) {
+        const fresh = await frameOf(item);
+        if (!fresh) {
           setHint('This face is not flat');
           return;
         }
@@ -330,6 +334,10 @@ export function HolePanel(props: PanelProps) {
           setHint('That face is made by this hole; pick another');
           return;
         }
+        // A position on the hole's own face is in the frame the hole is built in; a new face brings its frame as it is now.
+        const current = panel.latest.current;
+        const own = current.face !== null && sameReference(current.face.reference, picked.reference);
+        const frame = own ? steerFrame(fresh, current.faceFrame) : fresh;
         const hit = viewport.planePoint(e.clientX, e.clientY, frame);
         const at = hit
           ? snapOnFace(services.display.getState().display, item, frame, hit.uv, SNAP_PIXELS * hit.pixel).uv
@@ -342,7 +350,7 @@ export function HolePanel(props: PanelProps) {
           (await keysOf(services, panel.target.part, [stored.reference]).catch(() => [])).length === 0;
         setHint(null);
         setActive(position.id);
-        panel.update((f) => clickFace(f, picked, position, faceLost));
+        panel.update((f) => clickFace(f, picked, position, faceLost, fresh));
       })();
     },
     undefined,

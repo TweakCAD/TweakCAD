@@ -25,6 +25,7 @@ import {
   at,
   candidateFeature,
   editTarget,
+  exprText,
   newTarget,
   sameReference,
   ValueSlots,
@@ -33,7 +34,7 @@ import {
   type FeatureTarget,
   type PickedRef,
 } from './feature';
-import { buildHole, newHoleForm, readHole } from './hole';
+import { buildHole, newHoleForm, readHole, vectorParts } from './hole';
 import { buildLoft, newLoftForm, readLoft, sectionProfiles, withProfiles } from './loft';
 import { pickFor, placeOn, planarFrame, shownConstruction } from './picks';
 import { jointOriginCommand, newJointOriginForm } from './jointOrigin';
@@ -1721,6 +1722,48 @@ describe('the sketch plane picker', { timeout: 60_000 }, () => {
     );
     // The sketch lies on the plane 5 mm above XY.
     expect(shown?.frame.origin[2]).toBeCloseTo(5, 9);
+    s.dispose();
+  });
+
+  it("writes a sketch on a face with the face's origin and x as they are, and one on a plane without", async () => {
+    const { s } = await boot();
+    // A 40 × 30 block 20 tall with tapered sides: the +X side leans 3° off the part's x axis.
+    const d = new DocBuilder();
+    const block = d.sketch('xy', (x) => x.rect(0, 0, 40, 30));
+    d.extrude({
+      sketch: block.feature,
+      profiles: [block.region([1, 1])],
+      sides: [{ distance: '20 mm', taper: '3 deg' }],
+    });
+    s.editor.store.replace(d.document());
+    let display = await settled(s);
+    const part = ((s.editor.document.root as Json).part as Json).id as string;
+    const wall = { key: faceAt(display, part, [100, 15, 10], [-1, 0, 0]) };
+    const frame = await planarFrame(s, wall);
+    if (!frame) throw new Error('the wall is not flat');
+    expect(Math.abs(frame.x[2] as number)).toBeGreaterThan(0.99);
+    await sketchOn(s, wall);
+    const feature = (s.app.getState().mode as { feature: string }).feature;
+    const attach = ((findFeature(s.editor.document, feature)?.inputs as Json).frame as Json).attach as Json;
+    const numbers = (v: unknown) => (vectorParts(exprText(v)) ?? []).map((t) => Number.parseFloat(t));
+    numbers(((attach.origin as Json).at as Json).v).forEach((v, i) =>
+      expect(v).toBeCloseTo(frame.origin[i] as number, 5),
+    );
+    numbers(((attach.xAxis as Json).vector as Json).v).forEach((v, i) =>
+      expect(v).toBeCloseTo(frame.x[i] as number, 5),
+    );
+    // The sketch built on the face has that frame.
+    display = await settled(s);
+    const shown = display.definitions[display.parts[part] as number]?.sketches.find((k) => k.feature === feature);
+    shown?.frame.origin.forEach((v, i) => expect(v).toBeCloseTo(frame.origin[i] as number, 5));
+    shown?.frame.x.forEach((v, i) => expect(v).toBeCloseTo(frame.x[i] as number, 5));
+    // On a default plane, the plane's own frame: nothing is written.
+    s.app.setState({ mode: { kind: 'model' } });
+    await sketchOn(s, { standard: 'xz' });
+    const onPlane = (s.app.getState().mode as { feature: string }).feature;
+    const plain = ((findFeature(s.editor.document, onPlane)?.inputs as Json).frame as Json).attach as Json;
+    expect(plain).not.toHaveProperty('origin');
+    expect(plain).not.toHaveProperty('xAxis');
     s.dispose();
   });
 });

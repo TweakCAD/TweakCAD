@@ -11,6 +11,10 @@ export function literal(editor: Editor, text: string): Json {
   return { id: editor.newId('val'), def: { expr: { text, grammar: GRAMMAR, refs: {} } } };
 }
 
+/** A length vector's text from numbers in mm, to a nanometre. */
+export const mmVector = (v: readonly number[]): string =>
+  `vector(${[0, 1, 2].map((i) => `${Number((v[i] ?? 0).toFixed(6))} mm`).join(', ')})`;
+
 /**
  * A new top-level feature row (7.2) with its inputs. `suppressed` is the id
  * its Suppressed value takes; without it, a new id.

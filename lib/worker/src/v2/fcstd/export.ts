@@ -33,7 +33,7 @@ import {
   type SketchResult,
   type V3,
 } from '../context';
-import { axisOf, constructionOf, directionOf, faceFrameOf, frameOf, pointAt, sketchRowOf } from '../places';
+import { axisOf, constructionOf, directionOf, frameOf, holeFaceFrameOf, pointAt, sketchRowOf } from '../places';
 import { referenceFace, targetEdges } from '../blend';
 import { threadSpec } from '../builders/thread';
 import { ISO_METRIC, ISO_METRIC_SIZES, isoDesignations, threadSize } from '../threadTable';
@@ -769,7 +769,7 @@ class PartWriter {
     const frame =
       'frame' in placementInput
         ? frameOf(w, placementInput.frame as Json)
-        : faceFrameOf(w, placementInput.face as Json);
+        : holeFaceFrameOf(w, placementInput.face as Json, i.faceFrame as Json | undefined);
     const depth = i.depth as Json;
     if (!('distance' in depth) && !('throughAll' in depth)) return false;
     const thread =

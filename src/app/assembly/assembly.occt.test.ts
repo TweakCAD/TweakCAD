@@ -144,6 +144,19 @@ const stored = (s: AppServices, instance: string) =>
   (((assemblyOf(s.editor.document, asmOf(s)) as Json).instances as Json[]).find((r) => r.id === instance) as Json)
     .placement as Placement;
 
+/** `v` turned by the unit quaternion `q` ([x, y, z, w]). */
+function turn(q: readonly number[], v: readonly number[]): number[] {
+  const [x, y, z, w] = q as [number, number, number, number];
+  const [a, b, c] = v as [number, number, number];
+  const t = [2 * (y * c - z * b), 2 * (z * a - x * c), 2 * (x * b - y * a)] as [number, number, number];
+  return [
+    a + w * t[0] + (y * t[2] - z * t[1]),
+    b + w * t[1] + (z * t[0] - x * t[2]),
+    c + w * t[2] + (x * t[1] - y * t[0]),
+  ];
+}
+const conjugate = (q: readonly number[]) => [-(q[0] as number), -(q[1] as number), -(q[2] as number), q[3] as number];
+
 /** The face key of a part's definition hit by a ray. */
 function faceOf(
   d: Display,
@@ -752,6 +765,132 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
       const [x, y] = frame.rotation as number[];
       expect(Math.abs(1 - 2 * ((x as number) ** 2 + (y as number) ** 2))).toBeCloseTo(1, 6);
     }
+    s.dispose();
+  });
+
+  it("gives a thread's axis from its edges after a later feature rebuilds the body, in a tapped hole and on a shaft", async () => {
+    // A 30 � 20 � 20 block from x 0, a modelled M10 tapped hole 15 deep along +X from its x 0 face, then a plain �4 hole
+    // down Z at x 25: the second cut makes the thread's edges anew. A �10 shaft along Z with a modelled M10 thread,
+    // then a �16 head joined under it.
+    const d = new Docs(9);
+    const block = d.part('Block');
+    block.box('30 mm', '20 mm', '20 mm', [15, 0, 0]);
+    const drill = (frame: Json, at: string, diameter: string, depth: Json, thread: Json) =>
+      block.add(
+        d.feature('core.hole', {
+          placement: { frame },
+          positions: [{ id: d.id('hp'), at: { at: { v: d.val(at) } } }],
+          kind: d.val('"simple"'),
+          diameter: d.val(diameter),
+          depth,
+          tip: { flat: {} },
+          thread,
+        }),
+      );
+    const attach = (plane: string, top: number, flip: boolean) => ({
+      attach: {
+        support: [{ standard: { name: plane } }],
+        mode: d.val('"plane"'),
+        offset: d.placementValue([0, 0, top]),
+        flip: d.flag(flip),
+      },
+    });
+    drill(
+      attach('yz', 0, true),
+      'vector(0 mm, 0 mm, 0 mm)',
+      '10 mm',
+      { distance: { d: d.val('15 mm') } },
+      {
+        thread: {
+          standard: d.val('"ISO metric"'),
+          designation: d.val('"M10"'),
+          class: d.val('"6H"'),
+          modelled: d.flag(true),
+        },
+      },
+    );
+    drill(attach('xy', 10, false), 'vector(25 mm, 0 mm, 0 mm)', '4 mm', { throughAll: {} }, { none: {} });
+    const screw = d.part('Screw');
+    const cylinder = (radius: string, height: string, at: [number, number, number], op: string) =>
+      screw.add(
+        d.feature('core.primitive', {
+          shape: { cylinder: { radius: d.val(radius), height: d.val(height) } },
+          frame: d.fixedFrame(at),
+          operation: { op: d.val(op), targets: { all: {} }, keepTools: d.flag(false) },
+        }),
+      );
+    cylinder('5 mm', '20 mm', [0, 0, 0], '"new"');
+    const { services: s } = await bootApp({
+      client: client(),
+      workingCopy: new MemoryWorkingCopy(),
+      localId: null,
+      ids: seededIds(35),
+      name: () => 'threads',
+    });
+    s.editor.store.replace(d.document({ part: { id: block.id } }));
+    let shown = await settled(s);
+    const side = faceOf(shown, screw.id, [50, 0, 10], [-1, 0, 0]);
+    const picked = await s.pick({ key: side });
+    if (!picked || 'region' in picked) throw new Error('no side face');
+    const doc = structuredClone(s.editor.document) as Json;
+    const timeline = ((doc.parts as Json[]).find((p) => p.id === screw.id) as Json).timeline as Json[];
+    timeline.push(
+      d.feature('core.thread', {
+        faces: makeSet([picked.reference]),
+        standard: d.val('"ISO metric"'),
+        designation: d.val('"M10"'),
+        class: d.val('"6g"'),
+        modelled: d.flag(true),
+        length: { full: {} },
+      }),
+      d.feature('core.primitive', {
+        shape: { cylinder: { radius: d.val('8 mm'), height: d.val('4 mm') } },
+        frame: d.fixedFrame([0, 0, -12]),
+        operation: { op: d.val('"join"'), targets: { all: {} }, keepTools: d.flag(false) },
+      }),
+    );
+    s.editor.store.replace(doc);
+    shown = await settled(s);
+    expect(shown.pauses).toEqual([]);
+    const made = newAssemblyCommands(s.editor, 'Assembly 1', [block.id, screw.id]);
+    expect(await commitSolved(s, 'New Assembly', made.commands)).toEqual({ ok: true });
+    shown = await settled(s);
+    const { assembly } = made;
+
+    // Edges on each thread, shown as made by the feature after it; each gives the thread's axis.
+    const checked = new Set<string>();
+    for (const [part, index, axis, centre] of [
+      [block.id, 0, 0, [7.5, 0, 0]],
+      [screw.id, 1, 2, [0, 0, 0]],
+    ] as const) {
+      const definition = shown.parts[part] as number;
+      const last = ((partOf(s.editor.document, part) as Json).timeline as Json[]).at(-1)?.id;
+      for (const curve of ['freeform', 'line'] as const) {
+        let key: number | undefined;
+        for (const e of shown.entities) {
+          if (e?.kind !== 'edge' || !('definition' in e.scope) || e.scope.definition !== definition) continue;
+          if (e.feature !== last || (await s.client.properties(e.key))?.measures.curve !== curve) continue;
+          const names = (await s.pick({ key: e.key }))?.names as Json | undefined;
+          if (Object.values(names ?? {}).some((n) => String((n as Json).role).startsWith('flank'))) key = e.key;
+          if (key !== undefined) break;
+        }
+        if (key === undefined) throw new Error(`no ${curve} thread edge on ${part}`);
+        const end = await jointEnd(s, { key, instance: { assembly, index } }, 'Part:1');
+        if ('problem' in end) throw new Error(end.problem);
+        expect(end).toMatchObject({ mode: 'axis', label: 'Axis of Part:1' });
+        const [frame] = (await s.client.assemblyFrames?.(assembly, [endFrame(s.editor, end)])) ?? [];
+        if (!frame) throw new Error('the end does not resolve');
+        // In the part's own frame: on the thread's axis (the block's X axis, the shaft's Z axis), and along it.
+        const placed = placements(shown, assembly)[index] as Placement;
+        const back = (v: readonly number[]) => turn(conjugate(placed.rotation), v);
+        const at = back(frame.position.map((v, i) => v - (placed.position[i] as number)));
+        for (const i of [0, 1, 2]) if (i !== axis) expect(at[i]).toBeCloseTo(centre[i] as number, 6);
+        const z = back(turn(frame.rotation, [0, 0, 1]));
+        expect(Math.abs(z[axis] as number)).toBeCloseTo(1, 6);
+        checked.add(`${part}:${curve}`);
+      }
+    }
+    expect(checked.size).toBe(4);
     s.dispose();
   });
 

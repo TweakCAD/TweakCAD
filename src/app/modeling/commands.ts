@@ -16,6 +16,7 @@ import { isPickedRegion, type PickedReference } from '../picking';
 import { regionAt } from './profiles';
 import { PANEL_OF_TYPE } from './panelTypes';
 import { addSketch } from './sketch';
+import { kindOf, planarFrame } from './picks';
 
 export type Outcome = { ok: true } | { ok: false; message: string };
 
@@ -80,7 +81,9 @@ export async function sketchOn(
   const picked = await services.pick(item);
   if (!picked || isPickedRegion(picked))
     return warn('Sketch', 'That plane is no longer shown; pick it again.', 'sketch');
-  const added = addSketch(services.editor, part, picked as PickedReference);
+  // On a face, the frame it has now goes with the sketch, so the sketch follows the face as it tilts.
+  const frame = kindOf(services.display.getState().display, item) === 'face' ? await planarFrame(services, item) : null;
+  const added = addSketch(services.editor, part, picked as PickedReference, frame ?? undefined);
   if (!added.ok) return warn('Sketch', added.message, 'sketch');
   onAdded?.(added.feature);
   clearSelection(services.selection);

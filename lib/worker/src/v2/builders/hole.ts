@@ -30,7 +30,7 @@ import {
   type V3,
 } from '../context';
 import { madeHistory, runOperation, type Live, type Tool } from '../operation';
-import { entityOf, faceFrameOf, frameOf, pointAt } from '../places';
+import { entityOf, frameOf, holeFaceFrameOf, pointAt } from '../places';
 import { entitiesOf } from '../references';
 import { lift } from '../profiles';
 import { bodyOf, boreThread, cutThread, finishThreads, threadSpec } from './thread';
@@ -294,7 +294,7 @@ registerBuilder('core.hole', (ctx) => {
   const frame =
     'frame' in placement
       ? frameOf(ctx, placement.frame as Json)
-      : faceFrameOf(ctx, placement.face as Json, 'the hole face');
+      : holeFaceFrameOf(ctx, placement.face as Json, inputs.faceFrame as Json | undefined, 'the hole face');
   // A tapped hole is drilled with the standard's tap drill, bigger by the thread's clearance; `diameter` is not used.
   const drill = thread ? (thread.size.tapDrill + thread.clearance) / 2 : undefined;
   const shape = shapeOf(ctx, drill);
