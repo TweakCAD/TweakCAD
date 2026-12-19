@@ -34,6 +34,7 @@ import type {
 import { nameDocumentInUrl, newLocalId, rememberLocalIdInUrl } from '../storage/context.ts';
 import { UNTITLED } from '../storage/projectName.ts';
 import { createAppStore, type AppStore } from './appState';
+import { lockUnderPanel } from './panelLock';
 import { clearConsole } from './console';
 import { createDisplayStore, RebuildScheduler, type DisplayStore, type Evaluator } from './display/scheduler';
 import { watchdogTimer } from './display/watchdog';
@@ -270,6 +271,8 @@ export async function bootApp(o: BootAppOptions): Promise<BootedApp> {
   });
   // A revision's preview is read-only: no sketch, editing panel or dialog stays open over it.
   cleanups.push(followPreview({ session, app, selection }));
+  // Nothing is deleted from under an open panel.
+  cleanups.push(lockUnderPanel(editor, app));
 
   /** Waits until the newest document is shown; a change made while waiting starts another evaluate, which is waited for too. */
   const settled = async () => {
