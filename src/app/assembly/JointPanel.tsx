@@ -47,6 +47,7 @@ import {
   axisPlace,
   builtOffset,
   componentEnd,
+  defaultSlide,
   fitEnds,
   formDofs,
   joinsComponents,
@@ -95,6 +96,9 @@ const SLIDE_OPTIONS: { id: SlideAxis; label: string }[] = [
   { id: 'y', label: 'Y axis' },
   { id: 'z', label: 'Z axis' },
 ];
+
+/** The axes of the second component's joint frame a pin-slot's slot may run along: across the pin's turn about z. */
+const PIN_SLOT_SLIDE_OPTIONS = SLIDE_OPTIONS.filter((o) => o.id !== 'z');
 
 export function JointPanel(props: PanelProps) {
   const { services, viewport, close } = props;
@@ -181,7 +185,7 @@ export function JointPanel(props: PanelProps) {
   const refit = (patch: Partial<JointForm>) =>
     panel.update(fitEnds(services.editor.document, services.display.getState().display, panel.assembly, form, patch));
   const dofs = formDofs(form);
-  // A pin-slot's slot is the second component's: it slides along that one's x axis, which Angle turns.
+  // A pin-slot's slot is the second component's: it runs along that one's x or y axis (Slide), which Angle turns.
   const pinSlot = form.kind === 'pinSlot';
   const asm = assemblyOf(services.editor.document, panel.assembly);
   const next = form.editing
@@ -193,12 +197,17 @@ export function JointPanel(props: PanelProps) {
       : 'Joint';
   return (
     <PanelCard title={next} icon={<Link2 size={14} color={H.indigo} />} onClose={close}>
-      <Select label="Type" value={form.kind} options={KIND_OPTIONS} onChange={(kind) => refit({ kind, limits: {} })} />
-      {form.kind === 'slider' && (
+      <Select
+        label="Type"
+        value={form.kind}
+        options={KIND_OPTIONS}
+        onChange={(kind) => refit({ kind, limits: {}, slide: defaultSlide(kind) })}
+      />
+      {(form.kind === 'slider' || pinSlot) && (
         <Select
           label="Slide"
           value={form.slide}
-          options={SLIDE_OPTIONS}
+          options={pinSlot ? PIN_SLOT_SLIDE_OPTIONS : SLIDE_OPTIONS}
           onChange={(slide) => panel.update({ slide, limits: {} })}
         />
       )}

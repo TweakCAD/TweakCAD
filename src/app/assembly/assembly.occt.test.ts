@@ -45,6 +45,7 @@ import {
   jointsOf,
   readJoint,
   type JointEnd,
+  type JointForm,
 } from './joints';
 import { exprText } from '../modeling/feature';
 import { writeMultiHole } from './multiHole';
@@ -1468,6 +1469,45 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     expect(await commitSolved(s, 'Edit Joint', flat.commands)).toEqual({ ok: true });
     expect(flipOf('b')).toBe('false');
     expect(Math.abs(stored(s, armInstance).rotation[3])).toBeLessThan(1e-9);
+    s.dispose();
+  });
+
+  it("slides a pin-slot's pin along the slot axis chosen, x or y of the second component, x when none is stored", async () => {
+    const { s, base, arm } = await boot();
+    const { assembly, armInstance, joint } = await hinged(s, base, arm);
+    const row = () => rowsOf(assemblyOf(s.editor.document, assembly), 'joints').find((j) => j.id === joint) as Json;
+    const start = stored(s, armInstance).position;
+    const edit = async (patch: Partial<JointForm>) => {
+      const d = await settled(s);
+      const built = jointCommands(s.editor, assembly, {
+        ...readJoint(s.editor.document, d, assembly, joint)!,
+        ...patch,
+      });
+      if (!built.ok) throw new Error(built.message);
+      expect(await commitSolved(s, 'Edit Joint', built.commands)).toEqual({ ok: true });
+    };
+    const drive = async (state: Record<string, number>) =>
+      expect(await commitSolved(s, 'Drive', [{ type: 'editAssemblyRow', row: joint, set: { state } }])).toEqual({
+        ok: true,
+      });
+
+    // A pin-slot with no slide stored, as every one written before the choice: its slot runs along x.
+    await edit({ kind: 'pinSlot', slide: 'x' });
+    expect(row().slide).toBeUndefined();
+    expect(readJoint(s.editor.document, await settled(s), assembly, joint)).toMatchObject({ slide: 'x' });
+    await drive({ tx: 5, rz: 0 });
+    expect(near(stored(s, armInstance).position, [start[0] + 5, start[1], start[2]])).toBe(true);
+
+    // Slide Y: the slot runs along the base's y, and the pin's slide is ty.
+    await edit({ slide: 'y' });
+    expect(row().slide).toBe('y');
+    expect(readJoint(s.editor.document, await settled(s), assembly, joint)).toMatchObject({ slide: 'y' });
+    await drive({ ty: 5, rz: 0 });
+    expect(near(stored(s, armInstance).position, [start[0], start[1] + 5, start[2]])).toBe(true);
+
+    // Back to X: the stored choice is taken off, the default again.
+    await edit({ slide: 'x' });
+    expect(row().slide).toBeUndefined();
     s.dispose();
   });
 

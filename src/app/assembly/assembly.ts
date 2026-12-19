@@ -30,12 +30,12 @@ export const JOINT_KINDS = {
 
 export type JointKind = keyof typeof JOINT_KINDS;
 
-/** The axis of its joint frame a slider slides along (12.1). */
+/** The axis of its joint frame a slider slides along, or a pin-slot's slot runs along (12.1). */
 export type SlideAxis = 'x' | 'y' | 'z';
 
 export { jointDofs };
 
-/** A joint row's degrees of freedom: its kind's, a slider's along its slide axis; none for an unknown kind. */
+/** A joint row's degrees of freedom: its kind's, a slider's or a pin-slot's along its slide axis; none for an unknown kind. */
 export const dofsOf = (joint: Json | undefined): readonly string[] => jointDofs(joint?.kind, joint?.slide) ?? [];
 
 export const RELATION_KINDS = {

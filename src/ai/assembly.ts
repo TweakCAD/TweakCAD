@@ -50,6 +50,7 @@ import { assemblyDisplay, shownAssembly } from '../app/assembly/focus';
 import {
   asBuiltOffset,
   componentAt,
+  defaultSlide,
   formDofs,
   jointCommands,
   jointEnd,
@@ -324,9 +325,11 @@ export async function assemblyJoint(ctx: AiContext, args: Args): Promise<Json> {
   const assembly = assemblyArg(ctx, args.assembly);
   const kind = str(args, 'kind') as JointKind;
   if (!(kind in JOINT_KINDS)) throw invalid(`\`kind\` is one of ${Object.keys(JOINT_KINDS).join(', ')}`);
-  const slide = (args.slide === undefined ? 'z' : str(args, 'slide')) as SlideAxis;
+  const slide = (args.slide === undefined ? defaultSlide(kind) : str(args, 'slide')) as SlideAxis;
+  if (args.slide !== undefined && kind !== 'slider' && kind !== 'pinSlot')
+    throw invalid('only a slider or a pin-slot has `slide`');
+  if (kind === 'pinSlot' && !['x', 'y'].includes(slide)) throw invalid("a pin-slot's `slide` is x or y");
   if (!['x', 'y', 'z'].includes(slide)) throw invalid('`slide` is x, y or z');
-  if (slide !== 'z' && kind !== 'slider') throw invalid('only a slider has `slide`');
   const dofs = formDofs({ kind, slide });
   const asBuilt = optBool(args, 'asBuilt') ?? false;
   if (asBuilt && ['faceToFace', 'offsetX', 'offsetY', 'offset', 'angle'].some((f) => args[f] !== undefined))

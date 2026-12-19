@@ -182,6 +182,33 @@ describe('the assembly tools on the kernel', { timeout: 120_000 }, () => {
     expect(readDocument(s.editor.document).refused).toBe(false);
   });
 
+  it("runs a pin-slot's slot along the axis it names, x or y of its first end", async () => {
+    const { s, run, base, arm } = await boot();
+    const made = await call<Assembly>(run, 'assembly_create', { parts: [base] });
+    const inserted = await call<{ instance: string }>(run, 'assembly_insert', { part: arm, position: [100, 0, 0] });
+    const ends = {
+      a: { instance: made.instances[0]?.id as string, at: await faceFacing(run, base, [0, 0, 1]) },
+      b: { instance: inserted.instance, at: await faceFacing(run, arm, [0, 0, -1]) },
+    };
+    // The pin turns about z: the slot cannot run along it.
+    expect((await refusal(run, 'assembly_joint', { kind: 'pinSlot', ...ends, slide: 'z' })).code).toBe('INVALID_INPUT');
+    const joined = await call<{ joint: string; assembly: Assembly }>(run, 'assembly_joint', {
+      kind: 'pinSlot',
+      ...ends,
+      slide: 'y',
+    });
+    const at = joined.assembly.instances.find((i) => i.id === inserted.instance)?.position as number[];
+    const driven = await call<Assembly>(run, 'assembly_drive', { joint: joined.joint, values: { ty: 4 } });
+    expect(driven.joints[0]?.values.ty).toBeCloseTo(4, 6);
+    expect(
+      driven.instances.find((i) => i.id === inserted.instance)?.position.map((c) => Math.round(c * 1e6) / 1e6),
+    ).toEqual([at[0], (at[1] as number) + 4, at[2]]);
+    expect((await refusal(run, 'assembly_drive', { joint: joined.joint, values: { tx: 1 } })).code).toBe(
+      'INVALID_INPUT',
+    );
+    expect(readDocument(s.editor.document).refused).toBe(false);
+  });
+
   it("offsets a joint along its frame's x and y, and slides a slider along the axis it names", async () => {
     const { s, run, base, arm } = await boot();
     const made = await call<Assembly>(run, 'assembly_create', { parts: [base] });

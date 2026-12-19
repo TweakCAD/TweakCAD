@@ -500,7 +500,7 @@ export interface JointForm {
   offset: string;
   /** How far it is turned about that z. */
   angle: string;
-  /** The axis of the joint frame a slider slides along. */
+  /** The axis of the joint frame a slider slides along, or a pin-slot's slot runs along (x or y). */
   slide: SlideAxis;
   /** Limits per degree of freedom, as expressions; both empty: free. */
   limits: Record<string, { min: string; max: string }>;
@@ -759,7 +759,14 @@ export function readJoint(doc: Json, display: Display | null, assembly: string, 
   const kind = row?.kind as JointKind | undefined;
   const dofs = jointDofs(row?.kind, row?.slide);
   if (!row || !kind || !dofs) return null;
-  const slide: SlideAxis = kind === 'slider' && (row.slide === 'x' || row.slide === 'y') ? row.slide : 'z';
+  const slide: SlideAxis =
+    kind === 'pinSlot'
+      ? row.slide === 'y'
+        ? 'y'
+        : 'x'
+      : kind === 'slider' && (row.slide === 'x' || row.slide === 'y')
+        ? row.slide
+        : 'z';
   const originOf = (end: unknown) => (isPlainObject(end) && isPlainObject(end.origin) ? String(end.origin.id) : null);
   const aId = originOf(row.a);
   const bId = originOf(row.b);
@@ -963,13 +970,24 @@ export function jointCommands(
   };
 }
 
-/** The degrees of freedom the form's joint has: its kind's, a slider's along its slide axis. */
+/** The degrees of freedom the form's joint has: its kind's, a slider's or a pin-slot's along its slide axis. */
 export const formDofs = (form: Pick<JointForm, 'kind' | 'slide'>): readonly string[] =>
   jointDofs(form.kind, slideOf(form)) ?? [];
 
-/** The slide axis the joint row is written with: a slider's, when not z (the default). */
+/** The slide axis a joint of `kind` takes when the row says none: a slider's z, a pin-slot's x. */
+export const defaultSlide = (kind: JointKind): SlideAxis => (kind === 'pinSlot' ? 'x' : 'z');
+
+/**
+ * The slide axis the joint row is written with: a slider's or a pin-slot's,
+ * when not its default (z, x), and one it can take (a pin-slot's slot runs
+ * across its turn about z).
+ */
 const slideOf = (form: Pick<JointForm, 'kind' | 'slide'>): SlideAxis | undefined =>
-  form.kind === 'slider' && form.slide !== 'z' ? form.slide : undefined;
+  form.kind === 'slider' && form.slide !== 'z'
+    ? form.slide
+    : form.kind === 'pinSlot' && form.slide === 'y'
+      ? 'y'
+      : undefined;
 
 /**
  * The commands that rewrite an edited joint: each joint origin whose end,
