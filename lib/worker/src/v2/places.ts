@@ -200,7 +200,7 @@ export function axisOf(w: Where, axis: Json): Line {
  * part's x axis projected onto the plane normal to z, or its y axis when x
  * is within 1e-9 rad of z (7.3: a face's `plane` frame, `twoPoints`, `alongLine`).
  */
-function frameAlong(origin: V3, z: V3): Frame {
+export function frameAlong(origin: V3, z: V3): Frame {
   const partX: V3 = [1, 0, 0];
   const axis: V3 = norm(cross(partX, z)) <= PARALLEL ? [0, 1, 0] : partX;
   const x = unit(sub(axis, scale(z, dot(axis, z))));

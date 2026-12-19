@@ -39,6 +39,7 @@ export {
   sharedParameterProblem,
   tableParameterOf,
   type ParameterHolder,
+  COIL_SECTIONS,
 } from './model';
 export * from './expr';
 export * from './sketch';
