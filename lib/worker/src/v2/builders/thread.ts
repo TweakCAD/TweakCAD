@@ -36,7 +36,7 @@ import {
 } from '../context';
 import { divide, madeHistory, namedBoolean, type Live } from '../operation';
 import { entitiesOf } from '../references';
-import { isInternalClass, threadSize, type ThreadSize } from '../threadTable';
+import { isInternalClass, TABLE_PRECISION, threadSize, type ThreadSize } from '../threadTable';
 
 /** Lengths and diameters agree within this (mm). */
 const TOLERANCE = 1e-6;
@@ -251,10 +251,12 @@ export function cutThread(
   piece = 0,
 ): Live {
   const { kernel: k, adapter } = ctx.ev;
-  // A face past the crest the clearance gives (a shaft wider than it, a bore narrower) is turned to the crest first.
+  // A face past the crest the clearance gives (a shaft wider than it, a bore narrower) is turned to the crest
+  // first; one within a table's last digit of it (a bore at the tabulated minor diameter) is at the crest.
   const made = madeSize(spec);
   const crest = (spec.internal ? made.minor : made.major) / 2;
-  const turn = spec.internal ? run.radius < crest - TOLERANCE : run.radius > crest + TOLERANCE;
+  const off = TABLE_PRECISION / 2;
+  const turn = spec.internal ? run.radius < crest - off : run.radius > crest + off;
   const from = turn ? turned(ctx, namer, body, run, crest, spec.internal, tag, piece) : body;
   const groove = grooveOf(spec, turn ? crest : run.radius, run.length);
   const [ox, oy, oz] = run.start;
@@ -383,9 +385,10 @@ export function cosmeticThread(
   const basic = madeSize({ ...spec, clearance: 0 });
   const cylinder = cylinderOf(ctx, faces);
   const diameter = 2 * cylinder.radius;
-  if (diameter < basic.minor - TOLERANCE || diameter > basic.major + TOLERANCE) {
+  // Outside the range by more than a table's last digit, the diameter rounds to a value other than the limit's.
+  if (diameter < basic.minor - TABLE_PRECISION || diameter > basic.major + TABLE_PRECISION) {
     throw new FeaturePause(
-      `an ${spec.size.designation} thread fits a face of diameter ${round(basic.minor)} to ${round(basic.major)} mm, not ${diameter} mm`,
+      `an ${spec.size.designation} thread fits a face of diameter ${round(basic.minor)} to ${round(basic.major)} mm, not ${round(diameter)} mm`,
     );
   }
   const hole = isHole(ctx, faces[0] as NamedEntity, cylinder.origin, cylinder.axis);

@@ -15,6 +15,7 @@ import {
   ISO_METRIC_SIZES,
   isoDesignations,
   parseIsoDesignation,
+  TABLE_PRECISION,
   threadSize,
 } from '@tweakcad/worker/src/v2/threadTable';
 import {
@@ -192,7 +193,7 @@ export function sizeForDiameter(
   let best: { designation: string; off: number; coarse: boolean } | null = null;
   for (const designation of ISO_METRIC_DESIGNATIONS) {
     const s = threadSize(ISO_METRIC, designation);
-    if (diameter < s.minor - 1e-3 || diameter >= s.major) continue;
+    if (diameter < s.minor - TABLE_PRECISION || diameter >= s.major) continue;
     const off = Math.abs(diameter - s.tapDrill);
     const coarse = parseIsoDesignation(designation)?.pitch === null;
     const nearer = !best || off < best.off - 1e-9 || (Math.abs(off - best.off) <= 1e-9 && coarse && !best.coarse);

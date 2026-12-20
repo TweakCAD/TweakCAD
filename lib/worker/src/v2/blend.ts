@@ -17,8 +17,9 @@ import {
   type ShapeRef,
   type ShapeTopology,
 } from '@tweakcad/format';
-import { FLAG, FeaturePause, norm, sub, unit, type BuildContext, type Json, type V3 } from './context';
+import { FLAG, FeaturePause, dot, norm, sub, unit, type BuildContext, type Json, type V3 } from './context';
 import { membersOrSelf } from './references';
+import { tangentChain } from './service/tangentChain';
 
 /** Outward normals closer than this along an edge, in radians, make it smooth. */
 const SMOOTH = 1e-4;
@@ -158,9 +159,62 @@ export function targetEdges<S>(
 }
 
 /**
- * The face of an edge's two that takes a chamfer's first distance: a target
- * face of its set if just one of the two is one, otherwise the one with the
- * lower name. Names, unlike the kernel's face order, hold across rebuilds.
+ * The face each target edge of a chamfer takes its first distance on. The
+ * kernel chamfers a contour of tangent edges from one side all along it, so
+ * a contour takes one side: its first target edge in name order sets it
+ * (`referenceFace`), and every edge reached from that one along its tangent
+ * chain, listed or not, takes the face that carries the side on: a face it
+ * shares with the edge it is reached from, or else, round a crease-free
+ * turn, the face whose normal at their common vertex lies nearer that
+ * edge's face's.
+ */
+export function chamferFaces<S>(
+  ctx: BuildContext,
+  shape: ShapeRef,
+  edges: readonly TargetEdge<S>[],
+): Map<ShapeKey, ShapeKey> {
+  const { kernel: k, adapter } = ctx.ev;
+  const facesOf = new Map(adapter.topology(shape).edges.map((e) => [e.edge, [...new Set(e.faces.map((f) => f.face))]]));
+  const normalAt = (face: ShapeKey, vertex: ShapeKey): V3 | null => {
+    const point = adapter.measures(vertex).point;
+    if (!point) return null;
+    try {
+      const handle = adapter.handleOf(face);
+      const { u, v } = k.uvFromPoint(handle, { x: point[0], y: point[1], z: point[2] });
+      const n = k.surfaceNormal(handle, u, v);
+      return unit([n.x, n.y, n.z]);
+    } catch (e) {
+      if (e instanceof OcctError) return null;
+      throw e;
+    }
+  };
+  const side = new Map<ShapeKey, ShapeKey>();
+  for (const target of edges) {
+    if (side.has(target.edge)) continue;
+    side.set(target.edge, referenceFace(ctx, shape, target));
+    tangentChain(k, adapter, shape, target.edge, (from, to, vertex) => {
+      const own = side.get(from);
+      const theirs = facesOf.get(to) ?? [];
+      if (own === undefined || theirs.length !== 2) return;
+      const other = (facesOf.get(from) ?? []).find((f) => f !== own);
+      if (theirs.includes(own)) side.set(to, own);
+      else if (other !== undefined && theirs.includes(other)) side.set(to, theirs.find((f) => f !== other) as ShapeKey);
+      else {
+        const n = normalAt(own, vertex);
+        const [a, b] = theirs.map((f) => normalAt(f, vertex));
+        if (!n || !a || !b) return;
+        side.set(to, (Math.abs(dot(n, a)) >= Math.abs(dot(n, b)) ? theirs[0] : theirs[1]) as ShapeKey);
+      }
+    });
+  }
+  return side;
+}
+
+/**
+ * The face of an edge's two that takes a chamfer's first distance when the
+ * edge starts its contour: a target face of its set if just one of the two
+ * is one, otherwise the one with the lower name. Names, unlike the kernel's
+ * face order, hold across rebuilds.
  */
 export function referenceFace<S>(ctx: BuildContext, shape: ShapeRef, target: TargetEdge<S>): ShapeKey {
   const { part, ev } = ctx;

@@ -83,6 +83,30 @@ describe('resolve', () => {
     );
   });
 
+  it('stands the whole for a piece of a split in effect that did not divide the named entity', () => {
+    const { kernel, boxes: made, state } = boxes(1);
+    const top = state.get(made[0]!.faces['+z'])!;
+    const side = [{ of: finest(state.get(made[0]!.faces['+y'])!.ladder), sign: 1 as const }];
+    const record = { ...writeRecord(top, state, kernel), branch: [{ split: { id: F_LATER }, side }] };
+    const splitElsewhere = new NamedState(state.entities, state.bodies, new Set([F_LATER]), state.producers);
+    expect(resolve(record, splitElsewhere, kernel)).toEqual({ outcome: 'same', entities: [top] });
+  });
+
+  it('still holds a record to its piece when the split divided the named entity', () => {
+    const { kernel, boxes: made, state } = boxes(1);
+    const top = state.get(made[0]!.faces['+z'])!;
+    const plusY = finest(state.get(made[0]!.faces['+y'])!.ladder);
+    const piece = { ...top, branch: [{ split: F_LATER, side: [{ of: plusY, sign: -1 as const }] }] };
+    const entities = new Map(state.entities);
+    entities.set(top.key, piece);
+    const divided = new NamedState(entities, state.bodies, new Set([F_LATER]), state.producers);
+    const record = {
+      ...writeRecord(top, state, kernel),
+      branch: [{ split: { id: F_LATER }, side: [{ of: plusY, sign: 1 as const }] }],
+    };
+    expect(resolve(record, divided, kernel)).toEqual({ outcome: 'gone' });
+  });
+
   it('tells tied pieces apart by their numbers only where both sides number one', () => {
     const side = [{ of: 'a', sign: 1 as const }];
     const entry = (piece?: number) => ({ split: F_LATER, side, ...(piece === undefined ? {} : { piece }) });

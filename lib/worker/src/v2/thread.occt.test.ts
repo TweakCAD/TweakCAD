@@ -263,6 +263,32 @@ describe('core.thread', () => {
   });
 });
 
+describe('a hole at the tabulated minor diameter', () => {
+  // ISO tables print M24x3's minor diameter as 20.752; it is 20.7524.
+  const tapped = (diameter: string, modelled: boolean) => {
+    const d = new DocBuilder();
+    plate(d);
+    const h = hole(d, { diameter });
+    const base = build(d);
+    adopt(d, base);
+    const t = thread(d, [ref(pick(base, d, boreOf(base, d, h)[0]!))], spec(d, 'M24', '6H', 'ISO metric', modelled));
+    return { d, t, ev: evaluate(d) };
+  };
+
+  it('threads it, cosmetic and modelled', () => {
+    const { d, t, ev } = tapped('20.752 mm', false);
+    expect(ev.pauses).toEqual([]);
+    expect(threadsOf(ev, d, t)[0]).toMatchObject({ internal: true, designation: 'M24' });
+    expect(tapped('20.752 mm', true).ev.pauses).toEqual([]);
+  });
+
+  it('refuses a bore a table digit narrower, printing a diameter that differs from the limit', () => {
+    expect(tapped('20.751 mm', false).ev.pauses.map((p) => p.message)).toEqual([
+      'an M24 thread fits a face of diameter 20.752 to 24 mm, not 20.751 mm',
+    ]);
+  });
+});
+
 describe('what pauses', () => {
   const pausesOf = (add: (d: DocBuilder, base: Evaluation, h: string) => void) => {
     const d = new DocBuilder();

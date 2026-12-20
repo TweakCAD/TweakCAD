@@ -198,6 +198,42 @@ interface Fused {
 }
 
 /**
+ * One kernel boolean of `args` with `tools`, merging the faces it leaves
+ * level with each other (`REFINE_ANGLE`), with face history for every input.
+ * Where the merge leaves an invalid solid (as it can over a sphere's seam or
+ * poles), the boolean runs again without it, and `valid` tells whether that
+ * one is valid.
+ */
+function refinedBoolean(
+  ctx: BuildContext,
+  op: BooleanOp,
+  args: readonly Live[],
+  tools: readonly Live[],
+): { evolution: EvolutionData; valid: boolean } {
+  const { kernel: k, adapter } = ctx.ev;
+  const run = (refine: boolean) =>
+    k.booleanOp(
+      op,
+      args.map((t) => t.handle),
+      tools.map((t) => t.handle),
+      {
+        ...(refine ? { simplifyAngularTolerance: REFINE_ANGLE } : {}),
+        inputFaceHashes: adapter.faceHashes([...args, ...tools].map((b) => b.shape)),
+        hashUpperBound: HASH_BOUND,
+      },
+    );
+  const refined = run(true);
+  if (k.isValid(refined.result)) return { evolution: refined, valid: true };
+  const plain = run(false);
+  if (!k.isValid(plain.result)) {
+    k.release(plain.result);
+    return { evolution: refined, valid: false };
+  }
+  k.release(refined.result);
+  return { evolution: plain, valid: true };
+}
+
+/**
  * `tools` fused onto `targets` in one kernel boolean, merging the faces it
  * leaves level with each other. Where the merge leaves an invalid solid (as it
  * can joining spheres over their seam or poles), the fuse runs again without
@@ -208,32 +244,10 @@ interface Fused {
  * valid solid: a union's volume on freeform faces can take seconds.
  */
 function refinedFuse(ctx: BuildContext, targets: readonly Live[], tools: readonly Live[]): Fused {
-  const { kernel: k, adapter } = ctx.ev;
+  const { adapter } = ctx.ev;
   const volume = (h: ShapeHandle): number => Math.abs(volumeOf(ctx, h));
   const bodies = [...targets, ...tools];
-  const fuse = (refine: boolean) =>
-    k.booleanOp(
-      BooleanOp.Fuse,
-      targets.map((t) => t.handle),
-      tools.map((t) => t.handle),
-      {
-        ...(refine ? { simplifyAngularTolerance: REFINE_ANGLE } : {}),
-        inputFaceHashes: adapter.faceHashes(bodies.map((b) => b.shape)),
-        hashUpperBound: HASH_BOUND,
-      },
-    );
-  let evolution = fuse(true);
-  let valid = k.isValid(evolution.result);
-  if (!valid) {
-    const plain = fuse(false);
-    if (k.isValid(plain.result)) {
-      k.release(evolution.result);
-      evolution = plain;
-      valid = true;
-    } else {
-      k.release(plain.result);
-    }
-  }
+  const { evolution, valid } = refinedBoolean(ctx, BooleanOp.Fuse, targets, tools);
   const result = evolution.result;
   return {
     evolution,
@@ -273,8 +287,10 @@ function ownFaces(history: OperationHistory, inputs: readonly (readonly ShapeKey
 
 /**
  * One kernel boolean of `a` with `b`, named as a step. A join merges the
- * faces it leaves level with each other (`refinedFuse`); a cut or intersect by a tool
- * divides by the faces of its lumps that meet `a` (`dividersOf`), or by
+ * faces it leaves level with each other (`refinedFuse`), and so does a cut or
+ * intersect with `seated` where a face of `b` lies on a face of `a`
+ * (`seatedCut`); a cut or intersect by a tool divides by the faces of its
+ * lumps that meet `a` (`dividersOf`), or by
  * `dividers` of them where a tool has so many that telling each piece from
  * all of them is the cost of the feature.
  */
@@ -286,8 +302,13 @@ export function namedBoolean(
   b: Live,
   use: 'tool' | 'target',
   dividers?: readonly ShapeKey[],
+  seated = false,
 ): { live: Live; history: OperationHistory } {
-  if (kind !== 'fuse') return namedStep(ctx, namer, kind, a, b, use, cutEvolution(ctx, kind, a, b), { dividers });
+  if (kind !== 'fuse') {
+    if (!seated) return namedStep(ctx, namer, kind, a, b, use, cutEvolution(ctx, kind, a, b), { dividers });
+    const { evolution, history } = seatedCut(ctx, kind, a, b, use);
+    return namedStep(ctx, namer, kind, a, b, use, evolution, { dividers, history });
+  }
   const fused = refinedFuse(ctx, [a], [b]);
   return namedStep(ctx, namer, kind, a, b, use, fused.evolution, { dividers, check: fused.check });
 }
@@ -299,6 +320,38 @@ function cutEvolution(ctx: BuildContext, kind: 'cut' | 'intersect', a: Live, b: 
   return kind === 'cut'
     ? k.cutWithHistory(a.handle, b.handle, hashes, HASH_BOUND)
     : k.intersectWithHistory(a.handle, b.handle, hashes, HASH_BOUND);
+}
+
+/**
+ * The kernel cut or intersect of `a` by `b` and its history. Where a face of
+ * `b` lies on a face of `a` (a bolt head seated on the face it cuts), the
+ * kernel leaves that face of `a` in pieces along the outline of the one on
+ * it; the boolean then runs again merging the faces it leaves level with each
+ * other (`refinedBoolean`), so the face stays one face, as a join leaves it.
+ * Other cuts keep the kernel's faces: merging every cut's faces can leave
+ * shapes that later booleans take far longer over.
+ */
+function seatedCut(
+  ctx: BuildContext,
+  kind: 'cut' | 'intersect',
+  a: Live,
+  b: Live,
+  use: 'tool' | 'target',
+): { evolution: EvolutionData; history: OperationHistory } {
+  const evolution = cutEvolution(ctx, kind, a, b);
+  const history = stepHistory(ctx, a, b, use, evolution);
+  if (!liesOn(ctx, history, a, b)) return { evolution, history };
+  ctx.ev.kernel.release(evolution.result);
+  const refined = refinedBoolean(ctx, kind === 'cut' ? BooleanOp.Cut : BooleanOp.Common, [a], [b]).evolution;
+  return { evolution: refined, history: stepHistory(ctx, a, b, use, refined) };
+}
+
+/** Whether a face of `b` lies on a face of `a` in `history`: the boolean made one face of both. */
+function liesOn(ctx: BuildContext, history: OperationHistory, a: Live, b: Live): boolean {
+  const { adapter } = ctx.ev;
+  const images = (shape: ShapeRef) => adapter.topology(shape).faces.flatMap((f) => history.faces.modified.get(f) ?? []);
+  const ofA = new Set(images(a.shape));
+  return images(b.shape).some((f) => ofA.has(f));
 }
 
 /** The history of `evolution`, a kernel boolean of `a` with `b`, its result registered with the adapter. */
@@ -588,8 +641,7 @@ export function cutTargets(
   let overlaps = false;
   for (const target of targets) {
     if (kind === 'cut' && boxesApart(ctx, target.handle, tool.handle)) continue;
-    const evolution = cutEvolution(ctx, kind, target, tool);
-    const history = stepHistory(ctx, target, tool, 'tool', evolution);
+    const { evolution, history } = seatedCut(ctx, kind, target, tool, 'tool');
     const overlap =
       (kind === 'cut' && takesAway(ctx, history, target, tool)) ||
       changedVolume(ctx, kind, target.handle, evolution.result);

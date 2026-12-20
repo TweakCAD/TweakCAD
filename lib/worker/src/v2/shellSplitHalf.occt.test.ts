@@ -100,7 +100,7 @@ describe('shell of a face the kernel cannot offset', { timeout: 60_000 }, () => 
 
   it('pauses on the bottom half naming its curved face, not the thickness', () => {
     const { ev, d } = shelled(false);
-    expect(ev.pauses.map((p) => p.message)).toEqual(['the kernel cannot offset this face into a wall']);
+    expect(ev.pauses.map((p) => p.message)).toEqual(['the kernel cannot offset the curved face drawn red into a wall']);
     const named = ev.pauses[0]?.entities ?? [];
     expect(named).toHaveLength(1);
     // The face the pause names is the bottom half's curved face, in the state before the shell.
