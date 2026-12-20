@@ -46,6 +46,13 @@ import {
 import { entityOf } from './places';
 import { segment } from './curveEdges';
 
+/**
+ * The pause of an edge whose projection along the sketch normal is no curve:
+ * it projects to a point, or lies edge-on to the plane. A projected face
+ * leaves such edges out.
+ */
+export class NoProjectedCurve extends FeaturePause {}
+
 /** One external row as built in this evaluation. */
 export interface ExternalCurve {
   id: string;
@@ -224,14 +231,14 @@ function project(frame: Frame, c: Curve3): CurveShape {
   switch (c.kind) {
     case 'line': {
       const [a, b] = [to.point(c.a), to.point(c.b)];
-      if (comparePoints(a, b) === 0) throw new FeaturePause('the edge projects to a point');
+      if (comparePoints(a, b) === 0) throw new NoProjectedCurve('the edge projects to a point');
       return comparePoints(a, b) < 0 ? { kind: 'line', start: a, end: b } : { kind: 'line', start: b, end: a };
     }
     case 'conic': {
       const [center, u, v] = [to.point(c.center), to.vector(c.u), to.vector(c.v)];
       const turn = cross2(u, v);
       if (Math.abs(turn) <= 1e-9 * norm(c.u) * norm(c.v))
-        throw new FeaturePause('the curve lies edge-on to the sketch plane and projects to a line');
+        throw new NoProjectedCurve('the curve lies edge-on to the sketch plane and projects to a line');
       const { major, minor, point } = principal(center, u, v);
       const radius = len2(major);
       const round = level(radius, minor);
@@ -257,7 +264,7 @@ function project(frame: Frame, c: Curve3): CurveShape {
         periodic: c.periodic,
       };
       const curve = prepareCurve(shape, false);
-      if (!curve) throw new FeaturePause('the edge projects to a point');
+      if (!curve) throw new NoProjectedCurve('the edge projects to a point');
       const [a, b] = [curve.point(curve.tMin), curve.point(curve.tMax)];
       if (c.periodic || comparePoints(a, b) === 0) return signedArea(shape) >= 0 ? shape : reversedNurbs(shape);
       return comparePoints(a, b) < 0 ? shape : reversedNurbs(shape);
