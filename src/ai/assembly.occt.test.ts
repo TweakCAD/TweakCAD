@@ -192,6 +192,37 @@ describe('the assembly tools on the kernel', { timeout: 120_000 }, () => {
     expect(readDocument(s.editor.document).refused).toBe(false);
   });
 
+  it('places and moves an instance turned about the scene axes by three angles', async () => {
+    const { run, base, arm } = await boot();
+    await call<Assembly>(run, 'assembly_create', { parts: [base] });
+    const inserted = await call<{ instance: string; assembly: string }>(run, 'assembly_insert', {
+      part: arm,
+      position: [100, 0, 0],
+      rotation: [0, 180, 0],
+    });
+    const rotationOf = async () =>
+      (await call<Assembly>(run, 'get_assembly', {})).instances.find((i) => i.id === inserted.instance)?.rotation ?? [];
+    const close = (a: number[], b: number[]) =>
+      b.forEach((v, i) => expect(Math.abs(a[i] as number)).toBeCloseTo(Math.abs(v), 6));
+    close(await rotationOf(), [0, 1, 0, 0]);
+    await call(run, 'assembly_move_instance', {
+      instance: inserted.instance,
+      position: [0, 0, 0],
+      rotation: [90, 0, 0],
+    });
+    close(await rotationOf(), [Math.SQRT1_2, 0, 0, Math.SQRT1_2]);
+    expect(
+      (
+        await refusal(run, 'assembly_move_instance', {
+          instance: inserted.instance,
+          position: [0, 0, 0],
+          rotation: [0, 90, 0],
+          angle: 90,
+        })
+      ).message,
+    ).toBe('Give `rotation` or `angle`, not both');
+  });
+
   it("runs a pin-slot's slot along the axis it names, x or y of its first end", async () => {
     const { s, run, base, arm } = await boot();
     const made = await call<Assembly>(run, 'assembly_create', { parts: [base] });

@@ -27,12 +27,31 @@ export function quaternionFromAngles(x: number, y: number, z: number): Quat {
   ];
 }
 
+/** An angle (deg) in (-180, 180]. */
+const wrapped = (a: number): number => {
+  const r = a - 360 * Math.round(a / 360);
+  return r <= -180 ? r + 360 : r;
+};
+
+/** How many of the angles turn at all. */
+const turning = (angles: V3): number => angles.filter((a) => Math.abs(a) > 1e-6).length;
+
 /**
- * The angles (deg) of a rotation, as `quaternionFromAngles` takes them. At
+ * The angles (deg) of a rotation, as `quaternionFromAngles` takes them. Each
+ * rotation has two sets, (x, y, z) and (x + 180, 180 - y, z + 180): the one
+ * with Y within ±90° is read, unless the other turns about fewer axes, so a
+ * single turn reads back as itself (180° about Y, not 180° about X and Z). At
  * Y = ±90° the X and Z turns are one turn; Z is then 0 and X takes it all,
  * so the rotation reads back the same while the numbers may not.
  */
 export function anglesOf(q: readonly number[]): V3 {
+  const near = eulerOf(q);
+  const far: V3 = [wrapped(near[0] + 180), wrapped(180 - near[1]), wrapped(near[2] + 180)];
+  return Math.abs(Math.abs(near[1]) - 90) > 1e-6 && turning(far) < turning(near) ? far : near;
+}
+
+/** The angles (deg) of a rotation with Y within ±90°. */
+function eulerOf(q: readonly number[]): V3 {
   const [x, y, z, w] = q as Quat;
   const sinY = Math.min(1, Math.max(-1, 2 * (x * z + w * y)));
   const pole = Math.abs(sinY) > 0.99999;

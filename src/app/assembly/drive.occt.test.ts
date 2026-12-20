@@ -22,7 +22,14 @@ import type { Display, Drive } from '@tweakcad/worker/src/v2/service/types';
 import { bootApp, type AppServiceClient, type AppServices } from '../services';
 import { MemoryWorkingCopy } from '../storage/workingCopy';
 import { assemblyOf, driveOutcome, endInstance, heldFast, instanceLabel, positionRow, rowsOf } from './assembly';
-import { activatePosition, capturePosition, renamePosition, setInstanceFlag, setJointLocked } from './commands';
+import {
+  activatePosition,
+  capturePosition,
+  placeInstance,
+  renamePosition,
+  setInstanceFlag,
+  setJointLocked,
+} from './commands';
 import { animateJoint, animationFrames, animationStep, driveFrom, othersOf, shownPose } from './jointActions';
 import { assemblyDisplay } from './focus';
 import { drivenState, followLink, ownLink } from './relations';
@@ -344,6 +351,45 @@ describe('Drive Joint', { timeout: 180_000 }, () => {
     expect(names()).toEqual(['Cocked']);
     s.editor.undo();
     expect(names()).toEqual(['Position 1']);
+  });
+
+  it('places a free instance at a typed position and turn about the scene axes, as one undo step', async () => {
+    const d = new Docs(7);
+    const plate = d.part('Plate');
+    const box = plate.box('10 mm', '10 mm', '2 mm', [0, 0, 1]);
+    const a = d.assembly('Gauge');
+    const of = { part: { id: plate.id } };
+    const base = a.instance(of, { grounded: true });
+    const joined = a.instance(of, { at: [0, 0, 2] });
+    const loose = a.instance(of, { at: [30, 0, 0] });
+    a.joint(
+      'revolute',
+      a.origin(d.planeFrame(d.faceThrough(base, box, '+z'))),
+      a.origin(d.planeFrame(d.faceThrough(joined, box, '-z'), { flip: true })),
+    );
+    const { s, assembly } = await openedWith(d.document({ assembly: { id: a.id } }) as Json);
+    const placement = (id: string) =>
+      rowsOf(assemblyOf(s.editor.document, assembly), 'instances').find((r) => r.id === id)?.placement as {
+        position: number[];
+        rotation: number[];
+      };
+    expect(
+      await placeInstance(s, assembly, loose, { position: ['-44', '0', '5'], rotation: ['0', '180', '0'] }),
+    ).toEqual({ ok: true });
+    expect(placement(loose).position).toEqual([-44, 0, 5]);
+    placement(loose).rotation.forEach((v, i) => expect(v).toBeCloseTo([0, 1, 0, 0][i] as number, 9));
+    expect(s.editor.store.undoLabel()).toBe('Move Plate:3');
+    s.editor.undo();
+    expect(placement(loose).position).toEqual([30, 0, 0]);
+
+    // An instance its joints place, and text that is not a number, are refused in words, changing nothing.
+    const refused = async (id: string, rotation: [string, string, string]) => {
+      const written = await placeInstance(s, assembly, id, { position: ['0', '0', '0'], rotation });
+      return written.ok ? null : written.message;
+    };
+    expect(await refused(joined, ['0', '90', '0'])).toBe('Plate:2 is placed by its joints');
+    expect(await refused(loose, ['0', 'up', '0'])).toBe('The rotation is three angles in degrees');
+    expect(placement(loose).position).toEqual([30, 0, 0]);
   });
 
   it('drives a screw-linked cylindrical joint by its turn or its slide, and refuses a drive against the link', async () => {

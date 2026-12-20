@@ -75,6 +75,7 @@ import {
   type Built as AsmBuilt,
 } from '../app/assembly/asmFeatures';
 import { endFrame } from '../app/assembly/joints';
+import { quaternionFromAngles } from '../app/assembly/placement';
 import type { AxisChoice } from '../app/modeling/revolve';
 import { literal } from '../app/modeling/common';
 import { writeFeature } from '../app/modeling/feature';
@@ -166,6 +167,16 @@ function quarterTurn(deg: number): [number, number, number, number] {
   return [0, 0, Math.sin(h), Math.cos(h)];
 }
 
+/** The turn of an insert or a move: `rotation` [x, y, z] deg as the placement fields take it, or `angle` deg about Z. */
+function turnArg(args: Args): [number, number, number, number] {
+  if (args.rotation === undefined) return quarterTurn(numberArg(args.angle, 'angle'));
+  if (args.angle !== undefined) throw invalid('Give `rotation` or `angle`, not both');
+  const v = args.rotation;
+  if (!Array.isArray(v) || v.length !== 3 || v.some((n) => typeof n !== 'number' || !Number.isFinite(n)))
+    throw invalid('`rotation` is [x, y, z] in degrees');
+  return quaternionFromAngles(v[0] as number, v[1] as number, v[2] as number);
+}
+
 /** What `get_assembly` and the edits return: the assembly as the browser shows it, with placements and joint values. */
 async function assemblyResult(ctx: AiContext, assembly: string): Promise<Json> {
   const display = await settledDisplay(ctx);
@@ -255,7 +266,7 @@ export async function assemblyInsert(ctx: AiContext, args: Args): Promise<Json> 
     throw invalid('An assembly does not hold an instance of itself');
   const position = vec3Arg(args.position, 'position');
   const row = instanceRow(ctx.services.editor, of, {
-    placement: { position, rotation: quarterTurn(numberArg(args.angle, 'angle')) },
+    placement: { position, rotation: turnArg(args) },
     grounded: optBool(args, 'grounded') ?? false,
   });
   await commit(ctx, 'Insert', [{ type: 'addAssemblyRow', assembly, table: 'instances', row }]);
@@ -401,7 +412,7 @@ export async function assemblyMoveInstance(ctx: AiContext, args: Args): Promise<
   const assembly = assemblyArg(ctx, args.assembly);
   const instance = rowArg(ctx, assembly, 'instances', args.instance, 'instance');
   const position = vec3Arg(args.position, 'position');
-  const placement = { position, rotation: quarterTurn(numberArg(args.angle, 'angle')) };
+  const placement = { position, rotation: turnArg(args) };
   await commit(ctx, 'Move instance', [
     {
       type: 'editAssemblyRow',

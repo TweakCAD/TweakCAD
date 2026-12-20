@@ -1,7 +1,8 @@
 /**
  * Insert: an instance of a part or an assembly of this document, or of a
  * component already in its library, placed in the shown assembly at a
- * position and a turn about Z, optionally grounded; a component with
+ * position and a rotation about the scene's X, Y and Z axes, optionally
+ * grounded; a component with
  * configurations is inserted in the one chosen (its own by default). A
  * component from the catalogue comes in through the Components panel.
  *
@@ -12,10 +13,12 @@ import { PackagePlus } from 'lucide-react';
 import type { Json } from '@tweakcad/editor';
 import type { PanelProps } from '../AppShell';
 import { partsOf } from '../features';
-import { Actions, Check, ErrorLine, ExprField, PanelCard, Select } from '../modeling/panelKit';
+import { Actions, Check, ErrorLine, PanelCard, Select } from '../modeling/panelKit';
 import { assembliesOf, definitionName, instanceRow, libraryOf, libraryValue } from './assembly';
 import { startAssemblyPanel } from './commands';
-import { numberOf } from './joints';
+import { ORIGIN, type PlacementEdit } from './componentEdit';
+import { parseTriple, placementOf } from './placement';
+import { PlacementSection } from './PlacementFields';
 import { componentConfigurations, rowOverrides, type ComponentConfiguration } from './library';
 import { useAssemblyPanel, type AssemblyPanelSpec } from './usePanel';
 import { T } from '../theme/tokens';
@@ -26,10 +29,8 @@ const OWN_ROW = '\u0000own';
 
 export interface InsertForm {
   source: string;
-  x: string;
-  y: string;
-  z: string;
-  angle: string;
+  /** Where it is placed: a translation (mm) and a rotation (deg) about X, then the turned Y, then the turned Z. */
+  placement: PlacementEdit;
   grounded: boolean;
   /** The configuration row chosen by input id; null or absent keeps the component's own. */
   rows: Record<string, string | null>;
@@ -60,7 +61,7 @@ export const INSERT_SPEC: AssemblyPanelSpec<InsertForm> = {
   title: 'Insert',
   create(services, assembly) {
     const first = sources(services.editor.document, assembly)[0];
-    return { source: first?.id ?? '', x: '0', y: '0', z: '0', angle: '0', grounded: false, rows: {} };
+    return { source: first?.id ?? '', placement: ORIGIN, grounded: false, rows: {} };
   },
   build(editor, assembly, form) {
     const [kind, id] = form.source.split(':');
@@ -71,16 +72,13 @@ export const INSERT_SPEC: AssemblyPanelSpec<InsertForm> = {
         : kind === 'assembly'
           ? { assembly: { id } }
           : { component: { value: libraryValue(editor, id) } };
-    const x = numberOf(form.x);
-    const y = numberOf(form.y);
-    const z = numberOf(form.z);
-    const angle = numberOf(form.angle);
-    if (x === null || y === null || z === null) return { ok: false, message: 'The position is in numbers of mm' };
-    if (angle === null) return { ok: false, message: 'The angle is a number of degrees' };
-    const h = (angle * Math.PI) / 360;
+    const position = parseTriple(form.placement.position);
+    const angles = parseTriple(form.placement.rotation);
+    if (!position) return { ok: false, message: 'The position is in numbers of mm' };
+    if (!angles) return { ok: false, message: 'The rotation is three angles in degrees' };
     const overrides = rowOverrides(sourceConfigurations(editor.document, form.source), form.rows);
     const row = instanceRow(editor, of, {
-      placement: { position: [x, y, z], rotation: [0, 0, Math.sin(h), Math.cos(h)] },
+      placement: placementOf(position, angles),
       grounded: form.grounded,
       overrides,
     });
@@ -129,14 +127,9 @@ export function InsertPanel(props: PanelProps) {
           onChange={(row) => panel.update((f) => ({ rows: { ...f.rows, [c.input.id]: row === OWN_ROW ? null : row } }))}
         />
       ))}
-      <ExprField label="X" value={form.x} unit="mm" onChange={(x) => panel.update({ x })} onEnter={panel.confirm} />
-      <ExprField label="Y" value={form.y} unit="mm" onChange={(y) => panel.update({ y })} onEnter={panel.confirm} />
-      <ExprField label="Z" value={form.z} unit="mm" onChange={(z) => panel.update({ z })} onEnter={panel.confirm} />
-      <ExprField
-        label="Turn Z"
-        value={form.angle}
-        unit="°"
-        onChange={(angle) => panel.update({ angle })}
+      <PlacementSection
+        placement={form.placement}
+        onChange={(placement) => panel.update({ placement })}
         onEnter={panel.confirm}
       />
       <Check label="Ground it" checked={form.grounded} onChange={(grounded) => panel.update({ grounded })} />

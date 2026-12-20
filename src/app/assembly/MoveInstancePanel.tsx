@@ -1,9 +1,11 @@
 /**
  * Dragging an instance: an instance held by a joint moves only within it, the
  * gizmo standing at the joint and showing the joint's own slides and turns; a
- * free instance moves and turns anywhere. Each drag is written when it ends,
- * with the pose the solve gives, as one undo step. A grounded instance does
- * not move, nor does one whose joints that move are all locked (Lock Motion).
+ * free instance moves and turns anywhere, and its placement can be typed: a
+ * translation and a rotation about the scene's X, Y and Z axes. Each drag,
+ * and each typed placement, is written with the pose the solve gives, as one
+ * undo step; a turn by the rings goes in steps of 15°. A grounded instance
+ * does not move, nor does one whose joints that move are all locked (Lock Motion).
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -28,9 +30,12 @@ import {
   storedPlacement,
 } from './assembly';
 import { commitSolved } from './commit';
-import { currentAssembly, reported, selectedInstances } from './commands';
+import { currentAssembly, placeInstance, reported, selectedInstances } from './commands';
 import { assemblyDisplay } from './focus';
-import { jointsOf } from './joints';
+import { jointsOf, placedByJoints } from './joints';
+import type { PlacementEdit } from './componentEdit';
+import { placementFields, tidy } from './placement';
+import { PlacementSection } from './PlacementFields';
 import { carried, jointValues } from './pose';
 import { H } from '../theme/hues';
 
@@ -50,6 +55,8 @@ export function MoveInstancePanel(props: PanelProps) {
   );
   const [mode, setMode] = useState<'translate' | 'rotate'>('translate');
   const [busy, setBusy] = useState(false);
+  // The placement fields as typed, until Enter writes them, for the instance standing where it stood then.
+  const [typing, setTyping] = useState<{ at: string; edit: PlacementEdit } | null>(null);
   const display = useSlice(displayStore, (s) => s.display);
   usePicking(services, { kinds: ['face', 'edge'], standardPlanes: false });
 
@@ -216,6 +223,29 @@ export function MoveInstancePanel(props: PanelProps) {
 
   if (!assembly) return null;
   const name = asm && instance ? instanceLabel(doc, asm, instance) : null;
+  // A free instance's own placement, as stored: what its fields show until one is typed.
+  const stored = row?.placement as Placement | undefined;
+  const free = !!instance && !!stored && !grounded && moving.length === 0 && !placedByJoints(doc, assembly, instance);
+  // A drag, an undo or another instance clicked shows where it stands again.
+  const at = `${instance ?? ''}:${JSON.stringify(stored ?? null)}`;
+  const typed = typing?.at === at ? typing.edit : null;
+  const shownFields = stored ? placementFields(stored) : null;
+  const fields: PlacementEdit | null =
+    typed ??
+    (shownFields
+      ? {
+          position: shownFields.position.map(tidy) as PlacementEdit['position'],
+          rotation: shownFields.rotation.map(tidy) as PlacementEdit['rotation'],
+        }
+      : null);
+  const place = () => {
+    if (!typed || !instance || busy) return;
+    setBusy(true);
+    void placeInstance(services, assembly, instance, typed).then((written) => {
+      setBusy(false);
+      if (written.ok) setTyping(null);
+    });
+  };
   const note = !instance
     ? 'Click the instance to move'
     : grounded
@@ -239,6 +269,9 @@ export function MoveInstancePanel(props: PanelProps) {
         />
       )}
       <Note message={note} />
+      {free && fields && (
+        <PlacementSection placement={fields} onChange={(edit) => setTyping({ at, edit })} onEnter={place} />
+      )}
     </PanelCard>
   );
 }

@@ -65,10 +65,7 @@ function host() {
 
 const form = (source: string, rows: InsertForm['rows'] = {}): InsertForm => ({
   source,
-  x: '0',
-  y: '0',
-  z: '0',
-  angle: '0',
+  placement: { position: ['0', '0', '0'], rotation: ['0', '0', '0'] },
   grounded: false,
   rows,
 });
@@ -97,5 +94,36 @@ describe('Insert', () => {
     INSERT_SPEC.after?.({ editor, app, scheduler, selection: createSelectionStore() } as unknown as AppServices, built);
     const row = (built.commands[0] as Extract<EditorCommand, { type: 'addAssemblyRow' }>).row;
     expect(app.getState().panel).toEqual({ kind: 'assembly.move', from: row.id });
+  });
+});
+
+describe('Insert placed by typed angles', () => {
+  const placed = (rotation: [string, string, string]) => {
+    const { editor, assembly, source } = host();
+    const built = INSERT_SPEC.build(editor, assembly, {
+      ...form(source),
+      placement: { position: ['-44', '0', '0'], rotation },
+    });
+    if (!built.ok) throw new Error(built.message);
+    const row = (built.commands[0] as Extract<EditorCommand, { type: 'addAssemblyRow' }>).row;
+    return row.placement as { position: number[]; rotation: number[] };
+  };
+  const close = (a: number[], b: number[]) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i] as number, 9));
+
+  it('turns about the scene axes: 180° about Y (up) faces it the other way, upright', () => {
+    const p = placed(['0', '180', '0']);
+    expect(p.position).toEqual([-44, 0, 0]);
+    close(p.rotation, [0, 1, 0, 0]);
+    close(placed(['90', '0', '0']).rotation, [Math.SQRT1_2, 0, 0, Math.SQRT1_2]);
+    close(placed(['0', '0', '90']).rotation, [0, 0, Math.SQRT1_2, Math.SQRT1_2]);
+  });
+
+  it('refuses an angle that is not a number, in words', () => {
+    const { editor, assembly, source } = host();
+    const built = INSERT_SPEC.build(editor, assembly, {
+      ...form(source),
+      placement: { position: ['0', '0', '0'], rotation: ['0', 'up', '0'] },
+    });
+    expect(built.ok ? null : built.message).toBe('The rotation is three angles in degrees');
   });
 });
