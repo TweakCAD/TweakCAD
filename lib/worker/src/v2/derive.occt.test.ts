@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { OcctKernel } from 'occt-wasm';
 import {
   indexItem,
+  makeSet,
   readDocument,
   resolve,
   writeRecord,
@@ -263,6 +264,46 @@ describe('core.derive', () => {
     expect(keptCut.state.bodies.size).toBe(2);
     expect(keptCut.volume).toBeCloseTo(8000 - 500, 6);
     expect(measured(keptCut.ev, keptCut.kept()).volume).toBeCloseTo(1000, 6);
+  });
+
+  it('is copied by a pattern of features as its tool: a derive that cuts or joins, patterned, cuts or joins at each slot', () => {
+    // The source's 10 mm cube derived 10 mm up into the host's 20 mm cube, half inside it, then patterned 30 mm along x.
+    const patterned = (op: 'join' | 'cut') => {
+      const d = new Docs();
+      const source = d.part('Source');
+      source.box('10 mm', '10 mm', '10 mm');
+      const host = d.part('Host');
+      host.box('80 mm', '20 mm', '20 mm', [30, 0, 0]);
+      const derive = host.derive({ part: { id: source.id } }, { at: [0, 0, 10], op });
+      host.add(
+        d.feature('core.pattern', {
+          of: { features: makeSet([{ object: { feature: { id: derive } } }]) },
+          layout: {
+            linear: {
+              directions: [
+                {
+                  direction: { axis: { axis: d.val('"x"'), reversed: d.val('false') } },
+                  count: d.val('2'),
+                  spacing: { equal: { s: d.val('30 mm') } },
+                },
+              ],
+            },
+          },
+          skip: makeSet([]),
+          vary: [],
+          operation: { op: d.val('"new"'), targets: { all: {} }, keepTools: d.flag(false) },
+        }),
+      );
+      const ev = evaluate(d.document({ part: { id: host.id } }));
+      expect(ev.pauses).toEqual([]);
+      const state = ev.parts.get(host.id)?.state as NamedState;
+      return {
+        bodies: state.bodies.size,
+        volume: [...state.bodies.keys()].reduce((v, b) => v + (ev.adapter.measures(b).volume as number), 0),
+      };
+    };
+    expect(patterned('cut')).toEqual({ bodies: 1, volume: expect.closeTo(32000 - 2 * 500, 6) });
+    expect(patterned('join')).toEqual({ bodies: 1, volume: expect.closeTo(32000 + 2 * 500, 6) });
   });
 
   it('stands the derived bodies on a face of the part, and follows the face when it moves', () => {
