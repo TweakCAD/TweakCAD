@@ -912,6 +912,9 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
         for (const i of [0, 1, 2]) expect(at[i]).toBeCloseTo(centre[i] as number, 6);
         const z = back(turn(frame.rotation, [0, 0, 1]));
         expect(Math.abs(z[axis] as number)).toBeCloseTo(1, 6);
+        // The tapped hole's z points out of its entry, the x 0 face it was drilled from, so Face to face brings a screw in
+        // through that face as a pick on the rim's circle does.
+        if (part === block.id) expect(z[0]).toBeCloseTo(-1, 6);
         checked.add(`${part}:${curve}`);
       }
     }

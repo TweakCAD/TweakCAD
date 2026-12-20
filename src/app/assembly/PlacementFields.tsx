@@ -13,11 +13,14 @@ export function PlacementSection({
   derive = false,
   onChange,
   onEnter,
+  onLeave,
 }: {
   placement: PlacementEdit;
   derive?: boolean;
   onChange: (p: PlacementEdit) => void;
   onEnter: () => void;
+  /** Focus leaves a field (Tab, a click elsewhere): where the panel writes as it goes, it writes then. */
+  onLeave?: () => void;
 }) {
   const set = (key: keyof PlacementEdit, i: number, text: string) => {
     const next = [...placement[key]] as PlacementEdit[typeof key];
@@ -40,6 +43,7 @@ export function PlacementSection({
               value={text}
               spellCheck={false}
               onChange={(e) => set(key, i, e.target.value)}
+              onBlur={onLeave}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();

@@ -363,6 +363,50 @@ describe('the feature-result cache', { timeout: 300_000 }, () => {
     }
   });
 
+  it('takes over either build of one component alone, once the other build that merged its names is gone', () => {
+    // One embedded component built twice, with two widths: in a part that derives it and as an assembly instance. Both
+    // builds merge the component's name table, the part's first; each is then taken over with the other deleted.
+    const doc = (keep: 'both' | 'part' | 'instance') => {
+      const lib = new Docs(7);
+      const spacer = lib.part('Spacer');
+      const width = spacer.parameter('width', '10 mm');
+      spacer.box(width, '10 mm', '10 mm');
+      spacer.add(lib.feature('core.constructionPlane', { frame: lib.fixedFrame([0, 0, 10]) }));
+      const d = new Docs();
+      const entry = d.embed(lib.document({ part: { id: spacer.id } }));
+      const component = { component: { value: d.val('c', { c: entry }) } };
+      const holder = d.part('Holder');
+      holder.derive(component, { overrides: [d.override(width, '20 mm')] });
+      const a = d.assembly('Stack');
+      if (keep !== 'instance') a.instance({ part: { id: holder.id } }, { grounded: true });
+      if (keep !== 'part')
+        a.instance(component, { grounded: true, at: [0, 0, 20], overrides: [d.override(width, '30 mm')] });
+      const json = d.document({ assembly: { id: a.id } });
+      if (keep === 'instance') json.parts = (json.parts as Json[]).filter((p) => p.id !== holder.id);
+      return { doc: json, ids: [a.id, holder.id] };
+    };
+    for (const keep of ['instance', 'part'] as const) {
+      const service = new EvaluationService(k, gcs);
+      try {
+        service.evaluate(doc('both').doc);
+        expect((service.evaluation as Evaluation).pauses).toEqual([]);
+        const built = new Map(variantsOf(service.evaluation as Evaluation).map((v) => [v.key, v]));
+        expect(built.size).toBe(2);
+        const after = doc(keep);
+        service.evaluate(structuredClone(after.doc));
+        const kept = service.evaluation as Evaluation;
+        expect(kept.pauses).toEqual([]);
+        // The build left is taken over, not built again, and names as a fresh build does.
+        const reused = variantsOf(kept).filter((v) => v.ev !== kept && v === built.get(v.key));
+        expect(reused).toHaveLength(1);
+        const ev = fresh(structuredClone(after.doc));
+        for (const id of after.ids) expect(fingerprint(kept, id)).toEqual(fingerprint(ev, id));
+      } finally {
+        service.release();
+      }
+    }
+  });
+
   it('lets go of what superseded evaluations registered instead of building afresh, naming as a fresh build', () => {
     const doc = (height: number) => {
       const d = new Docs();
