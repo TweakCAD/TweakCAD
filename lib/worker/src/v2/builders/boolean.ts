@@ -49,7 +49,7 @@ registerBuilder('core.boolean', (ctx) => {
   if (op === 'join') {
     if (tools.length > 0) result = namedJoin(ctx, namer, target, tools);
   } else {
-    for (const tool of tools) result = namedBoolean(ctx, namer, op, result, tool, 'tool').live;
+    for (const tool of tools) result = namedBoolean(ctx, namer, op, result, tool, 'tool', undefined, true).live;
   }
 
   const { solids } = adapter.topology(result.shape);

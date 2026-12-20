@@ -323,6 +323,32 @@ describe('fillet picks', () => {
     expect(blends.some((b) => centroid(ev2, b.key)[2] < 3)).toBe(true);
   });
 
+  it('keeps an edge a moved notch trims at its other end, and builds on it when the notch takes another', () => {
+    // A 3 × 3 notch through the block at one end of its right side, then at the other.
+    const notched = (y: number) => {
+      const d = block();
+      const s = d.sketch('xy', (x) => x.rect(17, y, 4, 4));
+      d.extrude({ sketch: s.feature, profiles: [s.region([18, y + 2])], sides: [{ throughAll: true }], op: 'cut' });
+      return d;
+    };
+    const d0 = notched(7);
+    const ev0 = build(d0);
+    // Picked between the front face and the notch: the faces at its ends are both gone from them once the notch moves.
+    const topRight = pick(ev0, d0, edgeAt(ev0, d0, [20, 3.5, 5]));
+    const frontRight = pick(ev0, d0, edgeAt(ev0, d0, [20, 0, 2.5]));
+
+    const d = notched(-1);
+    const f = fillet(d, [topRight, frontRight]);
+    const ev = evaluate(d.document());
+    expect(ev.pauses).toEqual([]);
+    expect(ev.warnings).toEqual([{ feature: f, message: '1 of its 2 edges is gone' }]);
+    expect(volumeOf(ev, d)).toBeCloseTo((200 - 9) * 5 - 7 * ROUND, 6);
+
+    const shortened = notched(-1);
+    const ev2 = build(shortened);
+    expect(ev2.adapter.measures(found(ev2, shortened, topRight).key).length).toBeCloseTo(7, 6);
+  });
+
   it('keeps the same fillet on one piece of a cut block, and leaves the other piece alone', () => {
     const slotted = () => {
       const d = block();

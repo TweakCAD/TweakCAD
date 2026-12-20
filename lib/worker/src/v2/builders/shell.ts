@@ -256,10 +256,24 @@ function failureAt(
   const meets = meetingFace(ctx, body, faces, opened, depth, inward);
   if (meets !== undefined) return meets.everywhere ? tooThick(meets.face) : new FeaturePause(WALLS_MEET, [meets.face]);
   const unbuilt = unoffsetFace(ctx, body, faces, depth, inward);
-  return unbuilt === undefined ? undefined : new FeaturePause(NO_OFFSET, [unbuilt]);
+  return unbuilt === undefined ? undefined : new FeaturePause(noOffset(ctx, unbuilt), [unbuilt]);
 }
 
-const NO_OFFSET = 'the kernel cannot offset this face into a wall';
+/** The words a pause names a face's surface with. */
+const SURFACE_WORDS: Readonly<Record<string, string>> = {
+  plane: 'flat',
+  cylinder: 'cylindrical',
+  cone: 'conical',
+  sphere: 'spherical',
+  torus: 'toroidal',
+};
+
+/** The pause of a face the kernel cannot offset, naming its surface; the pause's entity draws it red. */
+function noOffset(ctx: BuildContext, face: ShapeKey): string {
+  const surface = ctx.ev.adapter.measures(face).surface;
+  const kind = (typeof surface === 'string' ? SURFACE_WORDS[surface] : undefined) ?? 'curved';
+  return `the kernel cannot offset the ${kind} face drawn red into a wall`;
+}
 
 /**
  * The first of `faces` the kernel cannot offset `depth` on its own (`offsetFaces`: the face moved
