@@ -9,6 +9,8 @@ import { readDocument, type NamedEntity } from '@tweakcad/format';
 import { DocBuilder } from '../docBuilder';
 import { evaluateDocument, type Evaluation } from '../evaluate';
 import { cylinder } from '../primitivesDocs';
+import { EvaluationService } from '../service/service';
+import type { BodyDisplay } from '../service/types';
 import { sectionCorners } from './coil';
 
 type Json = Record<string, unknown>;
@@ -224,5 +226,21 @@ describe('coil of a section shape', { timeout: 120_000 }, () => {
     const h = Math.sqrt(3) / 2;
     expect(corners.map(([a]) => a).sort()).toEqual([-h, -h, h].map((x) => x / 1).sort());
     expect(Math.max(...corners.map(([, b]) => b)) - Math.min(...corners.map(([, b]) => b))).toBeCloseTo(2, 12);
+  });
+
+  it('shows a round coil in a mesh of tens of thousands of triangles, its tube still round', () => {
+    const d = new DocBuilder();
+    coil(d, { advance: { turnsAndPitch: { t: d.val('5'), p: d.val('6 mm') } }, height: null });
+    const service = new EvaluationService(k);
+    try {
+      const display = service.evaluate(d.document());
+      const [body] = display.definitions.flatMap((def) => def.bodies);
+      const triangles = (body as BodyDisplay).mesh.indices.length / 3;
+      // Thirty-odd steps round the tube and a few hundred along it.
+      expect(triangles).toBeGreaterThan(20_000);
+      expect(triangles).toBeLessThan(60_000);
+    } finally {
+      service.release();
+    }
   });
 });
