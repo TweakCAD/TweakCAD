@@ -59,6 +59,7 @@ function importDoc(bytes: Uint8Array, format: ImportFormat): { doc: Json; bodies
   };
   d.feature('core.import', inputs);
   const shape = service.importFile(bytes, format, `two-boxes.${format}`);
+  inputs.upAxis = d.val(JSON.stringify(shape.upAxis));
   inputs.source = { file: { asset: shape.source } };
   inputs.stored = shape.stored;
   const doc = d.document();
@@ -121,6 +122,28 @@ describe('importing a file as a stored shape', { timeout: 60_000 }, () => {
     k.release(ball);
   });
 
+  it("stands an STL, which is Z-up, on the part's Y; STEP and BREP keep their axes", () => {
+    // A 10 x 20 x 30 box at (1, 2, 3): 30 tall on the file's z.
+    const box = k.translate(k.makeBox(10, 20, 30), 1, 2, 3);
+    const files = {
+      stl: new Uint8Array(k.exportStl(box, 0.1)),
+      step: new TextEncoder().encode(k.exportStep(box)),
+      brep: new Uint8Array(k.toBREPBinary(box)),
+    };
+    k.release(box);
+    const bounds = (format: ImportFormat) => {
+      const shape = service.importFile(files[format], format, `box.${format}`);
+      const stored = k.fromBREP(storedText(shape));
+      const b = k.getBoundingBox(stored);
+      k.release(stored);
+      return { upAxis: shape.upAxis, box: [b.xmin, b.ymin, b.zmin, b.xmax, b.ymax, b.zmax].map((v) => +v.toFixed(3)) };
+    };
+    // (x, y, z) to (x, z, -y): the file's up is the part's up, its -y the part's front.
+    expect(bounds('stl')).toEqual({ upAxis: 'z', box: [1, 3, -22, 11, 33, -2] });
+    for (const format of ['step', 'brep'] as const)
+      expect(bounds(format)).toEqual({ upAxis: 'y', box: [1, 2, 3, 11, 22, 33] });
+  });
+
   it('reports each stage of an STL import as it starts', () => {
     const stages: ImportProgress[] = [];
     service.importFile(file('stl'), 'stl', 'two-boxes.stl', (p) => stages.push(p));
@@ -159,11 +182,11 @@ describe('importing a file as a stored shape', { timeout: 60_000 }, () => {
     const [body] = display.definitions[0]?.bodies ?? [];
     const segments = body?.mesh.segments ?? new Float32Array(0);
     expect(segments.length).toBeGreaterThan(0);
-    // Only the two rims are drawn: every segment runs at one height, none along a facet seam.
+    // Only the two rims are drawn: every segment runs at one height (the file's z, the part's y), none along a facet seam.
     for (let i = 0; i < segments.length; i += 6)
-      expect(Math.abs(segments[i + 2]! - segments[i + 5]!)).toBeLessThan(1e-4);
+      expect(Math.abs(segments[i + 1]! - segments[i + 4]!)).toBeLessThan(1e-4);
     const heights = new Set<number>();
-    for (let i = 2; i < segments.length; i += 3) heights.add(Math.round(segments[i]!));
+    for (let i = 1; i < segments.length; i += 3) heights.add(Math.round(segments[i]!));
     expect([...heights].sort((a, b) => a - b)).toEqual([0, 20]);
   });
 

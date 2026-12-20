@@ -1062,6 +1062,31 @@ describe('exports', { timeout: 60_000 }, () => {
     }
   });
 
+  it('reads its own STL export back where the body was, as its STEP export', () => {
+    // A 10 x 20 block, 30 mm up the model's Y, off the origin on every axis.
+    const d = new DocBuilder();
+    const s = d.sketch('xz', (x) => x.rect(2, 3, 10, 20));
+    d.extrude({ sketch: s.feature, profiles: [s.region([5, 5])], sides: [{ distance: '30 mm' }] });
+    const doc = d.document();
+    const own = new EvaluationService(k, gcs);
+    try {
+      const display = own.evaluate(doc);
+      const part = (doc.parts as Json[])[0]!.id as string;
+      const model = boundsOf(display.definitions[display.parts[part]!]!.bodies[0]!.mesh.positions);
+      for (const format of ['stl', 'step'] as const) {
+        const shape = own.importFile(own.exportFile(format, { part }), format, `block.${format}`);
+        const row = shape.assets[shape.stored.asset]!;
+        const stored = k.fromBREP(atob(row.data.inline.base64));
+        const b = k.getBoundingBox(stored);
+        k.release(stored);
+        expect([b.xmin, b.ymin, b.zmin]).toEqual(model.min.map((v) => expect.closeTo(v, 3)));
+        expect([b.xmax, b.ymax, b.zmax]).toEqual(model.max.map((v) => expect.closeTo(v, 3)));
+      }
+    } finally {
+      own.release();
+    }
+  });
+
   it('writes 3MF with closed meshes, each body on its colour slot and a face colour on its triangles', () => {
     const { d, display } = coloured();
     const bodies = display.definitions[display.parts[d.partId]!]!.bodies;
