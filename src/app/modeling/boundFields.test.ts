@@ -9,7 +9,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { isPlainObject, makeSet, newId } from '@tweakcad/format';
+import { ValueEvaluator, isPlainObject, makeSet, newId, quantityOf } from '@tweakcad/format';
 import { Editor, seededIds, type Doc, type Json } from '@tweakcad/editor';
 import { DocBuilder } from '@tweakcad/worker/src/v2/docBuilder';
 import { Docs } from '@tweakcad/worker/src/v2/assemblyDocs';
@@ -340,5 +340,116 @@ describe('assembly pattern fields bound to parameters', () => {
     const replaced = again.commands.find((cmd) => cmd.type === 'replaceInput') as { with: Json } | undefined;
     expect(replaced).toBeDefined();
     for (const path of paths) expect(at(replaced?.with, ...path)).toEqual(at(boundRow.inputs, ...path));
+  });
+});
+
+/**
+ * Each feature a panel edits in `c`, with each of its stored angles and lengths in turn
+ * typed as an expression whose result has no unit (`30 * n / n`, n a count parameter): what
+ * OK refused, or wrote as another number. `quantity` picks the values tried.
+ */
+function unitless(c: Case, quantity: 'angle' | 'length'): { failures: string[]; tried: Set<string> } {
+  const failures: string[] = [];
+  const tried = new Set<string>();
+  for (const [p, part] of ((c.doc.parts as Json[]) ?? []).entries()) {
+    const evaluator = new ValueEvaluator(c.doc);
+    for (const feature of (part.timeline as Json[]) ?? []) {
+      const model = MODELS[feature.type as string];
+      if (!model || !isPlainObject(feature.inputs)) continue;
+      const id = feature.id as string;
+      // The scalar values of the quantity, with the number each holds.
+      const found: { path: (string | number)[]; n: number }[] = [];
+      const walkValues = (v: unknown, path: (string | number)[]) => {
+        if (Array.isArray(v)) return v.forEach((x, i) => walkValues(x, [...path, i]));
+        if (!isPlainObject(v)) return;
+        if (typeof v.id === 'string' && v.id.startsWith('val_') && isPlainObject(at(v, 'def', 'expr'))) {
+          try {
+            const r = evaluator.value(v.id);
+            if (r.kind === 'scalar' && quantityOf(r.dim)?.name === quantity) found.push({ path, n: r.value });
+          } catch {
+            // A measured value, or one only the geometry gives.
+          }
+          return;
+        }
+        for (const [k, x] of Object.entries(v)) walkValues(x, [...path, k]);
+      };
+      walkValues(feature.inputs, []);
+      for (const { path, n } of found) {
+        const doc = structuredClone(c.doc);
+        const boundPart = (doc.parts as Json[])[p] as Json;
+        const tables = (boundPart.parameters ??= []) as Json[];
+        if (tables.length === 0) tables.push({ id: newId('tbl'), name: 'Counts', parameters: [] });
+        const count = newId('par');
+        ((tables[0] as Json).parameters as Json[]).push({
+          id: count,
+          name: 'n',
+          description: '',
+          public: false,
+          published: false,
+          range: { unbounded: {} },
+          type: 'integer',
+          value: { id: newId('val'), def: { expr: { grammar: 1, refs: {}, text: '12' } } },
+        });
+        const row = (boundPart.timeline as Json[]).find((f) => f.id === id) as Json;
+        const inputs = row.inputs as Json;
+        // The evaluator gives an angle in degrees and a length in millimetres, as the fields show them.
+        const text = `${Number(n.toFixed(9))} * n / n`;
+        (at(inputs, ...path) as Json).def = { expr: { grammar: 1, refs: { n: { parameter: { id: count } } }, text } };
+        const where = `${feature.type as string} ${String(feature.name)} ${path.join('.')}`;
+        const form = model.read(doc, boundPart.id as string, inputs, id);
+        if (!form) continue;
+        if (!JSON.stringify(form).includes(text)) continue;
+        tried.add(feature.type as string);
+        let k = 0;
+        const values = new ValueSlots(() => `val_new${k++}`, inputs, doc);
+        const built = model.build(
+          doc,
+          { part: boundPart.id as string, feature: id, base: inputs },
+          form as never,
+          values,
+        );
+        if (!built.ok) {
+          failures.push(`${where}: OK refuses ${text}: ${built.message}`);
+          continue;
+        }
+        (boundPart.timeline as Json[])[(boundPart.timeline as Json[]).indexOf(row)] = { ...row, inputs: built.inputs };
+        const written = at(built.inputs, ...path) as Json;
+        try {
+          const r = new ValueEvaluator(doc).value(written.id as string);
+          if (r.kind !== 'scalar' || Math.abs(r.value - n) > 1e-9)
+            failures.push(`${where}: writes ${JSON.stringify(at(written, 'def', 'expr', 'text'))}`);
+        } catch (e) {
+          failures.push(`${where}: writes ${JSON.stringify(at(written, 'def', 'expr', 'text'))}: ${String(e)}`);
+        }
+      }
+    }
+  }
+  return { failures, tried };
+}
+
+describe('an angle or length typed with no unit', () => {
+  const cases = [...fixtureCases(), loftAndSweep(), draftAndCoil()];
+
+  it.each(cases.map((c) => [c.name] as const))(
+    '%s: an angle field takes degrees, a length field millimetres',
+    (name) => {
+      const c = cases.find((x) => x.name === name) as Case;
+      expect(unitless(c, 'angle').failures).toEqual([]);
+      expect(unitless(c, 'length').failures).toEqual([]);
+    },
+  );
+
+  it('tries the angle fields of the revolve, pattern, draft, chamfer, extrude and hole panels', () => {
+    const tried = new Set(cases.flatMap((c) => [...unitless(c, 'angle').tried]));
+    expect([...tried].sort()).toEqual(
+      expect.arrayContaining([
+        'core.chamfer',
+        'core.draft',
+        'core.extrude',
+        'core.hole',
+        'core.pattern',
+        'core.revolve',
+      ]),
+    );
   });
 });

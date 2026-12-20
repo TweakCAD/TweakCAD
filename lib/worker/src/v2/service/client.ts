@@ -42,6 +42,7 @@ import type {
   ResolveScope,
   ShapeMeasures,
   SourceBodies,
+  ThreadAt,
 } from './types';
 
 export type * from './types';
@@ -384,6 +385,11 @@ export class ServiceClient {
   /** The faces an edge or vertex lies on. */
   neighbours(key: Key): Promise<Key[]> {
     return this.#api.neighbours(key);
+  }
+
+  /** The modelled thread a shown face or edge lies on; see `EvaluationService.threadAt`. */
+  threadAt(key: Key): Promise<ThreadAt | null> {
+    return this.#api.threadAt(key);
   }
 
   /** Attached frames of an assembly where its instances stand; see `EvaluationService.assemblyFrames`. */

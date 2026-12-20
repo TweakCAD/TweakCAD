@@ -7,7 +7,7 @@
  * one of the part's axes or a picked edge, sketch line or construction axis.
  */
 import { isPlainObject, makeSet } from '@tweakcad/format';
-import { bindExpression, withDefaultUnit, type Doc, type Json } from '@tweakcad/editor';
+import { withDefaultUnit, type Doc, type Json } from '@tweakcad/editor';
 import type { ValueTarget } from '@tweakcad/format';
 import {
   ANGLE,
@@ -16,6 +16,7 @@ import {
   measured,
   bindValue,
   scopeOf,
+  writtenFields,
   boundAngle,
   boundCount,
   boundLength,
@@ -682,30 +683,29 @@ export function placementText(form: Pick<MoveForm, 'x' | 'y' | 'z' | 'axis' | 'a
 }
 
 /**
- * Why a placement's fields do not evaluate, named by the user's own field
- * (`Y: sqrt cannot take scalar of area`), or null when each does: the
- * placement text they are written into would only report its own wrapper.
- * `labels` names the position's three fields; the turn's are Axis and Angle.
+ * The placement text of the form's fields, each written as its own field
+ * reads it (`writtenFields`): a whole result with no unit in an angle field
+ * is in degrees, in a position field in millimetres. A refusal is named by
+ * the user's own field (`Y: sqrt cannot take scalar of area`), never by the
+ * placement it is written into. `labels` names the position's three fields;
+ * the turn's are Axis and Angle.
  */
-export function placementProblem(
+export function writtenPlacement(
   doc: Doc,
   target: FeatureTarget,
   form: Pick<MoveForm, 'x' | 'y' | 'z' | 'axis' | 'angle'>,
   labels: readonly [string, string, string] = ['X', 'Y', 'Z'],
-): string | null {
-  const scope = scopeOf(doc, target);
-  const fields: [string, string, ValueTarget][] = [
-    [labels[0], withDefaultUnit(form.x.trim() === '' ? '0' : form.x, 'mm'), LENGTH],
-    [labels[1], withDefaultUnit(form.y.trim() === '' ? '0' : form.y, 'mm'), LENGTH],
-    [labels[2], withDefaultUnit(form.z.trim() === '' ? '0' : form.z, 'mm'), LENGTH],
-    ...form.axis.map((t): [string, string, ValueTarget] => ['Axis', t.trim() === '' ? '0' : t, RATIO]),
-    ['Angle', withDefaultUnit(form.angle.trim() === '' ? '0' : form.angle, 'deg'), ANGLE],
-  ];
-  for (const [label, text, valueTarget] of fields) {
-    const bound = bindExpression(doc, scope, text, valueTarget);
-    if (!bound.ok) return `${label}: ${bound.message.replace(/ at offset \d+$/, '')}`;
-  }
-  return null;
+): { ok: true; text: string } | { ok: false; message: string; index: number } {
+  const written = writtenFields(doc, scopeOf(doc, target), [
+    { label: labels[0], text: form.x, target: LENGTH, unit: 'mm' },
+    { label: labels[1], text: form.y, target: LENGTH, unit: 'mm' },
+    { label: labels[2], text: form.z, target: LENGTH, unit: 'mm' },
+    ...form.axis.map((text) => ({ label: 'Axis', text, target: RATIO })),
+    { label: 'Angle', text: form.angle, target: ANGLE, unit: 'deg' },
+  ]);
+  if (!written.ok) return written;
+  const [x, y, z, a0, a1, a2, angle] = written.texts as [string, string, string, string, string, string, string];
+  return { ok: true, text: placementText({ x, y, z, axis: [a0, a1, a2], angle }) };
 }
 
 /** A plain number, as a turn's axis components are. */
@@ -748,9 +748,9 @@ export function buildMove(doc: Doc, target: FeatureTarget, form: MoveForm, value
   let transform: Json;
   if (form.kept) transform = form.kept;
   else {
-    const problem = placementProblem(doc, target, form);
-    if (problem) return { ok: false, message: problem, field: 'transform' };
-    const t = bindValue(doc, target, values, ['transform'], placementText(form), PLACEMENT, 'transform');
+    const placement = writtenPlacement(doc, target, form);
+    if (!placement.ok) return { ok: false, message: placement.message, field: 'transform' };
+    const t = bindValue(doc, target, values, ['transform'], placement.text, PLACEMENT, 'transform');
     if (!t.ok) return t;
     transform = t.value;
   }

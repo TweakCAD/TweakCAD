@@ -40,6 +40,8 @@ export interface Line {
 
 /** Below this angle (rad) two directions are parallel. */
 const PARALLEL = 1e-9;
+/** How far off square (rad) a face may be to the thread axis it ends: kernel geometry of one cut, not a drawn angle. */
+const SQUARE = 1e-6;
 
 /** The default planes (9.1 `standard`): right-handed, normal = x × y. */
 export const STANDARD: Record<string, Frame> = {
@@ -413,6 +415,171 @@ function threadTipCentre(w: Where, face: NamedEntity, frame: Frame): V3 | undefi
   return threaded ? round?.center : undefined;
 }
 
+/** What finding a thread reads: the name table, the adapter, and the build's named entities. */
+export interface ThreadScope {
+  names: Where['ev']['names'];
+  adapter: Where['ev']['adapter'];
+  state: Where['part']['state'];
+}
+
+const threadScope = (w: Where): ThreadScope => ({ names: w.ev.names, adapter: w.ev.adapter, state: w.part.state });
+
+/**
+ * A thread name's level (9.4): the feature and copy chain that cut the
+ * thread, and its first item (the hole position or thread feature) where
+ * the name has items; null off a thread. Pieces of the threaded cylinder a
+ * cut divides share a name without items.
+ */
+function threadLevel(t: ThreadScope, entity: NamedEntity): { cut: string; run?: string } | null {
+  let found: { cut: string; run?: string } | null = null;
+  for (const hash of entity.ladder) {
+    const level = t.names.get(hash) as Json | undefined;
+    if (!level || !THREAD_ROLES.has(String(level.role))) continue;
+    const cut = JSON.stringify([level.feature, level.chain]);
+    if (Array.isArray(level.src) && level.src.length > 0) return { cut, run: JSON.stringify(level.src[0]) };
+    found ??= { cut };
+  }
+  return found;
+}
+
+/** A modelled thread: its axis, and how far its faces reach along it from `point`. */
+export interface ThreadRun extends Line {
+  lo: number;
+  hi: number;
+}
+
+/**
+ * The modelled thread a face lies on (the `threadAxis` mode): its axis,
+ * from a round face of it (the face itself, a round face of its run, or
+ * the round face of its cut nearest it), directed as `faceAxis` directs
+ * it, and how far the faces of that thread in the face's body reach along
+ * it from `point`. The thread's faces are those its feature cut (in the
+ * same copy) for the same run (hole position or thread feature); a face
+ * whose name has no run is the thread's where it lies around that axis,
+ * within one and a half times the round face's radius of it.
+ */
+function threadOf(t: ThreadScope, face: NamedEntity): ThreadRun {
+  if (face.kind !== 'face') throw new FeaturePause('a thread axis names something that is not a face');
+  const level = threadLevel(t, face);
+  if (level === null) throw new FeaturePause('the face is not a face of a modelled thread');
+  const { adapter } = t;
+  const cut = adapter.topology(face.body).faces.flatMap((key) => {
+    const entity = key === face.key ? face : t.state.get(key);
+    const other = entity ? threadLevel(t, entity) : null;
+    return entity && other?.cut === level.cut ? [{ entity, run: other.run }] : [];
+  });
+  const round = (f: NamedEntity) => adapter.surfaceKind(f.key) === 'cylinder';
+  const centre = adapter.measures(face.key).centroid as V3;
+  const distance = (f: NamedEntity) => norm(sub(adapter.measures(f.key).centroid as V3, centre));
+  const axisFace = round(face)
+    ? face
+    : (cut.find((c) => round(c.entity) && level.run !== undefined && c.run === level.run)?.entity ??
+      cut
+        .filter((c) => round(c.entity))
+        .map((c) => c.entity)
+        .sort((a, b) => distance(a) - distance(b))[0]);
+  if (!axisFace) throw new FeaturePause('the thread has no round face left to give its axis');
+  const axis = cylinderAxis(t, axisFace);
+  const surface = adapter.faceGeometry(axisFace.key).surface;
+  const reach = 1.5 * (surface.kind === 'cylinder' ? (surface.radii[0] as number) : 0);
+  const off = (v: V3) => {
+    const d = sub(v, axis.point);
+    return norm(sub(d, scale(axis.direction, dot(d, axis.direction))));
+  };
+  const along = cut.flatMap(({ entity, run }) => {
+    const vertices = (adapter.measures(entity.key).vertices ?? []) as V3[];
+    const mine =
+      run !== undefined && level.run !== undefined ? run === level.run : vertices.every((v) => off(v) <= reach);
+    return mine ? vertices.map((v) => dot(sub(v, axis.point), axis.direction)) : [];
+  });
+  if (along.length === 0) throw new FeaturePause('the thread has no length along its axis');
+  return { ...axis, lo: Math.min(...along), hi: Math.max(...along) };
+}
+
+/** A cylinder face's axis, as `faceAxisOf` gives it. */
+function cylinderAxis(t: ThreadScope, face: NamedEntity): Line {
+  const surface = t.adapter.faceGeometry(face.key).surface;
+  if (surface.kind !== 'cylinder') throw new FeaturePause('the face is not a cylinder');
+  const direction = canonicalSign(unit(surface.axis as V3));
+  const centroid = t.adapter.measures(face.key).centroid as V3;
+  const origin = surface.origin as V3;
+  return { point: add(origin, scale(direction, dot(sub(centroid, origin), direction))), direction };
+}
+
+/**
+ * The modelled thread a shown face or edge lies on, for a pick (the
+ * `threadAxis` mode's first support is one of `face`'s): a face its own
+ * name puts on a thread; an edge's face that is; or a face beside a thread
+ * face (across an edge) lying within the thread's length along its axis, a
+ * piece of the threaded bore or shaft between its turns. Null for anything
+ * else, a round face past the thread's ends among them.
+ */
+export function threadAround(t: ThreadScope, entity: NamedEntity): (ThreadRun & { face: NamedEntity }) | null {
+  const edges = t.adapter.topology(entity.body).edges;
+  const at = (key: number) => (key === entity.key ? entity : t.state.get(key));
+  const named = (key: number) => {
+    const e = at(key);
+    return e && e.kind === 'face' && threadLevel(t, e) ? e : undefined;
+  };
+  // A face of a thread, or one beside it lying within the thread's length.
+  const onFace = (face: NamedEntity): (ThreadRun & { face: NamedEntity }) | null => {
+    if (named(face.key)) return { ...threadOf(t, face), face };
+    const beside = edges
+      .filter((e) => e.faces.some((f) => f.face === face.key))
+      .flatMap((e) => e.faces.map((f) => f.face))
+      .map(named)
+      .find((f) => f !== undefined);
+    if (!beside) return null;
+    const run = threadOf(t, beside);
+    const along = ((t.adapter.measures(face.key).vertices ?? []) as V3[]).map((v) =>
+      dot(sub(v, run.point), run.direction),
+    );
+    const within = along.length > 0 && Math.min(...along) >= run.lo - 1e-6 && Math.max(...along) <= run.hi + 1e-6;
+    return within ? { ...run, face: beside } : null;
+  };
+  try {
+    if (entity.kind === 'face') return onFace(entity);
+    if (entity.kind !== 'edge') return null;
+    const faces = (edges.find((e) => e.edge === entity.key)?.faces ?? []).flatMap((f) => {
+      const e = at(f.face);
+      return e ? [e] : [];
+    });
+    const face = faces.find((f) => named(f.key));
+    if (face) return { ...threadOf(t, face), face };
+    for (const f of faces) {
+      const found = onFace(f);
+      if (found) return found;
+    }
+    return null;
+  } catch (e) {
+    if (e instanceof FeaturePause) return null;
+    throw e;
+  }
+}
+
+/**
+ * The `threadAxis` frame: on the axis of the modelled thread its first
+ * support lies on, at the middle of the thread's length, z along the axis
+ * as `faceAxis` directs it (a plain bore's middle, as a pick on its round
+ * face gives); or, with a flat face square to the axis as its second
+ * support (the face a hole's thread opens through, or its floor), where
+ * the axis meets that face, z its outward normal (a plain bore's rim, as a
+ * pick on its circle gives).
+ */
+function threadAxisFrame(w: Where, supports: readonly Json[]): Frame {
+  if (supports.length !== 1 && supports.length !== 2)
+    throw new FeaturePause('the threadAxis mode takes 1 or 2 supports');
+  const thread = threadOf(threadScope(w), entityOf(w, supports[0] as Json, 'a face'));
+  if (supports.length === 1)
+    return frameAlong(add(thread.point, scale(thread.direction, (thread.lo + thread.hi) / 2)), thread.direction);
+  const plane = planeFrameOf(w, supports[1] as Json);
+  const along = dot(thread.direction, plane.normal);
+  if (norm(cross(thread.direction, plane.normal)) > SQUARE)
+    throw new FeaturePause("the flat face is not square to the thread's axis");
+  const t = dot(sub(plane.origin, thread.point), plane.normal) / along;
+  return { ...plane, origin: add(thread.point, scale(thread.direction, t)) };
+}
+
 /**
  * The `edgeMidpoint` frame of a straight edge: origin its midpoint, z along
  * it from its start, so it stays at the edge's middle wherever the edge goes.
@@ -485,6 +652,8 @@ function modeFrame(w: Where, mode: unknown, supports: readonly Json[]): Frame {
     case 'edgeMidpoint':
       count(1);
       return edgeMidpointOf(w, supports[0] as Json);
+    case 'threadAxis':
+      return threadAxisFrame(w, supports);
     default:
       throw new FeaturePause(`the ${String(mode)} attachment mode is not built yet`);
   }

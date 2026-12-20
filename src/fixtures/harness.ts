@@ -43,6 +43,7 @@ function clientOf(service: EvaluationService): AppServiceClient {
     bodiesBefore: (scope, records, options) => Promise.resolve(service.bodiesBefore(scope, records, options)),
     externalCurves: (key, mode, frame) => Promise.resolve(service.externalCurves(key, mode, frame)),
     neighbours: (key) => Promise.resolve(service.neighbours(key)),
+    threadAt: (key) => Promise.resolve(service.threadAt(key)),
   };
 }
 

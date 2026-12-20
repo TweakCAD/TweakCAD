@@ -105,6 +105,7 @@ export const ATTACHMENT_MODES = [
   'center',
   'faceCenter',
   'edgeMidpoint',
+  'threadAxis',
 ];
 
 /**

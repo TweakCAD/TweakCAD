@@ -131,6 +131,15 @@ const plane = {
   description: "A standard plane 'xy', 'xz' or 'yz', or a handle of a planar face or construction plane.",
 };
 
+/** An instance's turn as three angles, as the placement fields type it. */
+const ROTATION_SCHEMA = {
+  type: 'array',
+  items: { type: 'number' },
+  minItems: 3,
+  maxItems: 3,
+  description: '[x, y, z] deg: about X, then the turned Y, then the turned Z. Default no turn.',
+};
+
 const empty: ToolInputSchema = { type: 'object', properties: {}, additionalProperties: false };
 
 /**
@@ -1252,8 +1261,9 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
   {
     name: 'assembly_insert',
     description:
-      'Place an instance of a part, another assembly or a library component of this document in `assembly`, at `position` (mm) turned ' +
-      '`angle` deg about Z. Give one of `part`, `subassembly`, `component`. Joints then move it; a grounded instance stays. ' +
+      'Place an instance of a part, another assembly or a library component of this document in `assembly`, at `position` (mm), turned ' +
+      'by `rotation` [x, y, z] deg (about X, then the turned Y, then the turned Z; Y is up in the view) or `angle` deg about Z. ' +
+      'Give one of `part`, `subassembly`, `component`. Joints then move it; a grounded instance stays. ' +
       'Returns `{instance, label, assembly}`.',
     inputSchema: {
       type: 'object',
@@ -1272,7 +1282,8 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
           maxItems: 3,
           description: '[x, y, z] in mm. Default the origin.',
         },
-        angle: { type: 'number', description: 'Turn about Z, deg. Default 0.' },
+        rotation: ROTATION_SCHEMA,
+        angle: { type: 'number', description: 'Turn about Z, deg, instead of `rotation`. Default 0.' },
         grounded: { type: 'boolean', description: 'Fix it where it is placed. Default false.' },
       },
       additionalProperties: false,
@@ -1349,14 +1360,16 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
   {
     name: 'assembly_move_instance',
     description:
-      'Move an instance to `position` (mm) turned `angle` deg about Z. A joint or grounding may hold it where the solve puts it.',
+      'Move an instance to `position` (mm), turned by `rotation` [x, y, z] deg (about X, then the turned Y, then the turned Z; Y is up ' +
+      'in the view) or `angle` deg about Z. A joint or grounding may hold it where the solve puts it.',
     inputSchema: {
       type: 'object',
       properties: {
         assembly: { type: 'string' },
         instance: { type: 'string', description: 'The instance id (inst_…).' },
         position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
-        angle: { type: 'number' },
+        rotation: ROTATION_SCHEMA,
+        angle: { type: 'number', description: 'Turn about Z, deg, instead of `rotation`.' },
       },
       required: ['instance', 'position'],
       additionalProperties: false,
@@ -1446,14 +1459,15 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
     name: 'assembly_position',
     description:
       "Positions: 'capture' saves every joint's current values under `name`; 'activate' poses the assembly in `position`; " +
-      "'current' goes back to the joints' own values; 'update' overwrites `position` with the current values.",
+      "'current' goes back to the joints' own values; 'update' overwrites `position` with the current values; 'rename' names " +
+      '`position` `name`.',
     inputSchema: {
       type: 'object',
       properties: {
         assembly: { type: 'string' },
-        action: { type: 'string', enum: ['capture', 'activate', 'current', 'update'] },
-        position: { type: 'string', description: 'For activate and update: pos_….' },
-        name: { type: 'string', description: 'For capture.' },
+        action: { type: 'string', enum: ['capture', 'activate', 'current', 'update', 'rename'] },
+        position: { type: 'string', description: 'For activate, update and rename: pos_….' },
+        name: { type: 'string', description: 'For capture and rename.' },
       },
       required: ['action'],
       additionalProperties: false,

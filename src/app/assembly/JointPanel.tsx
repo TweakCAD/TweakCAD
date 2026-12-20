@@ -13,7 +13,7 @@
  * on an existing joint (Edit Joint), it reads the joint back and rewrites
  * what changed.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link2 } from 'lucide-react';
 import type { PanelProps } from '../AppShell';
 import { useClicks, usePicking } from '../modeling/usePanel';
@@ -36,9 +36,11 @@ import {
   JOINT_KINDS,
   DOF_LABELS,
   assemblyOf,
+  heldFast,
   instanceAt,
   instanceLabel,
   jointLabel,
+  rowInstanceAt,
   type JointKind,
   type SlideAxis,
 } from './assembly';
@@ -54,6 +56,7 @@ import {
   jointCommands,
   jointEnd,
   newJointForm,
+  pickRefusal,
   readJoint,
   type JointEnd,
   type JointForm,
@@ -106,6 +109,11 @@ export function JointPanel(props: PanelProps) {
   // An edited joint has both ends: a click replaces the first until another end is armed.
   const [armed, setArmed] = useState<'first' | 'second'>('first');
   const [hint, setHint] = useState<string | null>(null);
+  // The form as it stands when a pick resolves, which may be after later renders.
+  const latestForm = useRef(panel?.form);
+  useLayoutEffect(() => {
+    latestForm.current = panel?.form;
+  });
   const whole = !!panel && joinsComponents(panel.form);
   usePicking(services, { kinds: ['face', 'edge', 'vertex', 'standard'], standardPlanes: !whole });
 
@@ -122,6 +130,12 @@ export function JointPanel(props: PanelProps) {
     void picked.then((end) => {
       if ('problem' in end) {
         setHint(end.problem);
+        return;
+      }
+      // A joint joins two instances: a pick on the instance the other end lies on is refused, as the other end names it.
+      const refused = latestForm.current ? pickRefusal(latestForm.current, slot, end, label) : null;
+      if (refused) {
+        setHint(refused);
         return;
       }
       setHint(null);
@@ -188,6 +202,13 @@ export function JointPanel(props: PanelProps) {
   // A pin-slot's slot is the second component's: it runs along that one's x or y axis (Slide), which Angle turns.
   const pinSlot = form.kind === 'pinSlot';
   const asm = assemblyOf(services.editor.document, panel.assembly);
+  // Two picks held fast (both grounded, or held to the ground or to each other) make a joint that cannot move.
+  const rowOf = (end: JointEnd) =>
+    end.index === null ? null : rowInstanceAt(services.display.getState().display, panel.assembly, end.index);
+  const fast =
+    form.first && form.second && dofs.length > 0
+      ? heldFast(services.editor.document, panel.assembly, [rowOf(form.first), rowOf(form.second)], form.editing?.joint)
+      : null;
   const next = form.editing
     ? asm
       ? `Edit ${jointLabel(asm, form.editing.joint)}`
@@ -237,6 +258,7 @@ export function JointPanel(props: PanelProps) {
       <Note message={form.second ? paused('second') : null} />
       {/* What a click could not take is said beside the picks, where the eye is. */}
       <Note message={hint} />
+      <Note message={fast ? `${fast}: the joint cannot move` : null} />
       <Check label="As built" checked={!!form.asBuilt} onChange={(asBuilt) => refit({ asBuilt })} />
       {!form.asBuilt && (
         <>
@@ -309,7 +331,7 @@ export function JointPanel(props: PanelProps) {
         </div>
       )}
       <ErrorLine message={panel.error} />
-      <Actions onCancel={close} onOk={panel.confirm} />
+      <Actions onCancel={close} onOk={panel.confirm} blocked={panel.blocked} />
     </PanelCard>
   );
 }

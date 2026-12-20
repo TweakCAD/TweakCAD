@@ -9,7 +9,7 @@ import type { Doc, EditorCommand, Json } from '@tweakcad/editor';
 import { partOf } from '../features';
 import { anglesOfRotationText, parseTriple, readPlacementText, rotationText, tidy } from '../assembly/placement';
 import { exprText, fieldReader, fieldText, namesBound, namesOf, type PickedRef } from './feature';
-import { vectorText } from './hole';
+import { vectorText, writtenVector } from './hole';
 
 type Triple = [string, string, string];
 
@@ -103,7 +103,9 @@ export function jointOriginCommand(
   const oldFixed = isPlainObject(old?.fixed) ? old.fixed : undefined;
   const keepId = (v: unknown) => (isPlainObject(v) && typeof v.id === 'string' ? v.id : newId('val'));
   const angles = parseTriple(form.rotation) ?? [0, 0, 0];
-  const text = `placement(${vectorText(form.position)}, ${rotationText(angles)})`;
+  // Each position field as a length field reads it; one that does not read is written as typed, for the write to refuse.
+  const position = writtenVector(doc, { part, feature: '' }, form.position, ['X', 'Y', 'Z']);
+  const text = `placement(${position.ok ? position.text : vectorText(form.position)}, ${rotationText(angles)})`;
   const heldPlacement = oldAttach?.offset ?? oldFixed?.placement;
   const placementId = keepId(heldPlacement);
   const placement = { id: placementId, def: namesBound(doc, { part, feature: '', self: placementId }, text) };

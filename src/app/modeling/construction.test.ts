@@ -3,6 +3,7 @@ import { ValueEvaluator, readDocument } from '@tweakcad/format';
 import { Editor, seededIds, type Json } from '@tweakcad/editor';
 import { standardDocument } from '../../../lib/editor/src/testDocs';
 import { findFeature } from '../features';
+import { addParameter } from '../parameters';
 import { featureRow } from './common';
 import {
   buildConstruction,
@@ -174,5 +175,41 @@ describe('a click on a support', () => {
   it('drops a support clicked again, and arms its slot', () => {
     expect(clickedSupport(['a', 'b'], 1, 'a', same)).toEqual({ supports: [null, 'b'], armed: 0 });
     expect(clickedSupport(['a'], 0, 'a', same)).toEqual({ supports: [null], armed: 0 });
+  });
+});
+
+describe('an offset angle typed with no unit', () => {
+  /** An offset plane on XY turned by `angle`, in a document with a count parameter n = 12. */
+  function offsetPlane(angle: string) {
+    const { doc, ids } = standardDocument();
+    const editor = new Editor(doc, { ids: seededIds(5) });
+    const added = addParameter(editor, { part: ids.part }, 'n', 'integer', '12');
+    if (!added.ok) throw new Error(added.error.message);
+    const target = { part: ids.part, feature: editor.newId('feat'), name: 'Plane 2' };
+    const form = {
+      ...newConstructionForm('plane'),
+      supports: [{ reference: { standard: { name: 'xy' } }, names: {}, label: 'XY plane' }],
+      angle,
+    };
+    const built = buildConstruction(editor.document, target, form, new ValueSlots(() => editor.newId('val')));
+    return { editor, target, built };
+  }
+
+  it('takes degrees, as a length field takes millimetres', () => {
+    const { editor, target, built } = offsetPlane('180 / n');
+    if (!built.ok) throw new Error(built.message);
+    const offset = ((built.inputs.frame as Json).attach as Json).offset as Json;
+    expect(((offset.def as Json).expr as Json).text).toBe(
+      'placement(vector(0 mm, 0 mm, 10 mm), rotate(vector(1, 0, 0), 180 deg / n))',
+    );
+    expect(writeFeature(editor, target, 'core.constructionPlane', built, 'Plane').ok).toBe(true);
+    expect(readDocument(editor.document).refused).toBe(false);
+  });
+
+  it('is refused by the Angle field, never by the placement it is written into', () => {
+    const { built } = offsetPlane('n mm');
+    if (built.ok) throw new Error('built');
+    expect(built.message).toMatch(/^Angle: /);
+    expect(built.message).not.toMatch(/rotate|placement|vector/);
   });
 });

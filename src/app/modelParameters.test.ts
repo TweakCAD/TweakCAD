@@ -144,3 +144,31 @@ describe('the parameters dialog', () => {
     expect(initialParametersTab(doc, 'part_gone')).toBe('document');
   });
 });
+
+describe('a placement field set from the parameters list', () => {
+  it('reads an angle with no unit in degrees, and writes the placement', () => {
+    const ids = seededIds(19);
+    const editor = new Editor(newDocument({ ids, name: 'p' }), { ids });
+    const part = ((editor.document.parts as Json[])[0] as Json).id as string;
+    const ok = (r: { ok: boolean; error?: { message: string } }) => {
+      if (!r.ok) throw new Error(r.error?.message);
+    };
+    ok(addParameter(editor, { part }, 'n', 'integer', '12'));
+    const feature = editor.newId('feat');
+    const target = { part, feature, name: 'Plane 1' };
+    const form = {
+      ...newConstructionForm('plane'),
+      supports: [{ reference: { standard: { name: 'xy' } }, names: {}, label: 'XY plane' }],
+      angle: '30',
+    };
+    const built = buildConstruction(editor.document, target, form, new ValueSlots(() => editor.newId('val')));
+    if (!built.ok) throw new Error(built.message);
+    ok(writeFeature(editor, target, 'core.constructionPlane', built, 'Plane'));
+    const angle = () =>
+      modelParametersOf(editor.document, part)
+        .find((g) => g.feature === feature)
+        ?.parameters.find((p) => p.label === 'Angle') as ModelParameter;
+    ok(setModelParameter(editor, part, angle(), '180 / n'));
+    expect(angle()).toMatchObject({ text: '180 deg / n', value: '15 deg' });
+  });
+});

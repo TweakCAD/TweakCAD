@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readDocument } from '@tweakcad/format';
 import { Editor, seededIds, type Json } from '@tweakcad/editor';
 import { newDocument } from '../document';
+import { addParameter } from '../parameters';
 import {
   jointOriginCommand,
   jointOriginProblem,
@@ -67,5 +68,18 @@ describe('joint origins of a part', () => {
     expect(editor.dispatch(jointOriginCommand(editor.document, part, id, newJointOriginForm(''), newId)).ok).toBe(true);
     expect(jointOriginsOf(editor.document, part)).toEqual([{ id, name: 'Origin 1' }]);
     expect(jointOriginProblem({ ...newJointOriginForm('x'), position: ['', '0', '0'] })).toBe('Type the offset');
+  });
+});
+
+describe('a joint origin position typed with no unit', () => {
+  it('is in millimetres', () => {
+    const { editor, part, newId } = setup();
+    const added = addParameter(editor, { part }, 'n', 'integer', '12');
+    if (!added.ok) throw new Error(added.error.message);
+    const id = editor.newId('jor');
+    const form = { ...newJointOriginForm('Mount'), position: ['120 / n', '0', '0'] as [string, string, string] };
+    expect(editor.dispatch(jointOriginCommand(editor.document, part, id, form, newId)).ok).toBe(true);
+    expect(readDocument(editor.document).refused).toBe(false);
+    expect(readJointOrigin(editor.document, part, id)?.position).toEqual(['120 mm / n', '0', '0']);
   });
 });

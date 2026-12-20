@@ -34,7 +34,12 @@ export interface TransformGizmoConfig {
   showZ?: boolean;
   /** Relative handle size (three default = 1). */
   size?: number;
+  /** The step a ring turns in, in degrees (default 15); 0 turns freely. */
+  rotationSnap?: number;
 }
+
+/** The step a rotate ring turns in by default, in degrees: a typed angle gives any other. */
+export const ROTATION_SNAP = 15;
 
 export interface TransformGizmoHandlers {
   /** Fired once when a drag gesture starts. */
@@ -91,6 +96,8 @@ export class TransformGizmo {
     this.control.showY = config.showY ?? true;
     this.control.showZ = config.showZ ?? true;
     this.control.setSize(config.size ?? 1);
+    const snap = config.rotationSnap ?? ROTATION_SNAP;
+    this.control.setRotationSnap(snap > 0 ? (snap * Math.PI) / 180 : null);
     this.attached = true;
     this.setVisible(true);
   }

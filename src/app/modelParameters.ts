@@ -212,7 +212,8 @@ export function setModelParameter(editor: Editor, part: string, p: ModelParamete
       quantity: p.quantity,
     });
     if (!field.ok) return { ok: false, error: { code: 'invalid', message: field.message } };
-    const placement = withField(editor.document, p.id, p.field, text);
+    // Written into the placement as the field reads it: with no unit, a whole angle is in degrees.
+    const placement = withField(editor.document, p.id, p.field, String((field.def.expr as Json).text));
     if (placement === null) return { ok: false, error: { code: 'not-found', message: `${p.label} has changed` } };
     const bound = bindExpression(editor.document, scope, placement, { type: 'placement' });
     if (!bound.ok) return { ok: false, error: { code: 'invalid', message: bound.message } };

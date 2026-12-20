@@ -60,6 +60,7 @@ function client(): AppServiceClient {
     resolve: (record, scope) => Promise.resolve(service.resolve(record, scope)),
     externalCurves: (key, mode, frame) => Promise.resolve(service.externalCurves(key, mode, frame)),
     neighbours: (key) => Promise.resolve(service.neighbours(key)),
+    threadAt: (key) => Promise.resolve(service.threadAt(key)),
   };
 }
 

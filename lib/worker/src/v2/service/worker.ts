@@ -213,6 +213,10 @@ const api = {
     return (await service()).neighbours(key);
   },
 
+  async threadAt(key: Key) {
+    return (await service()).threadAt(key);
+  },
+
   async assemblyFrames(assembly: string, frames: Json[]) {
     return (await service()).assemblyFrames(assembly, frames);
   },

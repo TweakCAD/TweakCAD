@@ -32,8 +32,12 @@ import {
   removeJointsCommands,
   renameJointCommand,
   rowsOf,
+  storedPlacement,
 } from './assembly';
 import { commitSolved, type Written } from './commit';
+import type { PlacementEdit } from './componentEdit';
+import { placedByJoints } from './joints';
+import { parseTriple, placementOf } from './placement';
 import { activePartOf, assemblyDisplay, inContextOf, inDesign, shownAssembly } from './focus';
 
 export function warn(title: string, message: string): Written {
@@ -292,6 +296,53 @@ export async function updatePosition(services: AppServices, assembly: string, po
   return reported(
     'Position',
     await commitSolved(services, `Update ${name}`, [{ type: 'editAssemblyRow', row: position, set: { state } }]),
+  );
+}
+
+/** Renames a position, as one undo step; a name left empty keeps the one it has. */
+export async function renamePosition(
+  services: AppServices,
+  assembly: string,
+  position: string,
+  name: string,
+): Promise<Written> {
+  const row = rowsOf(assemblyOf(services.editor.document, assembly), 'positions').find((p) => p.id === position);
+  if (!row) return warn('Rename', 'There is no such position');
+  const text = name.trim();
+  if (text === '' || text === row.name) return { ok: true };
+  return reported(
+    'Rename',
+    await commitSolved(services, `Rename ${String(row.name)}`, [
+      { type: 'editAssemblyRow', row: position, set: { name: text } },
+    ]),
+  );
+}
+
+/**
+ * Places a free instance at a typed translation (mm) and rotation (deg, about
+ * the scene's X, then the turned Y, then the turned Z), as one undo step. An
+ * instance its joints place is moved through them, not here.
+ */
+export async function placeInstance(
+  services: AppServices,
+  assembly: string,
+  instance: string,
+  edit: PlacementEdit,
+): Promise<Written> {
+  const doc = services.editor.document;
+  const asm = assemblyOf(doc, assembly);
+  if (!asm || !rowsOf(asm, 'instances').some((r) => r.id === instance))
+    return warn('Move', 'There is no such instance');
+  const label = instanceLabel(doc, asm, instance);
+  if (placedByJoints(doc, assembly, instance)) return warn('Move', `${label} is placed by its joints`);
+  const position = parseTriple(edit.position);
+  if (!position) return warn('Move', 'The position is in numbers of mm');
+  const angles = parseTriple(edit.rotation);
+  if (!angles) return warn('Move', 'The rotation is three angles in degrees');
+  const placement = storedPlacement(placementOf(position, angles)) as unknown as Json;
+  return reported(
+    'Move',
+    await commitSolved(services, `Move ${label}`, [{ type: 'editAssemblyRow', row: instance, set: { placement } }]),
   );
 }
 

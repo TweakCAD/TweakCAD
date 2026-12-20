@@ -27,6 +27,13 @@ describe('placement fields', () => {
     }
   });
 
+  it('reads a single turn back as itself, past a quarter turn too', () => {
+    close(anglesOf(quaternionFromAngles(0, 180, 0)), [0, 180, 0]);
+    close(anglesOf(quaternionFromAngles(0, -135, 0)), [0, -135, 0]);
+    close(anglesOf(quaternionFromAngles(180, 0, 0)), [180, 0, 0]);
+    close(anglesOf(quaternionFromAngles(0, 0, 180)), [0, 0, 180]);
+  });
+
   it('turns about X, then the turned Y, then the turned Z', () => {
     // 90° about Z alone is the quaternion of a quarter turn about Z.
     close(quaternionFromAngles(0, 0, 90), [0, 0, Math.SQRT1_2, Math.SQRT1_2]);

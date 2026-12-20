@@ -98,6 +98,7 @@ function client(): AppServiceClient {
     resolve: (record, scope) => Promise.resolve(service.resolve(record, scope)),
     externalCurves: (key, mode, frame) => Promise.resolve(service.externalCurves(key, mode, frame)),
     neighbours: (key) => Promise.resolve(service.neighbours(key)),
+    threadAt: (key) => Promise.resolve(service.threadAt(key)),
     updateContexts: (doc, requests, options) => Promise.resolve(service.updateContexts(doc as Json, requests, options)),
     assemblyFrames: (assembly, frames) => Promise.resolve(service.assemblyFrames(assembly, frames as Json[])),
   };
@@ -742,28 +743,46 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     if (!back?.second) throw new Error('not read back');
     expect(await axisPlace(s, assembly, back.second)).toBe('At the middle of its face, 5 mm from each end');
 
-    // A click on the modelled thread itself, a flank face or a helical edge, gives the thread's axis.
+    // A click on the modelled thread itself, a flank face, a round patch of it or a helical edge, gives the thread's
+    // axis at the thread's middle, wherever along it the click lands, as the bore's round face gives its middle.
     const nutDefinition = shown.parts[nut.id] as number;
-    const threadPick = async (kind: 'face' | 'edge') => {
+    const threadPicks = async (kind: 'face' | 'edge', curve: string) => {
+      const keys: number[] = [];
       for (const e of shown.entities) {
         if (e?.kind !== kind || !('definition' in e.scope) || e.scope.definition !== nutDefinition) continue;
         const m = (await s.client.properties(e.key))?.measures;
-        if ((kind === 'face' ? m?.surface : m?.curve) === 'freeform') return e.key;
+        if ((kind === 'face' ? m?.surface : m?.curve) !== curve) continue;
+        // An edge between the thread's faces, away from the nut's top and bottom it ends on.
+        const beside = kind === 'edge' ? ((await s.client.neighbours?.(e.key)) ?? []) : [];
+        const surfaces = await Promise.all(beside.map(async (f) => (await s.client.properties(f))?.measures.surface));
+        if (!surfaces.includes('plane')) keys.push(e.key);
       }
-      throw new Error(`no freeform ${kind} on the nut`);
+      if (keys.length < 2) throw new Error(`no ${curve} ${kind}s on the nut`);
+      // The first and the last: two places along the thread.
+      return [keys[0] as number, keys.at(-1) as number];
     };
-    for (const kind of ['face', 'edge'] as const) {
-      const end = await jointEnd(s, { key: await threadPick(kind), instance: { assembly, index: 1 } }, 'Nut:1');
-      if ('problem' in end) throw new Error(end.problem);
-      expect(end).toMatchObject({ mode: 'axis', label: 'Axis of Nut:1' });
-      const [frame] = (await s.client.assemblyFrames?.(assembly, [endFrame(s.editor, end)])) ?? [];
-      if (!frame) throw new Error('the end does not resolve');
-      // On the nut's axis, which the joint above put on the block's: x = y = 0, along z.
-      expect(frame.position[0]).toBeCloseTo(0, 6);
-      expect(frame.position[1]).toBeCloseTo(0, 6);
-      // Its z along the axis, either way: the z component of the frame's z is ±1.
-      const [x, y] = frame.rotation as number[];
-      expect(Math.abs(1 - 2 * ((x as number) ** 2 + (y as number) ** 2))).toBeCloseTo(1, 6);
+    const nutZ = stored(s, row.id as string).position[2] as number;
+    for (const [kind, curve] of [
+      ['face', 'freeform'],
+      ['face', 'cylinder'],
+      ['edge', 'freeform'],
+    ] as const) {
+      for (const key of await threadPicks(kind, curve)) {
+        const end = await jointEnd(s, { key, instance: { assembly, index: 1 } }, 'Nut:1');
+        if ('problem' in end) throw new Error(end.problem);
+        expect(end).toMatchObject({ mode: 'thread', label: 'Axis of Nut:1' });
+        expect(await axisPlace(s, assembly, end)).toBe('At the middle of its thread, 3.4 mm from each end');
+        const [frame] = (await s.client.assemblyFrames?.(assembly, [endFrame(s.editor, end)])) ?? [];
+        if (!frame) throw new Error('the end does not resolve');
+        // On the nut's axis, which the joint above put on the block's: x = y = 0, along z; at the middle of the
+        // thread, which runs the nut's whole 6.8 mm (the joint turned the nut over, face to face).
+        expect(frame.position[0]).toBeCloseTo(0, 6);
+        expect(frame.position[1]).toBeCloseTo(0, 6);
+        expect(Math.abs((frame.position[2] as number) - nutZ)).toBeCloseTo(3.4, 6);
+        // Its z along the axis, either way: the z component of the frame's z is ±1.
+        const [x, y] = frame.rotation as number[];
+        expect(Math.abs(1 - 2 * ((x as number) ** 2 + (y as number) ** 2))).toBeCloseTo(1, 6);
+      }
     }
     s.dispose();
   });
@@ -871,26 +890,59 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
           if (e?.kind !== 'edge' || !('definition' in e.scope) || e.scope.definition !== definition) continue;
           if (e.feature !== last || (await s.client.properties(e.key))?.measures.curve !== curve) continue;
           const names = (await s.pick({ key: e.key }))?.names as Json | undefined;
-          if (Object.values(names ?? {}).some((n) => String((n as Json).role).startsWith('flank'))) key = e.key;
+          if (!Object.values(names ?? {}).some((n) => String((n as Json).role).startsWith('flank'))) continue;
+          // Between the thread's own faces, away from a flat face it ends on.
+          const beside = (await s.client.neighbours?.(e.key)) ?? [];
+          const flat = await Promise.all(
+            beside.map(async (f) => (await s.client.properties(f))?.measures.surface === 'plane'),
+          );
+          if (!flat.includes(true)) key = e.key;
           if (key !== undefined) break;
         }
         if (key === undefined) throw new Error(`no ${curve} thread edge on ${part}`);
         const end = await jointEnd(s, { key, instance: { assembly, index } }, 'Part:1');
         if ('problem' in end) throw new Error(end.problem);
-        expect(end).toMatchObject({ mode: 'axis', label: 'Axis of Part:1' });
+        expect(end).toMatchObject({ mode: 'thread', label: 'Axis of Part:1' });
         const [frame] = (await s.client.assemblyFrames?.(assembly, [endFrame(s.editor, end)])) ?? [];
         if (!frame) throw new Error('the end does not resolve');
         // In the part's own frame: on the thread's axis (the block's X axis, the shaft's Z axis), and along it.
         const placed = placements(shown, assembly)[index] as Placement;
         const back = (v: readonly number[]) => turn(conjugate(placed.rotation), v);
         const at = back(frame.position.map((v, i) => v - (placed.position[i] as number)));
-        for (const i of [0, 1, 2]) if (i !== axis) expect(at[i]).toBeCloseTo(centre[i] as number, 6);
+        for (const i of [0, 1, 2]) expect(at[i]).toBeCloseTo(centre[i] as number, 6);
         const z = back(turn(frame.rotation, [0, 0, 1]));
         expect(Math.abs(z[axis] as number)).toBeCloseTo(1, 6);
         checked.add(`${part}:${curve}`);
       }
     }
     expect(checked.size).toBe(4);
+
+    // An edge where the hole's thread meets the block's x 0 face: the end is where the axis meets that face, its z the
+    // face's outward normal, as a plain bore's rim circle gives.
+    const blockDefinition = shown.parts[block.id] as number;
+    const mouth = faceOf(shown, block.id, [-10, 8, 8], [1, 0, 0]);
+    let rim: number | undefined;
+    for (const e of shown.entities) {
+      if (e?.kind !== 'edge' || !('definition' in e.scope) || e.scope.definition !== blockDefinition) continue;
+      const beside = (await s.client.neighbours?.(e.key)) ?? [];
+      // A piece of the rim that is not an arc of the bore's circle (that one gives the circle's centre, the same point).
+      if (!beside.includes(mouth) || (await s.client.properties(e.key))?.measures.curve === 'circle') continue;
+      const names = (await s.pick({ key: e.key }))?.names as Json | undefined;
+      if (Object.values(names ?? {}).some((n) => String((n as Json).role).startsWith('flank'))) rim = e.key;
+      if (rim !== undefined) break;
+    }
+    if (rim === undefined) throw new Error('no edge where the thread meets the x 0 face');
+    const end = await jointEnd(s, { key: rim, instance: { assembly, index: 0 } }, 'Block:1');
+    if ('problem' in end) throw new Error(end.problem);
+    expect(end).toMatchObject({ mode: 'threadEnd', label: 'Thread end of Block:1' });
+    const [frame] = (await s.client.assemblyFrames?.(assembly, [endFrame(s.editor, end)])) ?? [];
+    if (!frame) throw new Error('the end does not resolve');
+    const placed = placements(shown, assembly)[0] as Placement;
+    const back = (v: readonly number[]) => turn(conjugate(placed.rotation), v);
+    const at = back(frame.position.map((v, i) => v - (placed.position[i] as number)));
+    for (const i of [0, 1, 2]) expect(at[i]).toBeCloseTo(0, 6);
+    const z = back(turn(frame.rotation, [0, 0, 1]));
+    expect(z[0]).toBeCloseTo(-1, 6);
     s.dispose();
   });
 
