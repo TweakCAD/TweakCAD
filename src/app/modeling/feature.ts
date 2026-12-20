@@ -21,6 +21,7 @@ import {
   CommandError,
   Editor,
   bindExpression,
+  fieldMessage,
   formatRefusals,
   visibleNames,
   withDefaultUnit,
@@ -325,6 +326,37 @@ export function bindValue(
   );
   if (!bound.ok) return { ok: false, message: bound.message, field };
   return { ok: true, value: { ...slot, def: bound.def }, stored: bound.stored };
+}
+
+/** A field of a value the editor writes from several fields: its label, its text, what it holds, its unit. */
+export interface PartField {
+  label: string;
+  text: string;
+  target: ValueTarget;
+  unit?: string;
+}
+
+/**
+ * The texts of fields written into one value (a placement, a vector), each
+ * as its own field reads it: bound alone against its target, so a bare
+ * number or a whole result with no unit takes the field's unit, as a field
+ * of its own would (`180 / n` in an angle field is `180 deg / n`). A refusal
+ * names the field, not the value it is written into. An empty field is 0.
+ */
+export function writtenFields(
+  doc: Doc,
+  scope: ExpressionScope,
+  fields: readonly PartField[],
+): { ok: true; texts: string[] } | { ok: false; message: string; index: number } {
+  const texts: string[] = [];
+  for (const [index, f] of fields.entries()) {
+    const text = f.text.trim() === '' ? '0' : f.text;
+    const bound = bindExpression(doc, scope, f.unit ? withDefaultUnit(text, f.unit) : text, f.target);
+    if (!bound.ok)
+      return { ok: false, message: fieldMessage(f.label, bound.message.replace(/ at offset \d+$/, '')), index };
+    texts.push(String((bound.def.expr as Json).text));
+  }
+  return { ok: true, texts };
 }
 
 /**

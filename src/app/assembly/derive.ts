@@ -17,13 +17,14 @@ import {
   fieldText,
   namesOf,
   readTargets,
+  scopeOf,
   targetsInput,
   type Built,
   type FeatureTarget,
   type PickedRef,
   type ValueSlots,
 } from '../modeling/feature';
-import { vectorText } from '../modeling/hole';
+import { writtenVector } from '../modeling/hole';
 import { assembliesOf, libraryOf } from './assembly';
 import { boundOverrides, type DeriveOperation } from './library';
 import { editOverrides, overrideProblem, parameterFields, type ParameterFields } from './parameterFields';
@@ -156,15 +157,10 @@ export function buildDerive(doc: Doc, target: FeatureTarget, form: DeriveForm, v
   if (problem) return { ok: false, message: problem, field: 'values' };
   // Names in the fields are the part's parameters and named values.
   const path = form.place ? ['frame', 'attach', 'offset'] : ['frame', 'fixed', 'placement'];
-  const offset = bindValue(
-    doc,
-    target,
-    values,
-    path,
-    `placement(${vectorText([form.x, form.y, form.z])}, ${rotation})`,
-    PLACEMENT,
-    'x',
-  );
+  const position = writtenVector(doc, scopeOf(doc, target), [form.x, form.y, form.z], ['X', 'Y', 'Z']);
+  if (!position.ok)
+    return { ok: false, message: position.message, field: (['x', 'y', 'z'] as const)[position.index] ?? 'x' };
+  const offset = bindValue(doc, target, values, path, `placement(${position.text}, ${rotation})`, PLACEMENT, 'x');
   if (!offset.ok) return offset;
   const frame: Json = form.place
     ? {

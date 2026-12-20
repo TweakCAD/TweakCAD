@@ -24,7 +24,7 @@ import {
   targetsInput,
   type PickedRef,
 } from '../modeling/feature';
-import { vectorText } from '../modeling/hole';
+import { vectorText, writtenVector } from '../modeling/hole';
 import { assemblyOf, instanceLabel, libraryEntryOf, rowsOf, storedPlacement } from './assembly';
 import { placedByJoints } from './joints';
 import { boundOverrides, type DeriveOperation } from './library';
@@ -274,7 +274,9 @@ export function componentEditCommands(
   const rotation = edit.placement ? parseTriple(edit.placement.rotation) : null;
   const plane = planeOf(doc, frame);
   if (edit.placement && rotation && placementValid(edit, true) && (isPlainObject(frame?.fixed) || plane)) {
-    const text = `placement(${vectorText(edit.placement.position)}, ${rotationText(rotation)})`;
+    // Each position field as a length field reads it; one that does not read is written as typed, for the write to refuse.
+    const position = writtenVector(doc, scope, edit.placement.position, ['X', 'Y', 'Z']);
+    const text = `placement(${position.ok ? position.text : vectorText(edit.placement.position)}, ${rotationText(rotation)})`;
     // The value object the placement lives in: the one stored, carried over when the frame changes kind.
     const held = (plane ? plane.attach.offset : (frame?.fixed as Json).placement) as Json;
     const id = isPlainObject(held) && typeof held.id === 'string' ? held.id : newId('val');

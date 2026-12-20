@@ -27,7 +27,7 @@
  */
 import { isPlainObject } from '@tweakcad/format';
 import type { Doc, Json } from '@tweakcad/editor';
-import { placementProblem, placementText, readPlacement } from './bodyFeatures';
+import { readPlacement, writtenPlacement } from './bodyFeatures';
 import {
   at,
   bindValue,
@@ -236,17 +236,9 @@ export function buildConstruction(doc: Doc, target: FeatureTarget, form: Constru
         names: {},
       };
     const point = { x: form.x, y: form.y, z: form.z, axis: ['1', '0', '0'] as [string, string, string], angle: '0' };
-    const problem = placementProblem(doc, target, point);
-    if (problem) return { ok: false, message: problem, field: 'position' };
-    const p = bindValue(
-      doc,
-      target,
-      values,
-      [...path, 'fixed', 'placement'],
-      placementText(point),
-      PLACEMENT,
-      'position',
-    );
+    const placement = writtenPlacement(doc, target, point);
+    if (!placement.ok) return { ok: false, message: placement.message, field: 'position' };
+    const p = bindValue(doc, target, values, [...path, 'fixed', 'placement'], placement.text, PLACEMENT, 'position');
     if (!p.ok) return p;
     return { ok: true, inputs: { ...(target.base ?? {}), frame: { fixed: { placement: p.value } } }, names: {} };
   }
@@ -257,9 +249,9 @@ export function buildConstruction(doc: Doc, target: FeatureTarget, form: Constru
   if (form.kept?.offset) offset = form.kept.offset;
   else {
     const shift = { x: form.shiftX, y: form.shiftY, z: form.offset, axis: TURN_AXES[form.about], angle: form.angle };
-    const problem = placementProblem(doc, target, shift, ['X', 'Y', 'Offset']);
-    if (problem) return { ok: false, message: problem, field: 'offset' };
-    const o = bindValue(doc, target, values, [...path, 'attach', 'offset'], placementText(shift), PLACEMENT, 'offset');
+    const placement = writtenPlacement(doc, target, shift, ['X', 'Y', 'Offset']);
+    if (!placement.ok) return { ok: false, message: placement.message, field: 'offset' };
+    const o = bindValue(doc, target, values, [...path, 'attach', 'offset'], placement.text, PLACEMENT, 'offset');
     if (!o.ok) return o;
     offset = o.value;
   }

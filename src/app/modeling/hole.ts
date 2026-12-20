@@ -14,7 +14,7 @@
  */
 import { isPlainObject, makeSet } from '@tweakcad/format';
 import type { PickedEntity } from '@tweakcad/worker/src/v2/service/types';
-import { bindExpression, withDefaultUnit, type Doc, type Json } from '@tweakcad/editor';
+import { bindExpression, withDefaultUnit, type Doc, type ExpressionScope, type Json } from '@tweakcad/editor';
 import { ISO_METRIC, threadSize } from '@tweakcad/worker/src/v2/threadTable';
 import {
   at,
@@ -29,6 +29,8 @@ import {
   fieldReader,
   LENGTH,
   picksOf,
+  scopeOf,
+  writtenFields,
   sameReference,
   targetsInput,
   type Built,
@@ -316,6 +318,25 @@ export function vectorText(parts: readonly string[]): string {
   return `vector(${parts.map((p) => withDefaultUnit(p.trim() === '' ? '0' : p, 'mm')).join(', ')})`;
 }
 
+/**
+ * The text of a length vector from field texts, each written as its own
+ * length field reads it (`writtenFields`): a whole result with no unit is in
+ * millimetres, and a refusal names the field, labelled by `labels`.
+ */
+export function writtenVector(
+  doc: Doc,
+  scope: ExpressionScope,
+  parts: readonly string[],
+  labels: readonly string[],
+): { ok: true; text: string } | { ok: false; message: string; index: number } {
+  const written = writtenFields(
+    doc,
+    scope,
+    parts.map((text, i) => ({ label: labels[i] ?? '', text, target: LENGTH, unit: 'mm' })),
+  );
+  return written.ok ? { ok: true, text: vectorText(written.texts) } : written;
+}
+
 const LENGTH_VECTOR = { type: 'vector', quantity: 'length' } as const;
 
 /**
@@ -360,12 +381,19 @@ export function buildHole(
     let row: Json;
     if (p.kept) row = { id: p.id, at: structuredClone(p.kept) };
     else {
+      const at = writtenVector(
+        doc,
+        scopeOf(doc, target),
+        [p.x, p.y, '0'],
+        [`Position ${i + 1} x`, `Position ${i + 1} y`, ''],
+      );
+      if (!at.ok) return { ok: false, message: at.message, field: `position${i}` };
       const v = bindValue(
         doc,
         target,
         values,
         ['positions', i, 'at', 'at', 'v'],
-        vectorText([p.x, p.y, '0']),
+        at.text,
         LENGTH_VECTOR,
         `position${i}`,
       );

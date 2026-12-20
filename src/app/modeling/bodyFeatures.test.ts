@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Editor, seededIds, type Json } from '@tweakcad/editor';
 import { standardDocument } from '../../../lib/editor/src/testDocs';
+import { addParameter } from '../parameters';
 import {
   BOOLEAN_OPS,
   buildBoolean,
@@ -266,5 +267,31 @@ describe('the Pattern panel', () => {
   it('words its Operation as Mirror does, and spaces copies as a component pattern does', () => {
     expect(COPY_OPS.map((o) => o.label)).toEqual(['Join', 'New Body']);
     expect(newPatternForm().directions[0]?.spacing).toBe(PATTERN_SPACING);
+  });
+});
+
+describe('the Move panel with fields typed with no unit', () => {
+  it('turns by degrees and moves by millimetres, and a refusal names the field', () => {
+    const { doc, ids } = standardDocument();
+    const editor = new Editor(doc, { ids: seededIds(9) });
+    const added = addParameter(editor, { part: ids.part }, 'n', 'integer', '12');
+    if (!added.ok) throw new Error(added.error.message);
+    const target = { part: ids.part, feature: editor.newId('feat'), name: 'Move 1' };
+    const build = (patch: Partial<ReturnType<typeof newMoveForm>>) =>
+      buildMove(
+        editor.document,
+        target,
+        { ...newMoveForm(), bodies: [body(1)], ...patch },
+        new ValueSlots(() => editor.newId('val')),
+      );
+    const built = build({ x: '120 / n', angle: '180 / n' });
+    if (!built.ok) throw new Error(built.message);
+    expect(((built.inputs.transform as Json).def as Json).expr).toMatchObject({
+      text: 'placement(vector(120 mm / n, 0 mm, 0 mm), rotate(vector(0, 0, 1), 180 deg / n))',
+    });
+    const refused = build({ angle: 'n mm' });
+    if (refused.ok) throw new Error('built');
+    expect(refused.message).toMatch(/^Angle: /);
+    expect(refused.message).not.toMatch(/rotate|placement/);
   });
 });

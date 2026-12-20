@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { Editor, seededIds, type Doc, type Json } from '@tweakcad/editor';
 import { standardDocument } from '../../../lib/editor/src/testDocs';
+import { addParameter } from '../parameters';
 import { editTarget, exprText, ValueSlots, type PickedRef } from './feature';
 import {
   buildHole,
@@ -521,5 +522,30 @@ describe('a position field read as a length', () => {
     expect(length('12')).toBe(12);
     expect(length('-2.5 mm')).toBe(-2.5);
     expect(length('nowhere * 2')).toBeNull();
+  });
+});
+
+describe('a hole position typed with no unit', () => {
+  it('is in millimetres, and a refusal names the position field', () => {
+    const { doc, ids } = standardDocument();
+    const editor = new Editor(doc, { ids: seededIds(5) });
+    const added = addParameter(editor, { part: ids.part }, 'n', 'integer', '12');
+    if (!added.ok) throw new Error(added.error.message);
+    const target = { part: ids.part, feature: editor.newId('feat'), name: 'Hole 1' };
+    const build = (x: string) =>
+      buildHole(
+        editor.document,
+        target,
+        { ...newHoleForm(), ...clickFace(newHoleForm(), face('wall'), at('hp_a', x, '-15'), false, frame) },
+        new ValueSlots(() => editor.newId('val')),
+      );
+    const built = build('120 / n');
+    if (!built.ok) throw new Error(built.message);
+    const position = (built.inputs.positions as Json[])[0] as Json;
+    expect(exprText(((position.at as Json).at as Json).v)).toBe('vector(120 mm / n, -15 mm, 0 mm)');
+    const refused = build('n deg');
+    if (refused.ok) throw new Error('built');
+    expect(refused.message).toMatch(/^Position 1 x: /);
+    expect(refused.message).not.toContain('vector');
   });
 });
