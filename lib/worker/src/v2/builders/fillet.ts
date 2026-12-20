@@ -81,7 +81,9 @@ registerBuilder('core.fillet', (ctx) => {
     if (values.number(set.setback, LENGTH) !== 0) throw new FeaturePause('fillet setbacks are not built yet');
     return { targets: set.targets as Json, size, chain: chainOf(ctx, set) };
   });
-  buildBlends(ctx, 'blend', targetEdges(ctx, sets), (handle, shape, edges) =>
+  const { groups, gone } = targetEdges(ctx, sets);
+  if (gone) ctx.ev.warnings.push({ feature: ctx.id, message: gone });
+  buildBlends(ctx, 'blend', groups, (handle, shape, edges) =>
     k.filletWithHistory(
       handle,
       edges.map((e) => adapter.handleOf(e.edge)),

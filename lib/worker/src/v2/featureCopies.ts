@@ -143,9 +143,31 @@ function copiedThreads(ctx: BuildContext, copies: readonly FeatureCopy[]): Cosme
 }
 
 /**
+ * Whether every copy reaches a target: it meets one, or meets a copy that
+ * does, as copies applied one after another would each join what the ones
+ * before them joined. Copies meet each other only when one meets no target.
+ */
+function copiesReachTargets(ctx: BuildContext, copies: readonly FeatureCopy[], targets: readonly Live[]): boolean {
+  const joined: FeatureCopy[] = [];
+  let apart: FeatureCopy[] = [];
+  for (const copy of copies) {
+    if (targets.some((t) => meets(ctx, copy.live.handle, t.handle))) joined.push(copy);
+    else apart.push(copy);
+  }
+  let reached = joined;
+  while (apart.length > 0 && reached.length > 0) {
+    const next = apart.filter((copy) => reached.some((r) => meets(ctx, copy.live.handle, r.live.handle)));
+    apart = apart.filter((copy) => !next.includes(copy));
+    reached = next;
+  }
+  return apart.length === 0;
+}
+
+/**
  * Applies the copies with their features' operation and finishes the namer.
- * A joining copy that meets no target pauses: it would be a new body, and a
- * new body made from a copied tool has no naming rule yet.
+ * A joining copy that reaches no target, by itself or through the copies it
+ * meets, pauses: it would be a new body, and a new body made from a copied
+ * tool has no naming rule yet.
  */
 export function applyFeatureCopies(
   ctx: BuildContext,
@@ -158,9 +180,8 @@ export function applyFeatureCopies(
     return;
   }
   if (from.op === 'join') {
-    const targets = targetShapes(ctx, from.targets);
-    const alone = copies.some(({ live }) => !targets.some((t) => meets(ctx, live.handle, t.handle)));
-    if (alone) throw new FeaturePause('a copy of a joining feature that meets no target body is not built yet');
+    if (!copiesReachTargets(ctx, copies, targetShapes(ctx, from.targets)))
+      throw new FeaturePause('a copy of a joining feature that meets no target body is not built yet');
   }
   runOperation(
     ctx,

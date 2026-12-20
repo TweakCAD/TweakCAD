@@ -173,6 +173,7 @@ export function FilletPanel(props: PanelProps) {
         invalid={panel.error !== null}
         autoFocus
       />
+      <Note message={panel.warning} />
       <ErrorLine message={panel.error} />
       <Actions onCancel={props.close} onOk={panel.confirm} blocked={panel.blocked} okTitle="Apply fillet" />
     </PanelCard>
@@ -249,6 +250,7 @@ export function ChamferPanel(props: PanelProps) {
         />
       )}
       {form.size !== 'distance' && <FlipRow form={form} onFlip={() => panel.update((f) => flipChamfer(f))} />}
+      <Note message={panel.warning} />
       <ErrorLine message={panel.error} />
       <Actions onCancel={props.close} onOk={panel.confirm} blocked={panel.blocked} okTitle="Apply chamfer" />
     </PanelCard>
