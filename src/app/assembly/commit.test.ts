@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Editor, seededIds, type Doc } from '@tweakcad/editor';
 import type { Display } from '@tweakcad/worker/src/v2/service/types';
+import { consoleStore } from '../console';
 import { newDocument } from '../document';
 import { shownRoot } from '../features';
 import { RebuildScheduler, type Evaluator } from '../display/scheduler';
@@ -123,6 +124,22 @@ describe('writing an assembly edit', () => {
     expect(editor.undo()).toBe(true);
     expect(nameOf(editor)).toBe('A');
     expect(placedAt(editor)).not.toEqual([5, 0, 0]);
+  });
+
+  it('says in the console when the document refuses the pose its build solves, and keeps the edit', async () => {
+    const { editor, evaluator, services, assembly } = setup();
+    await evaluator.finishAll();
+    evaluator.solvedAt = [Number.NaN, 0, 0];
+    const logged = consoleStore.getState().entries.length;
+    const written = writeSolved(services, 'Rename', rename(assembly, 'A'));
+    if (!written.ok) throw new Error(written.message);
+    await evaluator.finishAll();
+    await written.solved;
+    expect(nameOf(editor)).toBe('A');
+    expect(placedAt(editor)).not.toEqual([Number.NaN, 0, 0]);
+    const added = consoleStore.getState().entries.slice(logged);
+    expect(added.map((e) => [e.level, e.source])).toEqual([['warn', 'assembly']]);
+    expect(added[0]?.message).toMatch(/^Rename: the solved pose could not be written: /);
   });
 
   it('refuses at once what the document refuses, and writes nothing', async () => {

@@ -11,6 +11,7 @@
  */
 import { CommandError, Editor, formatRefusals, type Doc, type EditorCommand } from '@tweakcad/editor';
 import type { Display, Drive } from '@tweakcad/worker/src/v2/service/types';
+import { consoleLog } from '../console';
 import type { AppServices } from '../services';
 import { driveOutcome, solvedCommands } from './assembly';
 
@@ -94,8 +95,10 @@ function writePose(services: AppServices, label: string): Promise<void> {
         if (solved.length > 0) {
           try {
             editor.amend(label, () => runAll(editor, solved));
-          } catch {
-            // A pose the document refuses stays unwritten; the next solve starts from the stored one.
+          } catch (e) {
+            // A pose the document refuses stays unwritten, and the console says why.
+            if (!(e instanceof CommandError)) throw e;
+            consoleLog('warn', `${label}: the solved pose could not be written: ${e.message}`, 'assembly');
           }
         }
       }
