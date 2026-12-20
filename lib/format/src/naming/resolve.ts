@@ -88,6 +88,32 @@ function sideOf(entity: NamedEntity, face: NamedEntity, facts: KernelFacts): 1 |
   return sign === 0 ? null : sign;
 }
 
+/**
+ * Whether `entity` lies on the recorded side of every face of `sides` it can
+ * be signed against, wherever that face now is, and of one at least: the one
+ * candidate of its name, no longer touching any face it was picked beside (an
+ * edge a cut trimmed at both ends), still lies where it was picked. Each face
+ * answering to an entry by its ladder or an alias signs it; one the sample
+ * point lies on gives no sign.
+ */
+function sidesHold(entity: NamedEntity, sides: readonly SideEntry[], state: NamedState, facts: KernelFacts): boolean {
+  const point = facts.samplePoint(entity.key);
+  if (point === null) return false;
+  let signed = 0;
+  for (const s of sides) {
+    for (const face of state.lookup(s.of)) {
+      if (face.kind !== 'face' || face === entity) continue;
+      if (!face.ladder.includes(s.of) && !face.aliases.some((a) => a.hash === s.of)) continue;
+      const sign = facts.side(point, face.key, face.body === entity.body ? 'normal' : 'solid');
+      if (sign === null) return false;
+      if (sign === 0) continue;
+      if (sign !== s.sign) return false;
+      signed++;
+    }
+  }
+  return signed > 0;
+}
+
 /** Writes the record of a pick (9.2) from the state the reference resolves against. */
 export function writeRecord(picked: NamedEntity, state: NamedState, facts: KernelFacts): EntityRecord {
   const near = neighbours(picked, state, facts);
@@ -134,9 +160,21 @@ export function containsInOrder(candidate: readonly BranchEntry[], wanted: reado
   return at === wanted.length;
 }
 
-/** Rule 0: the record's split entries, those of splits in effect in `state` only. */
+/**
+ * Rule 0: the record's split entries, those of splits in effect in `state`
+ * only, and of those only the splits that divided the named identity there: a
+ * split no entity answering to the name carries an entry of left the identity
+ * whole, so the whole stands for the piece the record names.
+ */
 function wantedBranch(record: EntityRecord, state: NamedState): BranchEntry[] {
-  return branchOfRecord(record.branch).filter((b) => state.splits.has(b.split));
+  if (record.id.length === 0) return [];
+  const hash = finest(record.id);
+  const divided = new Set<string>();
+  for (const e of state.lookup(hash)) {
+    if (e.ladder.includes(hash)) for (const b of e.branch) divided.add(b.split);
+    for (const a of e.aliases) if (a.hash === hash) for (const b of a.branch) divided.add(b.split);
+  }
+  return branchOfRecord(record.branch).filter((b) => state.splits.has(b.split) && divided.has(b.split));
 }
 
 /**
@@ -239,7 +277,13 @@ export function resolve(
       return nb.some((h) => near.some((f) => answersTo(f, h)));
     });
   }
-  if (pool.length === 0) return { outcome: 'ask', suggestions: rank(candidates).map((r) => r.e) };
+  if (pool.length === 0) {
+    const [only] = candidates;
+    if (n === 1 && candidates.length === 1 && only && sidesHold(only, sides, state, facts)) {
+      return { outcome: 'same', entities: [only] };
+    }
+    return { outcome: 'ask', suggestions: rank(candidates).map((r) => r.e) };
+  }
   if (n === 1 && pool.length === 1) return { outcome: 'same', entities: pool };
   const ranked = rank(pool);
   const [best, second] = ranked;
