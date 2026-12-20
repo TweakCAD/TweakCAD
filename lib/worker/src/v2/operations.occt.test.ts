@@ -267,6 +267,37 @@ describe('a cut or intersect from the top face of a block', () => {
       expect(shapes(ev, d)).toHaveLength(2);
     });
 
+    it('leaves a body the tool lies apart from as it was, with no boolean or volume', () => {
+      const d = new DocBuilder();
+      block(d);
+      const far = d.sketch('xy', (x) => x.rect(50, 0, 20, 20));
+      d.extrude({ sketch: far.feature, profiles: [far.region([51, 1])], sides: [{ distance: '10 mm' }] });
+      const s = d.sketch('xy', (x) => x.circle(10, 10, 3), 10);
+      d.extrude({
+        sketch: s.feature,
+        profiles: [s.region([10, 10])],
+        sides: [{ distance: '10 mm' }],
+        op: 'cut',
+        reversed: true,
+      });
+      const own = k.cutWithHistory.bind(k);
+      let cuts = 0;
+      k.cutWithHistory = (...a) => (cuts++, own(...a));
+      try {
+        const { ev, measured } = measuring(d);
+        expect(cuts).toBe(1);
+        expect(measured).toBe(0);
+        expect(ev.pauses).toEqual([]);
+        const found = shapes(ev, d).sort((a, b) => a.volume - b.volume);
+        expect(found).toHaveLength(2);
+        expect(found[0]!.volume).toBeCloseTo(4000 - Math.PI * 9 * 10, 6);
+        expect(found[1]!.volume).toBeCloseTo(4000, 6);
+        expect(found[1]!.faces).toBe(6);
+      } finally {
+        k.cutWithHistory = own;
+      }
+    });
+
     it('measures where the cut takes nothing, and pauses', () => {
       const { ev, measured } = measuring(onTop('cut', false, { distance: '12 mm' }));
       expect(measured).toBe(2);

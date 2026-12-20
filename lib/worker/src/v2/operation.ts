@@ -142,18 +142,24 @@ export const CONTACT = 1e-7;
  */
 export function meets(ctx: BuildContext, a: ShapeHandle, b: ShapeHandle): boolean {
   const k = ctx.ev.kernel;
+  if (boxesApart(ctx, a, b)) return false;
+  if (k.distanceBetween(a, b) <= CONTACT) return true;
+  return holdsSolidOf(k, b, a) || holdsSolidOf(k, a, b);
+}
+
+/** Whether the loose boxes of two shapes lie further than `CONTACT` apart, so the shapes cannot meet. */
+function boxesApart(ctx: BuildContext, a: ShapeHandle, b: ShapeHandle): boolean {
+  const k = ctx.ev.kernel;
   const p = k.getBoundingBox(a, { precise: false });
   const q = k.getBoundingBox(b, { precise: false });
-  const apart =
+  return (
     p.xmin > q.xmax + CONTACT ||
     q.xmin > p.xmax + CONTACT ||
     p.ymin > q.ymax + CONTACT ||
     q.ymin > p.ymax + CONTACT ||
     p.zmin > q.zmax + CONTACT ||
-    q.zmin > p.zmax + CONTACT;
-  if (apart) return false;
-  if (k.distanceBetween(a, b) <= CONTACT) return true;
-  return holdsSolidOf(k, b, a) || holdsSolidOf(k, a, b);
+    q.zmin > p.zmax + CONTACT
+  );
 }
 
 /**
@@ -564,9 +570,10 @@ export function runOperation(
 
 /**
  * Cuts or intersects each of `targets` by `tool`, each one named step, and
- * returns the solids each target became. A tool that only touches a target
- * leaves it as it was rather than split where touched; a tool that overlaps
- * no target pauses.
+ * returns the solids each target became. A cut that takes nothing from a
+ * target leaves it as it was, under the names it had: not split where the
+ * tool touches it, and not run at all where their boxes lie apart. A tool
+ * that overlaps no target pauses.
  */
 export function cutTargets(
   ctx: BuildContext,
@@ -580,13 +587,14 @@ export function cutTargets(
   // Whether the tool overlaps a target: a cut takes some away, an intersect keeps some.
   let overlaps = false;
   for (const target of targets) {
+    if (kind === 'cut' && boxesApart(ctx, target.handle, tool.handle)) continue;
     const evolution = cutEvolution(ctx, kind, target, tool);
     const history = stepHistory(ctx, target, tool, 'tool', evolution);
     const overlap =
       (kind === 'cut' && takesAway(ctx, history, target, tool)) ||
       changedVolume(ctx, kind, target.handle, evolution.result);
     overlaps ||= overlap;
-    if (kind === 'cut' && !overlap && meets(ctx, target.handle, tool.handle)) {
+    if (kind === 'cut' && !overlap) {
       ev.kernel.release(evolution.result);
       continue;
     }
