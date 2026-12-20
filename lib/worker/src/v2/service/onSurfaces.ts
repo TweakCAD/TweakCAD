@@ -3,8 +3,8 @@
  * on two surfaces, and the constraints of a sketch a solver can hold.
  */
 import type { GcsWrapper } from '@salusoft89/planegcs';
-import type { ValueEvaluator } from '@tweakcad/format';
-import { MAX_SOLVER_SYSTEM_SIZE, solveSketchPositions, solverSystemSize } from '../sketchSolve';
+import { ValuePause, type ValueEvaluator } from '@tweakcad/format';
+import { MAX_SOLVER_SYSTEM_SIZE, SketchSolvePause, solveSketchPositions, solverSystemSize } from '../sketchSolve';
 
 type V3 = readonly [number, number, number];
 type Json = Record<string, unknown>;
@@ -75,8 +75,10 @@ export function unheldConstraints(inputs: Json, values: ValueEvaluator, gcs: Gcs
         if (before && Math.hypot(at.x - before.x, at.y - before.y) > MOVE_TOLERANCE) return false;
       }
       return true;
-    } catch {
-      return false;
+    } catch (e) {
+      // A group the sketch does not solve with is not held.
+      if (e instanceof SketchSolvePause || e instanceof ValuePause) return false;
+      throw e;
     }
   };
   const held: Json[] = [];

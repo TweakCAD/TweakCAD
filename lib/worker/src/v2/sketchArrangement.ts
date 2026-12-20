@@ -8,6 +8,7 @@
  * solution that meets the same constraints.
  */
 import {
+  ValuePause,
   contactsBetween,
   prepareCurve,
   regionTolerance,
@@ -15,6 +16,7 @@ import {
   type CurveShape,
   type ValueEvaluator,
 } from '@tweakcad/format';
+import { FeaturePause } from './context';
 import { curveGeometry, curveReader } from './sketchCurves';
 import type { ExternalCurve } from './sketchExternal';
 
@@ -45,8 +47,10 @@ export interface Arrangement {
 function flagOn(values: ValueEvaluator, v: unknown): boolean {
   try {
     return values.literal(v, FLAG) === true;
-  } catch {
-    return false;
+  } catch (e) {
+    // A flag that does not evaluate pauses where the sketch is built.
+    if (e instanceof ValuePause) return false;
+    throw e;
   }
 }
 
@@ -111,8 +115,10 @@ export function arrangementOf(
     let shape;
     try {
       shape = curveGeometry(row, read)?.shape;
-    } catch {
-      continue;
+    } catch (e) {
+      // A curve that cannot be read pauses where the sketch is built; it has no arrangement to keep.
+      if (e instanceof FeaturePause || e instanceof ValuePause) continue;
+      throw e;
     }
     if (!shape) continue;
     const id = row.id as string;

@@ -5,7 +5,7 @@
  * values its public parameters take (6.4 insertion overrides): as an
  * instance in an assembly, or derived into a part (11.1).
  */
-import { GRAMMAR, compileExpression, isPlainObject, makeSet, nameHash, textLiteral } from '@tweakcad/format';
+import { ExprError, GRAMMAR, compileExpression, isPlainObject, makeSet, nameHash, textLiteral } from '@tweakcad/format';
 import type { PickedEntity } from '@tweakcad/worker/src/v2/service/types';
 import {
   withDefaultUnit,
@@ -80,8 +80,9 @@ function namesNothing(text: string): boolean {
   try {
     compileExpression({ text, grammar: GRAMMAR, refs: {} });
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    if (e instanceof ExprError) return false;
+    throw e;
   }
 }
 
