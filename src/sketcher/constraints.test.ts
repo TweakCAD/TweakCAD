@@ -284,6 +284,38 @@ describe('constraints', () => {
     expect(t.session.getState().dof).toBe(dof - 2);
   });
 
+  it('takes two arcs meeting at a cusp on the Y axis symmetric about it, as a heart top', () => {
+    const t = openTestSession(gcs);
+    // The left lobe from the cusp on the Y axis, the right lobe back to the same cusp.
+    t.session.setTool('arc');
+    t.click(0, 10);
+    t.click(-20, -10);
+    t.click(-24, 2);
+    t.click(19, -11);
+    t.click(0, 10);
+    t.click(23, 3);
+    const [left, right] = rowsOf(t.inputs(), 'curves').filter((c) => c.kind === 'arc') as [Json, Json];
+    const cusp = [left.start, left.end].find((p) => p === right.start || p === right.end) as string;
+    expect(cusp).toBeDefined();
+    const dof = t.session.getState().dof as number;
+    const inputs = constrain(t, 'symmetric', [left.id as string, right.id as string, 'std:y']);
+    expect(rowsOf(inputs, 'constraints').at(-1)).toMatchObject({
+      kind: 'symmetric',
+      axis: { sketchStandard: { name: 'y' } },
+    });
+    const mirrored = (p: string, q: string) => {
+      const [a, b] = [pointXY(inputs, p), pointXY(inputs, q)];
+      expect(a[0]).toBeCloseTo(-b[0], 6);
+      expect(a[1]).toBeCloseTo(b[1], 6);
+    };
+    mirrored(left.center as string, right.center as string);
+    mirrored(left.start as string, right.end as string);
+    mirrored(left.end as string, right.start as string);
+    expect(pointXY(inputs, cusp)[0]).toBeCloseTo(0, 6);
+    // The right lobe follows the left: its centre and free end, less the cusp it shares.
+    expect(t.session.getState().dof).toBe(dof - 3);
+  });
+
   it('takes two lines already held parallel to a vertical centre line, or sharing an end on it, taking only the freedom left', () => {
     const t = openTestSession(gcs);
     // Two vertical sides about the Y axis: only the offset is new.

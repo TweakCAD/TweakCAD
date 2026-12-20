@@ -1281,6 +1281,12 @@ function solveOnce(
           }
         };
         const mirrored = (n: number, a: string, b: string) => {
+          // A point that is its own image lies on the axis, which an end held there already does.
+          if (a === b) {
+            if (!squares.on(a, axis.id))
+              push({ type: 'point_on_line_ppp', id: part(n), p_id: a, lp1_id: ends.l2p1_id, lp2_id: ends.l2p2_id });
+            return;
+          }
           push({ type: 'midpoint_on_line_pppp', id: part(n), l1p1_id: a, l1p2_id: b, ...ends });
           // Points the sketch already holds square to the axis need only their middle on it.
           if (!squares.square(a, b, axis.id))

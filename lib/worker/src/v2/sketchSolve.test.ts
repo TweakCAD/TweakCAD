@@ -585,6 +585,47 @@ describe('mirror images', () => {
     });
   }
 
+  /**
+   * The top of a heart: two arcs meeting at a cusp, the first from the cusp
+   * and the second to it, held as images of each other in the y axis. With
+   * `held`, the cusp is held on the axis already.
+   */
+  function heartTop(held: boolean) {
+    const d = new Draft();
+    const cusp = d.pt(0.2, 9.8);
+    const [c, e] = [d.pt(-10, 0), d.pt(-19.95, -9.85)];
+    const [c2, s2] = [d.pt(10.3, 0.2), d.pt(19.6, -10.1)];
+    const y = { sketchStandard: { name: 'y' } };
+    const left = d.curve('arc', { center: c, start: cusp, end: e });
+    const right = d.curve('arc', { center: c2, start: s2, end: cusp });
+    d.is('pointOnCurve', { point: P2(c), curve: { sketchStandard: { name: 'x' } } });
+    d.dim('distanceX', { a: { sketchStandard: { name: 'origin' } }, b: P2(c) }, '-10 mm');
+    if (held) d.is('pointOnCurve', { point: P2(cusp), curve: y });
+    d.is('symmetric', { a: C2(left), b: C2(right), axis: y });
+    const r = d.solve();
+    return { r, cusp, c, e, c2, s2, right };
+  }
+
+  for (const held of [true, false]) {
+    it(`holds two arcs sharing an end as images of each other, the end ${held ? 'held' : 'put'} on the axis`, () => {
+      const { r, cusp, c, e, c2, s2, right } = heartTop(held);
+      expect(gcs.get_gcs_redundant_constraints()).toEqual([]);
+      expect(gcs.get_gcs_conflicting_constraints()).toEqual([]);
+      // The first arc's radius and its free end's turn; the second follows it.
+      expect(gcs.gcs.dof()).toBe(2);
+      expect(r.at(cusp)[0]).toBeCloseTo(0, 9);
+      expect(r.at(c2)[0]).toBeCloseTo(-r.at(c)[0], 9);
+      expect(r.at(c2)[1]).toBeCloseTo(r.at(c)[1], 9);
+      expect(r.at(s2)[0]).toBeCloseTo(-r.at(e)[0], 9);
+      expect(r.at(s2)[1]).toBeCloseTo(r.at(e)[1], 9);
+      const radius = Math.hypot(r.at(cusp)[0] - r.at(c)[0], r.at(cusp)[1] - r.at(c)[1]);
+      expect(r.solved.radii.get(right) ?? Math.hypot(r.at(s2)[0] - r.at(c2)[0], r.at(s2)[1] - r.at(c2)[1])).toBeCloseTo(
+        radius,
+        9,
+      );
+    });
+  }
+
   it('holds an ellipse mirrored by symmetric points and equal, taking none of its freedom', () => {
     const d = new Draft();
     const { center, majorEnd, id } = ellipse(d, 6, 3);
