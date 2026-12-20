@@ -42,6 +42,8 @@ export interface Line {
 const PARALLEL = 1e-9;
 /** How far off square (rad) a face may be to the thread axis it ends: kernel geometry of one cut, not a drawn angle. */
 const SQUARE = 1e-6;
+/** How far (mm) along a thread's axis from a point on its low flank a point is clearly on one side of it. */
+const ACROSS_FLANK = 1e-3;
 
 /** The default planes (9.1 `standard`): right-handed, normal = x × y. */
 export const STANDARD: Record<string, Frame> = {
@@ -451,8 +453,8 @@ export interface ThreadRun extends Line {
 /**
  * The modelled thread a face lies on (the `threadAxis` mode): its axis,
  * from a round face of it (the face itself, a round face of its run, or
- * the round face of its cut nearest it), directed as `faceAxis` directs
- * it, and how far the faces of that thread in the face's body reach along
+ * the round face of its cut nearest it), directed out of the end the
+ * thread starts from (`outOfStart`), and how far the faces of that thread in the face's body reach along
  * it from `point`. The thread's faces are those its feature cut (in the
  * same copy) for the same run (hole position or thread feature); a face
  * whose name has no run is the thread's where it lies around that axis,
@@ -479,21 +481,47 @@ function threadOf(t: ThreadScope, face: NamedEntity): ThreadRun {
         .map((c) => c.entity)
         .sort((a, b) => distance(a) - distance(b))[0]);
   if (!axisFace) throw new FeaturePause('the thread has no round face left to give its axis');
-  const axis = cylinderAxis(t, axisFace);
+  const canonical = cylinderAxis(t, axisFace);
   const surface = adapter.faceGeometry(axisFace.key).surface;
   const reach = 1.5 * (surface.kind === 'cylinder' ? (surface.radii[0] as number) : 0);
   const off = (v: V3) => {
-    const d = sub(v, axis.point);
-    return norm(sub(d, scale(axis.direction, dot(d, axis.direction))));
+    const d = sub(v, canonical.point);
+    return norm(sub(d, scale(canonical.direction, dot(d, canonical.direction))));
   };
-  const along = cut.flatMap(({ entity, run }) => {
-    const vertices = (adapter.measures(entity.key).vertices ?? []) as V3[];
-    const mine =
-      run !== undefined && level.run !== undefined ? run === level.run : vertices.every((v) => off(v) <= reach);
-    return mine ? vertices.map((v) => dot(sub(v, axis.point), axis.direction)) : [];
-  });
+  const mine = cut.filter(({ entity, run }) =>
+    run !== undefined && level.run !== undefined
+      ? run === level.run
+      : ((adapter.measures(entity.key).vertices ?? []) as V3[]).every((v) => off(v) <= reach),
+  );
+  const axis = outOfStart(
+    t,
+    canonical,
+    mine.map((m) => m.entity),
+  );
+  const along = mine.flatMap(({ entity }) =>
+    ((adapter.measures(entity.key).vertices ?? []) as V3[]).map((v) => dot(sub(v, axis.point), axis.direction)),
+  );
   if (along.length === 0) throw new FeaturePause('the thread has no length along its axis');
   return { ...axis, lo: Math.min(...along), hi: Math.max(...along) };
+}
+
+/**
+ * A thread's axis directed out of the end its groove starts from, against
+ * the direction it was cut in (a hole's entry, opposite the drill
+ * direction; a thread's start edge; the low end of a full-length thread
+ * along its cylinder's axis): a low flank (9.4 `flankLow`) of the thread
+ * faces that direction, its outward normal pointing along it. Signed as
+ * `faceAxis` signs it where no low flank is left.
+ */
+function outOfStart(t: ThreadScope, axis: Line, faces: readonly NamedEntity[]): Line {
+  for (const face of faces) {
+    if (!face.ladder.some((hash) => (t.names.get(hash) as Json | undefined)?.role === 'flankLow')) continue;
+    const p = t.adapter.samplePoint(face.key) as V3 | null;
+    const side = p && t.adapter.side(add(p, scale(axis.direction, ACROSS_FLANK)), face.key, 'normal');
+    if (side === 1) return { point: axis.point, direction: scale(axis.direction, -1) };
+    if (side === -1) return axis;
+  }
+  return axis;
 }
 
 /** A cylinder face's axis, as `faceAxisOf` gives it. */
@@ -560,8 +588,8 @@ export function threadAround(t: ThreadScope, entity: NamedEntity): (ThreadRun & 
 /**
  * The `threadAxis` frame: on the axis of the modelled thread its first
  * support lies on, at the middle of the thread's length, z along the axis
- * as `faceAxis` directs it (a plain bore's middle, as a pick on its round
- * face gives); or, with a flat face square to the axis as its second
+ * out of the end the thread starts from (a tapped hole's entry), so Face to
+ * face brings a screw in through it as a pick on the rim's circle does; or, with a flat face square to the axis as its second
  * support (the face a hole's thread opens through, or its floor), where
  * the axis meets that face, z its outward normal (a plain bore's rim, as a
  * pick on its circle gives).
