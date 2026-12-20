@@ -52,7 +52,8 @@ import {
   instanceLabel,
   jointOriginRow,
   jointRow,
-  mentionsInstance,
+  endInstance,
+  stepsOf,
   rowsOf,
   assemblyOf,
   type JointKind,
@@ -745,10 +746,6 @@ function readEnd(
   return null;
 }
 
-/** The steps of an instance path. */
-const stepsOf = (path: unknown): unknown[] =>
-  isPlainObject(path) && Array.isArray(path.path) ? (path.path as unknown[]) : [];
-
 /** A component's end, a fixed frame in its instance's coordinates, as `endFrame` writes it; null when not shown. */
 function readComponentEnd(doc: Json, display: Display | null, assembly: string, fixed: Json) {
   const placed = readPlacement(fixed.placement);
@@ -1072,34 +1069,6 @@ function editCommands(
   const unset = !slide && row.slide !== undefined ? { unset: ['slide'] } : {};
   commands.push({ type: 'editAssemblyRow', row: editing.joint, set, ...unset });
   return { ok: true, commands, joint: editing.joint };
-}
-
-/**
- * The instance a joint end stands on (a fixed frame's instance, or by the chain of its references' names), or null
- * for the assembly's ground.
- */
-export function endInstance(doc: Json, assembly: string, end: unknown, instances: readonly string[]): string | null {
-  const row = assemblyOf(doc, assembly);
-  let frame: unknown = end;
-  if (isPlainObject(end) && isPlainObject(end.origin))
-    frame = rowsOf(row, 'jointOrigins').find((o) => o.id === (end.origin as Json).id)?.frame;
-  else if (isPlainObject(end) && isPlainObject(end.frame)) frame = end.frame;
-  if (isPlainObject(frame) && isPlainObject(frame.fixed) && frame.fixed.instance !== undefined) {
-    const first = stepsOf(frame.fixed.instance)[0];
-    const id = isPlainObject(first) && isPlainObject(first.instance) ? first.instance.id : undefined;
-    return instances.find((i) => i === id) ?? null;
-  }
-  const names = isPlainObject(doc.names) ? doc.names : {};
-  const hashes: string[] = [];
-  const walk = (v: unknown) => {
-    if (Array.isArray(v)) v.forEach(walk);
-    else if (isPlainObject(v)) {
-      if (isPlainObject(v.entity) && Array.isArray(v.entity.id)) hashes.push(...(v.entity.id as string[]));
-      else Object.values(v).forEach(walk);
-    }
-  };
-  walk(frame);
-  return instances.find((i) => hashes.some((h) => mentionsInstance((names[h] as Json | undefined)?.chain, i))) ?? null;
 }
 
 /**

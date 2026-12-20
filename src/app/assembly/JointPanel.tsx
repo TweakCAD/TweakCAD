@@ -36,9 +36,11 @@ import {
   JOINT_KINDS,
   DOF_LABELS,
   assemblyOf,
+  heldFast,
   instanceAt,
   instanceLabel,
   jointLabel,
+  rowInstanceAt,
   type JointKind,
   type SlideAxis,
 } from './assembly';
@@ -188,6 +190,13 @@ export function JointPanel(props: PanelProps) {
   // A pin-slot's slot is the second component's: it runs along that one's x or y axis (Slide), which Angle turns.
   const pinSlot = form.kind === 'pinSlot';
   const asm = assemblyOf(services.editor.document, panel.assembly);
+  // Two picks held fast (both grounded, or held to the ground or to each other) make a joint that cannot move.
+  const rowOf = (end: JointEnd) =>
+    end.index === null ? null : rowInstanceAt(services.display.getState().display, panel.assembly, end.index);
+  const fast =
+    form.first && form.second && dofs.length > 0
+      ? heldFast(services.editor.document, panel.assembly, [rowOf(form.first), rowOf(form.second)], form.editing?.joint)
+      : null;
   const next = form.editing
     ? asm
       ? `Edit ${jointLabel(asm, form.editing.joint)}`
@@ -237,6 +246,7 @@ export function JointPanel(props: PanelProps) {
       <Note message={form.second ? paused('second') : null} />
       {/* What a click could not take is said beside the picks, where the eye is. */}
       <Note message={hint} />
+      <Note message={fast ? `${fast}: the joint cannot move` : null} />
       <Check label="As built" checked={!!form.asBuilt} onChange={(asBuilt) => refit({ asBuilt })} />
       {!form.asBuilt && (
         <>

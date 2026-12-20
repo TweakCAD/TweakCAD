@@ -21,8 +21,8 @@ import { EvaluationService } from '@tweakcad/worker/src/v2/service/service';
 import type { Display, Drive } from '@tweakcad/worker/src/v2/service/types';
 import { bootApp, type AppServiceClient, type AppServices } from '../services';
 import { MemoryWorkingCopy } from '../storage/workingCopy';
-import { assemblyOf, driveOutcome, positionRow, rowsOf } from './assembly';
-import { activatePosition, capturePosition, renamePosition } from './commands';
+import { assemblyOf, driveOutcome, endInstance, heldFast, instanceLabel, positionRow, rowsOf } from './assembly';
+import { activatePosition, capturePosition, renamePosition, setInstanceFlag, setJointLocked } from './commands';
 import { animateJoint, animationFrames, animationStep, driveFrom, othersOf, shownPose } from './jointActions';
 import { assemblyDisplay } from './focus';
 import { drivenState, followLink, ownLink } from './relations';
@@ -288,6 +288,47 @@ describe('Drive Joint', { timeout: 180_000 }, () => {
     expect(active()).toEqual({ current: {} });
     await shownDisplay(s);
     expect(shownOf(crank).rz).toBeCloseTo(100, 6);
+  });
+
+  it('refuses a drive of a joint whose two sides are held fast, naming what holds them', async () => {
+    const { s, assembly, joint } = await opened('crank-slider.cadjson');
+    const crank = joint('revolute');
+    const rod = joint('revolute', 2);
+    const asm = () => assemblyOf(s.editor.document, assembly)!;
+    const ids = rowsOf(asm(), 'instances').map((r) => r.id as string);
+    const row = (id: string) => rowsOf(asm(), 'joints').find((j) => j.id === id)!;
+    const ends = (id: string) => [
+      endInstance(s.editor.document, assembly, row(id).a, ids),
+      endInstance(s.editor.document, assembly, row(id).b, ids),
+    ];
+    const name = (id: string | null) => instanceLabel(s.editor.document, asm(), id!);
+    const [frame, wheel] = ends(crank);
+    const other = ends(rod).find((e) => e !== wheel) ?? null;
+    const at = (stateOf(s, assembly, crank).rz as number) + 10;
+    const reached = `Revolute 1 cannot reach ${Math.round(at * 100) / 100}°`;
+
+    // The crank's wheel grounded beside the grounded frame: the grounding is the reason.
+    expect((await setInstanceFlag(s, assembly, wheel!, 'grounded', true)).ok).toBe(true);
+    expect((await previewed(s, driveOf(s, assembly, crank), { rz: at })).refusal).toBe(
+      `${reached}: ${name(wheel)} and ${name(frame)} are both grounded`,
+    );
+
+    // The wheel held by a locked joint to a grounded rod: that joint is named.
+    expect((await setInstanceFlag(s, assembly, wheel!, 'grounded', false)).ok).toBe(true);
+    expect((await setInstanceFlag(s, assembly, other!, 'grounded', true)).ok).toBe(true);
+    expect((await setJointLocked(s, assembly, rod, true)).ok).toBe(true);
+    expect((await previewed(s, driveOf(s, assembly, crank), { rz: at })).refusal).toBe(
+      `${reached}: ${name(wheel)} is held fast by Revolute 2 and ${name(frame)} is grounded`,
+    );
+
+    // Neither grounded, two instances a locked joint holds together; and none held once it is unlocked.
+    expect((await setInstanceFlag(s, assembly, other!, 'grounded', false)).ok).toBe(true);
+    expect(heldFast(s.editor.document, assembly, [wheel!, other])).toBe(
+      `${name(wheel)} and ${name(other)} are held together by Revolute 2`,
+    );
+    expect(heldFast(s.editor.document, assembly, [wheel!, frame!], crank)).toBeNull();
+    expect((await setJointLocked(s, assembly, rod, false)).ok).toBe(true);
+    expect(heldFast(s.editor.document, assembly, [wheel!, other])).toBeNull();
   });
 
   it('renames a captured position as one undo step, a name left empty keeping the one it has', async () => {

@@ -258,6 +258,114 @@ export function storedPlacement(p: Placement): Placement {
 export const pathOf = (instance: string): Json => ({ path: [{ instance: { id: instance } }] });
 
 /** The instance id a top-level path names, or null for a nested one or a copy. */
+/** The steps of an instance path. */
+export const stepsOf = (path: unknown): unknown[] =>
+  isPlainObject(path) && Array.isArray(path.path) ? (path.path as unknown[]) : [];
+
+/**
+ * The instance a joint end stands on (a fixed frame's instance, or by the chain of its references' names), or null
+ * for the assembly's ground.
+ */
+export function endInstance(doc: Json, assembly: string, end: unknown, instances: readonly string[]): string | null {
+  const row = assemblyOf(doc, assembly);
+  let frame: unknown = end;
+  if (isPlainObject(end) && isPlainObject(end.origin))
+    frame = rowsOf(row, 'jointOrigins').find((o) => o.id === (end.origin as Json).id)?.frame;
+  else if (isPlainObject(end) && isPlainObject(end.frame)) frame = end.frame;
+  if (isPlainObject(frame) && isPlainObject(frame.fixed) && frame.fixed.instance !== undefined) {
+    const first = stepsOf(frame.fixed.instance)[0];
+    const id = isPlainObject(first) && isPlainObject(first.instance) ? first.instance.id : undefined;
+    return instances.find((i) => i === id) ?? null;
+  }
+  const names = isPlainObject(doc.names) ? doc.names : {};
+  const hashes: string[] = [];
+  const walk = (v: unknown) => {
+    if (Array.isArray(v)) v.forEach(walk);
+    else if (isPlainObject(v)) {
+      if (isPlainObject(v.entity) && Array.isArray(v.entity.id)) hashes.push(...(v.entity.id as string[]));
+      else Object.values(v).forEach(walk);
+    }
+  };
+  walk(frame);
+  return instances.find((i) => hashes.some((h) => mentionsInstance((names[h] as Json | undefined)?.chain, i))) ?? null;
+}
+
+/**
+ * Why a joint between two ends (their instances; null for the assembly's
+ * own geometry) cannot move at all (12.2): both are held fast, to the
+ * ground (a grounded instance, the assembly's own geometry) or to each
+ * other, through rigid groups and joints that do not move (a rigid joint, a
+ * locked one) other than `except`. Says what holds each end that is an
+ * instance; null where the joint can move.
+ */
+export function heldFast(
+  doc: Doc,
+  assembly: string,
+  ends: readonly [string | null, string | null],
+  except?: string,
+): string | null {
+  const asm = assemblyOf(doc, assembly);
+  if (!asm) return null;
+  const flag = flagReader(doc);
+  const rows = rowsOf(asm, 'instances').filter((r) => !flag(r.suppressed));
+  const ids = rows.map((r) => r.id as string);
+  const GROUND = '';
+  // Each tie, both ways, with what makes it: a group or joint's label, or null for a grounded instance.
+  const ties = new Map<string, { to: string; by: string | null }[]>();
+  const tie = (x: string, y: string, by: string | null) => {
+    ties.set(x, [...(ties.get(x) ?? []), { to: y, by }]);
+    ties.set(y, [...(ties.get(y) ?? []), { to: x, by }]);
+  };
+  for (const r of rows) if (flag(r.grounded)) tie(r.id as string, GROUND, null);
+  rowsOf(asm, 'rigidGroups').forEach((g, i) => {
+    const members = (((g.members as Json | undefined)?.set as Json[] | undefined) ?? []).flatMap((m) => {
+      const id = instanceOfPath(m);
+      return id && ids.includes(id) ? [id] : [];
+    });
+    for (const m of members.slice(1)) tie(members[0] as string, m, `Rigid Group ${i + 1}`);
+  });
+  for (const j of rowsOf(asm, 'joints')) {
+    const id = j.id as string;
+    if (id === except || flag(j.suppressed)) continue;
+    if (jointDofs(j.kind, j.slide)?.length !== 0 && !jointLocked(doc, asm, id)) continue;
+    const a = endInstance(doc, assembly, j.a, ids) ?? GROUND;
+    const b = endInstance(doc, assembly, j.b, ids) ?? GROUND;
+    if (a !== b) tie(a, b, jointLabel(asm, id));
+  }
+  // The first tie on a shortest way from one node to another; undefined where none leads there.
+  const way = (from: string, to: string): { by: string | null } | undefined => {
+    const first = new Map<string, { by: string | null }>();
+    const queue = [from];
+    const seen = new Set(queue);
+    while (queue.length > 0) {
+      const at = queue.shift() as string;
+      for (const t of ties.get(at) ?? []) {
+        if (seen.has(t.to)) continue;
+        seen.add(t.to);
+        first.set(t.to, at === from ? { by: t.by } : (first.get(at) as { by: string | null }));
+        if (t.to === to) return first.get(t.to);
+        queue.push(t.to);
+      }
+    }
+    return undefined;
+  };
+  const [a, b] = ends.map((e) => e ?? GROUND) as [string, string];
+  if (a === b) return null;
+  const name = (i: string) => instanceLabel(doc, asm, i);
+  const held = [a, b].filter((e) => e !== GROUND).map((e) => ({ e, way: way(e, GROUND) }));
+  if (held.every((h) => h.way)) {
+    if (held.every((h) => h.way?.by === null))
+      return held.length === 2
+        ? `${name(a)} and ${name(b)} are both grounded`
+        : `${held.map((h) => name(h.e)).join('')} is grounded`;
+    return held
+      .map((h) => (h.way?.by === null ? `${name(h.e)} is grounded` : `${name(h.e)} is held fast by ${h.way?.by}`))
+      .join(' and ');
+  }
+  const together = a !== GROUND && b !== GROUND ? way(a, b) : undefined;
+  return together ? `${name(a)} and ${name(b)} are held together by ${together.by}` : null;
+}
+
 export function instanceOfPath(path: unknown): string | null {
   const steps = isPlainObject(path) && Array.isArray(path.path) ? (path.path as Json[]) : [];
   const only = steps.length === 1 ? steps[0] : undefined;
@@ -571,13 +679,26 @@ export function driveOutcome(
   const outcome = shown?.drive;
   if (!asm || !outcome || outcome.joint !== drive.joint) return { refusal: null, note: null };
   const label = jointLabel(asm, drive.joint);
+  const row = rowsOf(asm, 'joints').find((j) => j.id === drive.joint);
+  // The values the drive holds, those it names: the others were the loop's to move.
+  const typed = Object.entries((row?.state as Record<string, number> | undefined) ?? {}).filter(
+    ([dof]) => !drive.dofs || drive.dofs.includes(dof),
+  );
+  const at = typed.map(([dof, v]) => amount(dof, v)).join(', ');
+  // A joint whose two sides are held fast moves nowhere: that is the reason, before any limit or loop. Its ends are
+  // named as the Joint panel lists them, the moving end `b` first.
+  const instances = rowsOf(asm, 'instances').map((r) => r.id as string);
+  const fast =
+    row && (!outcome.closed || outcome.stops.length > 0)
+      ? heldFast(
+          doc,
+          drive.assembly,
+          [endInstance(doc, drive.assembly, row.b, instances), endInstance(doc, drive.assembly, row.a, instances)],
+          drive.joint,
+        )
+      : null;
+  if (fast) return { refusal: `${label} cannot reach ${at}: ${fast}`, note: null };
   if (!outcome.closed) {
-    const row = rowsOf(asm, 'joints').find((j) => j.id === drive.joint);
-    // The values the drive holds, those it names: the others were the loop's to move.
-    const typed = Object.entries((row?.state as Record<string, number> | undefined) ?? {}).filter(
-      ([dof]) => !drive.dofs || drive.dofs.includes(dof),
-    );
-    const at = typed.map(([dof, v]) => amount(dof, v)).join(', ');
     // A motion link of the joint that does not hold is the reason, named; otherwise the loop's joints are.
     const link = rowsOf(asm, 'relations').find(
       (r) => (r.joints as string[]).includes(drive.joint) && display.pauses.some((p) => p.feature === r.id),
@@ -762,6 +883,15 @@ export function assemblyView(doc: Doc, id: string, display: Display | null): Ass
 export function instanceAt(display: Display | null, assembly: string, index: number): string | null {
   const inst = display?.assemblies.find((a) => a.id === assembly)?.instances[index];
   return inst ? instanceOfPath(inst.path) : null;
+}
+
+/** The assembly's own instance row a display instance is placed by: the first step of its path (a copy's or a nested instance's too). */
+export function rowInstanceAt(display: Display | null, assembly: string, index: number): string | null {
+  const inst = display?.assemblies.find((a) => a.id === assembly)?.instances[index];
+  const first = isPlainObject(inst?.path) && Array.isArray(inst.path.path) ? (inst.path.path as Json[])[0] : undefined;
+  return isPlainObject(first) && isPlainObject(first.instance) && typeof first.instance.id === 'string'
+    ? first.instance.id
+    : null;
 }
 
 /** The display indices of an instance row's placed copies (one for a part, several for a nested assembly). */
