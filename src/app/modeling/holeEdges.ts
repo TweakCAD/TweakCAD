@@ -146,6 +146,42 @@ export function shownAt(
   return measuredAt([x ?? 0, y ?? 0], from);
 }
 
+/** One of a position's X and Y boxes: its text, and whether an edge it is measured from sets it, so it is shown, not typed. */
+export interface PositionField {
+  text: string;
+  set: boolean;
+}
+
+/** An inward normal closer than this to a frame axis makes an edge square to it. */
+const SQUARE = 1e-6;
+
+const shown = (n: number): string => String(Math.round(n * 100) / 100);
+
+/**
+ * A position's X and Y boxes. Measured from one edge (`line`, its line;
+ * null where the display does not show it), the coordinate across the edge
+ * is the edge's distance, so its box shows the value the distance gives and
+ * takes no typing, and the one along it is the position's own. An edge
+ * square to neither axis sets a mix of both, so both boxes show where the
+ * position lies. Otherwise both are the position's own fields.
+ */
+export function positionFields(
+  p: { x: string; y: string; kept?: unknown; from?: readonly { distance: string }[] },
+  line: EdgeLine | null,
+  length: (text: string) => number | null = fieldNumber,
+): { x: PositionField; y: PositionField } {
+  const own = { x: { text: p.x, set: false }, y: { text: p.y, set: false } };
+  if ((p.from ?? []).length !== 1 || !line) return own;
+  const uv = shownAt(p, [line], length);
+  if (!uv) return own;
+  const acrossX = Math.abs(line.inward[1]) < SQUARE;
+  const acrossY = Math.abs(line.inward[0]) < SQUARE;
+  return {
+    x: acrossY ? own.x : { text: shown(uv[0]), set: true },
+    y: acrossX ? own.y : { text: shown(uv[1]), set: true },
+  };
+}
+
 /** The foot of the perpendicular from `uv` to the line: where a distance dimension meets its edge. */
 export function footOn(line: EdgeLine, uv: Vec2): Vec2 {
   const t = (uv[0] - line.point[0]) * line.direction[0] + (uv[1] - line.point[1]) * line.direction[1];
