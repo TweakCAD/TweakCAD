@@ -13,6 +13,7 @@ import { Move3d } from 'lucide-react';
 import { TransformGizmo } from '@tweakcad/viewport/src/TransformGizmo';
 import { matrixOf } from '@tweakcad/worker/src/v2/service/picking';
 import type { Placement } from '@tweakcad/worker/src/v2/service/types';
+import type { Doc } from '@tweakcad/editor';
 import type { PanelProps } from '../AppShell';
 import { useSlice } from '../hooks';
 import { usePicking } from '../modeling/usePanel';
@@ -36,6 +37,7 @@ import { jointsOf, placedByJoints } from './joints';
 import type { PlacementEdit } from './componentEdit';
 import { placementFields, tidy } from './placement';
 import { PlacementSection } from './PlacementFields';
+import { PlacementDraft, type Typing } from './placementDraft';
 import { carried, jointValues } from './pose';
 import { H } from '../theme/hues';
 
@@ -46,6 +48,13 @@ const placementOf = (o: THREE.Object3D): Placement => ({
   rotation: [o.quaternion.x, o.quaternion.y, o.quaternion.z, o.quaternion.w],
 });
 
+/** An instance and its stored placement: typed fields hold while it stands there. */
+function standing(doc: Doc, assembly: string | null | undefined, instance: string | null): string {
+  const asm = assembly ? assemblyOf(doc, assembly) : undefined;
+  const row = rowsOf(asm, 'instances').find((r) => r.id === instance);
+  return `${instance ?? ''}:${JSON.stringify(row?.placement ?? null)}`;
+}
+
 export function MoveInstancePanel(props: PanelProps) {
   const { services, viewport, close, request } = props;
   const { editor, display: displayStore } = services;
@@ -55,8 +64,20 @@ export function MoveInstancePanel(props: PanelProps) {
   );
   const [mode, setMode] = useState<'translate' | 'rotate'>('translate');
   const [busy, setBusy] = useState(false);
-  // The placement fields as typed, until Enter writes them, for the instance standing where it stood then.
-  const [typing, setTyping] = useState<{ at: string; edit: PlacementEdit } | null>(null);
+  // The placement fields as typed, written on Enter, on leaving a field and when the panel closes.
+  const [typing, setTyping] = useState<Typing | null>(null);
+  const [draft] = useState(
+    () =>
+      new PlacementDraft(
+        (id) => standing(services.editor.document, assembly, id),
+        (id, edit) => (assembly ? placeInstance(services, assembly, id, edit) : Promise.resolve({ ok: true })),
+        (next, writing) => {
+          setTyping(next);
+          setBusy(writing);
+        },
+      ),
+  );
+  useEffect(() => () => void draft.place(), [draft]);
   const display = useSlice(displayStore, (s) => s.display);
   usePicking(services, { kinds: ['face', 'edge'], standardPlanes: false });
 
@@ -227,7 +248,7 @@ export function MoveInstancePanel(props: PanelProps) {
   const stored = row?.placement as Placement | undefined;
   const free = !!instance && !!stored && !grounded && moving.length === 0 && !placedByJoints(doc, assembly, instance);
   // A drag, an undo or another instance clicked shows where it stands again.
-  const at = `${instance ?? ''}:${JSON.stringify(stored ?? null)}`;
+  const at = standing(doc, assembly, instance);
   const typed = typing?.at === at ? typing.edit : null;
   const shownFields = stored ? placementFields(stored) : null;
   const fields: PlacementEdit | null =
@@ -238,14 +259,6 @@ export function MoveInstancePanel(props: PanelProps) {
           rotation: shownFields.rotation.map(tidy) as PlacementEdit['rotation'],
         }
       : null);
-  const place = () => {
-    if (!typed || !instance || busy) return;
-    setBusy(true);
-    void placeInstance(services, assembly, instance, typed).then((written) => {
-      setBusy(false);
-      if (written.ok) setTyping(null);
-    });
-  };
   const note = !instance
     ? 'Click the instance to move'
     : grounded
@@ -269,8 +282,13 @@ export function MoveInstancePanel(props: PanelProps) {
         />
       )}
       <Note message={note} />
-      {free && fields && (
-        <PlacementSection placement={fields} onChange={(edit) => setTyping({ at, edit })} onEnter={place} />
+      {free && fields && instance && (
+        <PlacementSection
+          placement={fields}
+          onChange={(edit) => draft.type(instance, edit)}
+          onEnter={() => void draft.place()}
+          onLeave={() => void draft.place()}
+        />
       )}
     </PanelCard>
   );

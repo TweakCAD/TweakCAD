@@ -379,7 +379,13 @@ describe('Drive Joint', { timeout: 180_000 }, () => {
     expect(placement(loose).position).toEqual([-44, 0, 5]);
     placement(loose).rotation.forEach((v, i) => expect(v).toBeCloseTo([0, 1, 0, 0][i] as number, 9));
     expect(s.editor.store.undoLabel()).toBe('Move Plate:3');
+    // The same placement again (a field left without a change) writes no undo step.
     s.editor.undo();
+    const before = s.editor.store.undoLabel();
+    expect(await placeInstance(s, assembly, loose, { position: ['30', '0', '0'], rotation: ['0', '0', '0'] })).toEqual({
+      ok: true,
+    });
+    expect(s.editor.store.undoLabel()).toBe(before);
     expect(placement(loose).position).toEqual([30, 0, 0]);
 
     // An instance its joints place, and text that is not a number, are refused in words, changing nothing.
