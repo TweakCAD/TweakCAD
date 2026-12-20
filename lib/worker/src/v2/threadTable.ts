@@ -19,6 +19,14 @@ export interface ThreadSize {
 
 export const ISO_METRIC = 'ISO metric';
 
+/**
+ * A face fits a size when its diameter lies within this (mm) of the size's
+ * basic minor to major range: ISO 724 tables print diameters to 0.001 mm,
+ * so a bore made at a tabulated minor diameter (20.752 for M24x3, exactly
+ * 20.7524) lies up to half of it outside the exact range.
+ */
+export const TABLE_PRECISION = 1e-3;
+
 /** [size, coarse pitch, tap drill]. */
 const COARSE: readonly (readonly [number, number, number])[] = [
   [1, 0.25, 0.75],
