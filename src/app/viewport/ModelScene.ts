@@ -906,11 +906,10 @@ export class ModelScene {
    * between the eye and the spot of it nearest the ray, so an edge on the
    * outline of a body is taken from either side of it. Among points, or among
    * curves and edges, the one nearest the ray on screen wins. A standard
-   * plane is picked only where the ray meets no face: drawn large and
-   * see-through across the model, it would otherwise take clicks meant for
-   * the faces it spans; the browser picks it anywhere. A region behind an
-   * opaque face is not picked even where faces are not (see
-   * `setRegionsOccluded`).
+   * plane, like a region or a construction plane, is picked where it is the
+   * nearest thing on the ray, never behind a face; a face lying on it wins
+   * over it. A region behind an opaque face is not picked even where faces
+   * are not (see `setRegionsOccluded`).
    *
    * `threshold` is the line and point tolerance in scene units. With
    * `pixelAt` (the scene units per screen pixel at a point), a line or point
@@ -966,8 +965,8 @@ export class ModelScene {
       const sighted = h.object instanceof THREE.Points || h.object instanceof THREE.Line;
       if (!sighted && tag.kind !== 'face' && h.distance > nearestFace + slack) continue;
       if (tag.kind === 'region' && h.distance > regionLimit + regionSlack) continue;
-      // A face under the ray wins over a standard plane, in front of it or not.
-      if (tag.kind === 'standard' && Number.isFinite(nearestFace)) continue;
+      // A standard plane counts only in front of the nearest face; a face lying on it wins.
+      if (tag.kind === 'standard' && h.distance >= nearestFace - slack) continue;
       const item = itemOf(tag, h);
       if (!item) continue;
       candidates.push({ h, item, order: PICK_ORDER[tag.kind], off: off(h), sighted });
