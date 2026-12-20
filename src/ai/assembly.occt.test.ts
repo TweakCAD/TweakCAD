@@ -43,6 +43,7 @@ function client(): AppServiceClient {
     resolve: (record, scope) => Promise.resolve(service.resolve(record, scope)),
     externalCurves: (key, mode, frame) => Promise.resolve(service.externalCurves(key, mode, frame)),
     neighbours: (key) => Promise.resolve(service.neighbours(key)),
+    threadAt: (key) => Promise.resolve(service.threadAt(key)),
     updateContexts: (doc, requests, options) => Promise.resolve(service.updateContexts(doc as Json, requests, options)),
     freeze: (doc, feature) => Promise.resolve(service.freeze(doc as Json, feature)),
     assemblyFrames: (assembly, frames) => Promise.resolve(service.assemblyFrames(assembly, frames as Json[])),

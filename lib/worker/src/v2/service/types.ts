@@ -333,6 +333,20 @@ export interface PickOptions {
   merged?: boolean;
 }
 
+/**
+ * The modelled thread a shown face or edge lies on: a face of it (a key of
+ * the same scope), a point on its axis and the axis's direction, in that
+ * scope's frame, and how far the thread's faces reach along the axis from
+ * the point.
+ */
+export interface ThreadAt {
+  face: Key;
+  point: Vec3;
+  direction: Vec3;
+  lo: number;
+  hi: number;
+}
+
 export type Resolved = { outcome: 'same'; keys: Key[] } | { outcome: 'ask'; suggestions: Key[] } | { outcome: 'gone' };
 
 /** Where a reference is read: a part of the document, before one of its features or as displayed; or an assembly. */

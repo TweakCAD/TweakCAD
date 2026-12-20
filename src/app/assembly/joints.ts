@@ -69,10 +69,11 @@ export interface JointEnd {
   /**
    * How the frame is attached: a flat face's centre, a round face's axis, a
    * sphere's centre, a circle's centre, a straight edge's midpoint, a
-   * vertex, or a default plane; or a whole component (`instance`), its own
-   * coordinates.
+   * vertex, or a default plane; a modelled thread's axis at the thread's
+   * middle (`thread`), or where it meets a flat face it ends on
+   * (`threadEnd`); or a whole component (`instance`), its own coordinates.
    */
-  mode: 'face' | 'axis' | 'sphere' | 'circle' | 'edge' | 'vertex' | 'standard' | 'instance';
+  mode: 'face' | 'axis' | 'thread' | 'threadEnd' | 'sphere' | 'circle' | 'edge' | 'vertex' | 'standard' | 'instance';
   /** The supports to write, in order, with the names they need. */
   supports: Json[];
   names: Json;
@@ -102,10 +103,12 @@ const mm = (v: number) => `${Number(v.toFixed(2))} mm`;
 
 /**
  * Where an axis end sits along its axis, in words: an axis is attached at
- * its face's centre of mass, so it moves as the face grows at either end.
- * Null for any other end, or a face with no length along its axis to say.
+ * its face's centre of mass, so it moves as the face grows at either end;
+ * a thread's at the thread's middle. Null for any other end, or a face with
+ * no length along its axis to say.
  */
 export async function axisPlace(services: AppServices, assembly: string, end: JointEnd): Promise<string | null> {
+  if (end.mode === 'thread') return threadPlace(services, assembly, end);
   const record = end.mode === 'axis' && isPlainObject(end.supports[0]) ? end.supports[0].entity : null;
   if (!isPlainObject(record)) return null;
   const found = await services.client.resolve(record as never, { assembly }).catch(() => null);
@@ -122,8 +125,16 @@ export async function axisPlace(services: AppServices, assembly: string, end: Jo
     : `${mm(near)} and ${mm(far)} from its face's ends`;
 }
 
-/** The roles of a modelled thread's faces (9.4): a pick named by one lies on a thread, whose axis it gives. */
-const THREAD_ROLES = new Set(['flankLow', 'flankHigh', 'root', 'cover']);
+/** Where a thread end sits: at the thread's middle, half its length from each end. */
+async function threadPlace(services: AppServices, assembly: string, end: JointEnd): Promise<string | null> {
+  const record = isPlainObject(end.supports[0]) ? end.supports[0].entity : null;
+  if (!isPlainObject(record)) return null;
+  const found = await services.client.resolve(record as never, { assembly }).catch(() => null);
+  // The face as its instance shows it, in its part's build.
+  const key = found?.outcome === 'same' ? found.instances?.find((i) => i.index === end.index)?.key : undefined;
+  const thread = key === undefined ? null : await services.client.threadAt?.(key);
+  return thread ? `At the middle of its thread, ${mm((thread.hi - thread.lo) / 2)} from each end` : null;
+}
 
 /**
  * The joint end a click gives, or why it gives none. Every support it
@@ -217,65 +228,58 @@ export function fitEnds(
 }
 
 /**
- * The axis of the modelled thread a face or edge lies on (a flank, a crest,
- * a helical or straight edge, the mouth's rim), as a plain hole gives its
- * bore's axis: the axis of the thread's round patch nearest the click, so
- * the end sits where it was clicked. The thread is the feature its names
- * give (9.4), not the one the entity is shown as made by: a later feature
- * that rebuilds the body makes the thread's edges anew. Null for a pick not
- * on a modelled thread.
+ * The joint end a pick on a modelled thread gives (a flank, a root, a
+ * piece of the threaded bore or shaft between its turns, a helical or
+ * straight edge between them), as a plain bore gives its axis: at the
+ * middle of the thread, wherever along it the click lands, as a pick on a
+ * bore's round face sits at the face's middle; or, for an edge where the
+ * thread meets a flat face square to its axis (the face a hole's thread
+ * opens through, a floor, a shaft's tip), where the axis meets that face,
+ * its outward normal the end's z, as a bore's circle gives. The thread is
+ * the one its names give (9.4), not the feature the entity is shown as made
+ * by: a later feature that rebuilds the body makes the thread's edges anew.
+ * The end is written on a face the thread's names name. Null for a pick
+ * not on a modelled thread, a round face past the thread's ends among them
+ * (the plain stretch of a bore threaded part way).
  */
 async function threadAxis(services: AppServices, item: SelectionItem, label: string): Promise<JointEnd | null> {
   if (!('key' in item) || !item.instance) return null;
-  const picked = await services.pick(item);
-  if (!picked || 'region' in picked) return null;
-  const threads = threadFeatures(picked.names);
-  if (threads.size === 0) return null;
-  const display = services.display.getState().display;
-  const info = display?.entities[item.key];
-  if (!display || !info) return null;
-  const at = await pointOf(services, item.key);
-  if (!at) return null;
-  const round: { key: number; d: number }[] = [];
-  for (const e of display.entities) {
-    if (e?.kind !== 'face' || e.body !== info.body) continue;
-    if (JSON.stringify(e.scope) !== JSON.stringify(info.scope)) continue;
-    const m = (await services.client.properties(e.key))?.measures;
-    if (m?.surface === 'cylinder' && m.centroid) round.push({ key: e.key, d: Math.hypot(...sub(m.centroid, at)) });
+  const thread = await services.client.threadAt?.(item.key);
+  if (!thread) return null;
+  const { instance } = item;
+  const face = await services.pick({ key: thread.face, instance });
+  if (!face || 'region' in face) return null;
+  // An edge where the thread meets a flat face square to its axis: the end is on that face.
+  if (services.display.getState().display?.entities[item.key]?.kind === 'edge') {
+    for (const key of (await services.client.neighbours?.(item.key)) ?? []) {
+      const m = (await services.client.properties(key))?.measures;
+      if (m?.surface !== 'plane' || !m.normal || !squareTo(thread.direction, m.normal)) continue;
+      const flat = await services.pick({ key, instance });
+      if (!flat || 'region' in flat) continue;
+      return {
+        mode: 'threadEnd',
+        supports: [face.reference, flat.reference],
+        names: { ...face.names, ...flat.names },
+        index: instance.index,
+        label: `Thread end of ${label}`,
+      };
+    }
   }
-  round.sort((a, b) => a.d - b.d);
-  for (const { key } of round) {
-    const face = await services.pick({ key, instance: item.instance });
-    if (!face || 'region' in face || ![...threadFeatures(face.names)].some((f) => threads.has(f))) continue;
-    return {
-      mode: 'axis',
-      supports: [face.reference],
-      names: face.names,
-      index: item.instance.index,
-      label: `Axis of ${label}`,
-    };
-  }
-  return null;
+  return {
+    mode: 'thread',
+    supports: [face.reference],
+    names: face.names,
+    index: instance.index,
+    label: `Axis of ${label}`,
+  };
 }
 
-/** The features whose modelled thread (9.4) a pick's names place it on. */
-function threadFeatures(names: unknown): Set<string> {
-  const features = new Set<string>();
-  for (const n of Object.values(isPlainObject(names) ? names : {})) {
-    if (!isPlainObject(n) || !THREAD_ROLES.has(String(n.role))) continue;
-    const feature = isPlainObject(n.feature) ? n.feature.id : undefined;
-    if (typeof feature === 'string') features.add(feature);
-  }
-  return features;
-}
-
-/** A point on a face or edge, in its part's frame: a face's centre of mass, an edge's middle. */
-async function pointOf(services: AppServices, key: number): Promise<readonly number[] | null> {
-  // An edge's measures (9.7) carry its middle, or a closed one's centre; a face's its centre of mass.
-  const m = (await services.client.properties(key))?.measures as
-    { centroid?: number[]; midpoint?: number[]; center?: number[]; quarter?: number[] } | undefined;
-  return m?.centroid ?? m?.midpoint ?? m?.center ?? m?.quarter ?? null;
-}
+/** Whether a face normal is square to an axis, as the `threadAxis` mode takes it: within 1e-6 rad. */
+const squareTo = (axis: readonly number[], normal: readonly number[]) => {
+  const [a0, a1, a2] = axis as [number, number, number];
+  const [n0, n1, n2] = normal as [number, number, number];
+  return Math.hypot(a1 * n2 - a2 * n1, a2 * n0 - a0 * n2, a0 * n1 - a1 * n0) <= 1e-6;
+};
 
 /** The joint end a click names, before it is checked to resolve. */
 async function pickedEnd(
@@ -299,6 +303,8 @@ async function pickedEnd(
     const properties = await services.client.properties(item.key);
     const surface = properties?.measures.surface;
     if (surface === 'cylinder' || surface === 'cone') {
+      const thread = await threadAxis(services, item, label);
+      if (thread) return thread;
       const picked = await services.pick(item);
       if (!picked || 'region' in picked) return { problem: 'That face is no longer shown; click it again' };
       return {
@@ -390,6 +396,8 @@ export function numberOf(text: string): number | null {
 const ATTACH_MODES: Record<Exclude<JointEnd['mode'], 'instance'>, string> = {
   face: '"faceCenter"',
   axis: '"faceAxis"',
+  thread: '"threadAxis"',
+  threadEnd: '"threadAxis"',
   sphere: '"center"',
   circle: '"planeAtPoint"',
   edge: '"edgeMidpoint"',
@@ -730,6 +738,12 @@ function readEnd(
   }
   if (supports.length === 1 && isPlainObject(supports[0]?.entity) && mode === 'faceAxis' && u === 0 && v === 0) {
     return { ...base, end: { mode: 'axis', supports, names: {}, index, label: `Axis of ${label}` } };
+  }
+  if (supports.length === 1 && isPlainObject(supports[0]?.entity) && mode === 'threadAxis' && u === 0 && v === 0) {
+    return { ...base, end: { mode: 'thread', supports, names: {}, index, label: `Axis of ${label}` } };
+  }
+  if (supports.length === 2 && mode === 'threadAxis' && u === 0 && v === 0) {
+    return { ...base, end: { mode: 'threadEnd', supports, names: {}, index, label: `Thread end of ${label}` } };
   }
   if (supports.length === 1 && isPlainObject(supports[0]?.entity) && mode === 'center' && u === 0 && v === 0) {
     return { ...base, end: { mode: 'sphere', supports, names: {}, index, label: `Centre of ${label}` } };

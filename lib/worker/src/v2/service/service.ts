@@ -73,7 +73,7 @@ import type { AssemblyNode, AssemblyResult } from '../assembly';
 import { emptyPart, variantsOf, documentOf } from '../variants';
 import { deriveSourceOf } from '../deriveRecords';
 import { tangentChain, tangentFaceChain } from './tangentChain';
-import { frameOf } from '../places';
+import { frameOf, threadAround } from '../places';
 import { lift } from '../profiles';
 import { externalIntersections, externalProjection } from '../sketchExternal';
 import { QUANTITY, measureOperands, type Operand } from '../builders/measure';
@@ -137,6 +137,7 @@ import type {
   ShapeMeasures,
   SketchDisplay,
   Style,
+  ThreadAt,
   ThreadDisplay,
   Vec3,
 } from './types';
@@ -2344,6 +2345,31 @@ export class EvaluationService {
       const face = state.get(f);
       return face ? [this.modelKey(scope, face, state, true)] : [];
     });
+  }
+
+  /**
+   * The modelled thread a shown face or edge lies on (`threadAround`): a
+   * face of it, as a key of the same scope, its axis (a point on it and its
+   * direction, in that scope's frame), and how far its faces reach along it
+   * from that point; null off a thread.
+   */
+  threadAt(key: Key): ThreadAt | null {
+    const entry = this.entries[key];
+    if (!entry || entry.type !== 'model') return null;
+    const def = this.definitions.find((d) => scopeKey({ definition: d.index }) === entry.scope);
+    const state = def ? def.shown.state : this.assemblies.get(entry.scope.slice(1))?.result.state;
+    const entity = state?.get(entry.key);
+    if (!state || !entity) return null;
+    const scope: Scope = def ? { definition: def.index } : { assembly: entry.scope.slice(1) };
+    const thread = threadAround({ names: this.ev.names, adapter: this.ev.adapter, state }, entity);
+    if (!thread) return null;
+    return {
+      face: this.modelKey(scope, thread.face, state, true),
+      point: v3(thread.point),
+      direction: v3(thread.direction),
+      lo: thread.lo,
+      hi: thread.hi,
+    };
   }
 
   /**

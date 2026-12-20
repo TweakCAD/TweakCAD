@@ -29,6 +29,7 @@ import type {
   ResolveScope,
   BomLine,
   Resolved,
+  ThreadAt,
   Vec3,
 } from '@tweakcad/worker/src/v2/service/types';
 import { nameDocumentInUrl, newLocalId, rememberLocalIdInUrl } from '../storage/context.ts';
@@ -78,8 +79,12 @@ export interface AppServiceClient extends Evaluator, PickClient {
   bodyMeasures?(key: Key): Promise<BodyMeasures | null>;
   /** A measure between picked keys (6.3), in base units. */
   measure(kind: MeasureKind, targets: (Key | PickTarget)[]): Promise<Measured>;
-  /** The keys a stored record lands on in the shown evaluation (9.6). */
-  resolve(record: EntityRecord, scope: ResolveScope): Promise<Resolved>;
+  /**
+   * The keys a stored record lands on in the shown evaluation (9.6); in an
+   * assembly, also each as the instance it lies in shows it (its index and
+   * its key in that instance's definition).
+   */
+  resolve(record: EntityRecord, scope: ResolveScope): Promise<Resolved & { instances?: { index: number; key: Key }[] }>;
   /** The bodies of a part just before a feature in the kept evaluation, and where `records` land there; absent where the client cannot list them. */
   bodiesBefore?(scope: BeforeScope, records?: EntityRecord[], options?: { picks?: boolean }): Promise<BodiesBefore>;
   /** The bodies of the build a derive copies from, to choose among; absent where the client cannot list them. */
@@ -94,6 +99,8 @@ export interface AppServiceClient extends Evaluator, PickClient {
   externalCurves(key: Key, mode: 'project' | 'intersect', frame: FrameDisplay): Promise<ExternalCandidates>;
   /** The faces an edge or vertex of the shown evaluation lies on. */
   neighbours?(key: Key): Promise<Key[]>;
+  /** The modelled thread a shown face or edge lies on: a face of it, its axis and its reach; absent where the client cannot find one. */
+  threadAt?(key: Key): Promise<ThreadAt | null>;
   /** Attached frames of an assembly where its instances stand (not where a panel's preview solved them); absent where the client cannot resolve them. */
   assemblyFrames?(assembly: string, frames: unknown[]): Promise<(Placement | null)[]>;
   /** Re-captures contexts of a document (12.4) apart from the shown evaluation. */
