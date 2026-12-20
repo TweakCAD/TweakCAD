@@ -6,6 +6,7 @@ import {
   isReservedWord,
   renameInExpression,
   RESERVED_WORDS,
+  textNames,
   type ExpressionJson,
   type ExprRef,
 } from './expression';
@@ -98,6 +99,12 @@ describe('refs', () => {
   it('lists the names the text uses', () => {
     const compiled = compileExpression(expr('b + a * b.x + sin(1 deg) + pi', { a: WIDTH, b: D7 }));
     expect(expressionNames(compiled)).toEqual(['b', 'a']);
+  });
+
+  it('lists the names unbound text uses, units and functions left out, and throws on text that does not parse', () => {
+    expect(textNames('b + a * b.x + sin(1 deg) + 10 mm + pi + nothing')).toEqual(['b', 'a', 'nothing']);
+    expect(textNames('2 mm')).toEqual([]);
+    expectError('syntax', () => textNames('width +'));
   });
 
   it('holds every reserved word of the grammar', () => {
