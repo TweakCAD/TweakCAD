@@ -482,7 +482,10 @@ describe('core.boolean', () => {
     const g = box(missing, 2, 2, 2);
     const h = box(missing, 2, 2, 2, { at: [1, 0, 0] });
     boolean(missing, 'join', bodyRef(missing, g), [bodyRef(missing, h)]);
-    expect(run(missing, suppress(h)).pauses[0]?.message).toContain('gone');
+    expect(run(missing, suppress(h)).pauses[0]?.message).toBe(
+      '1 of its 1 tool bodies is gone; pick it again or remove it',
+    );
+    expect(run(missing, suppress(g)).pauses[0]?.message).toBe('the target body is gone; pick it again');
   });
 });
 
