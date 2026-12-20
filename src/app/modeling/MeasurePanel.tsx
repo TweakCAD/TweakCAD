@@ -20,10 +20,8 @@ import { report, type PanelProps } from '../AppShell';
 import { consoleLog } from '../console';
 import { useDocument, useSlice } from '../hooks';
 import { sameItem } from '../selection';
-import type { AppServices } from '../services';
 import { activePart } from './commands';
 import {
-  bodyReadings,
   formatReading,
   KIND_LABELS,
   type BodyReading,
@@ -31,11 +29,11 @@ import {
   type KeyItem,
   measuredItems,
   measuredValues,
-  measuresFor,
   measureSelections,
+  readSelection,
   removeMeasured,
-  UNITS,
   type Reading,
+  type SelectionReadings,
 } from './measure';
 import { ErrorLine, PanelCard, styles } from './panelKit';
 import { kindOf, labelOf } from './picks';
@@ -44,33 +42,8 @@ import type { Picking } from '../appState';
 import { useReadOnly } from '../storage/preview';
 import { H } from '../theme/hues';
 
-/** What one group of keys reads: each measure that applies, and for one body its surface, centre and size. */
-async function readingsOf(
-  services: AppServices,
-  keys: readonly KeyItem[],
-  kinds: readonly string[],
-): Promise<{ list: Reading[]; body: BodyReading[] }> {
-  const list: Reading[] = [];
-  for (const kind of measuresFor(kinds)) {
-    const m = await services.client.measure(
-      kind,
-      keys.map((k) => (k.instance ? { key: k.key, instance: k.instance } : k.key)),
-    );
-    if ('value' in m) list.push({ kind, label: KIND_LABELS[kind], value: m.value, unit: UNITS[kind] });
-  }
-  // A body's centre and size read in its part's frame, so an instance's are left out.
-  const one =
-    keys.length === 1 && kinds[0] === 'body' && !keys[0]?.instance
-      ? await services.client.bodyMeasures?.((keys[0] as KeyItem).key)
-      : null;
-  return { list, body: one ? bodyReadings(one) : [] };
-}
-
-interface Readings {
+interface Readings extends SelectionReadings {
   key: string;
-  /** Each selection's own readings, then the results between the two. */
-  own: { list: Reading[]; body: BodyReading[] }[];
-  results: Reading[];
 }
 
 /** Kinds measured only between two selections, which need no word on their own. */
@@ -104,15 +77,11 @@ export function MeasurePanel({ services, viewport, close }: PanelProps) {
   useEffect(() => {
     let cancelled = false;
     const kinds = keys.map((k) => kindOf(display, k) ?? '');
-    void (async () => {
-      // Two selections read on their own and between them; more (from the browser) read together.
-      const own =
-        keys.length <= 2
-          ? await Promise.all(keys.map((k, i) => readingsOf(services, [k], [kinds[i] as string])))
-          : [await readingsOf(services, keys, kinds)];
-      const results = keys.length === 2 ? (await readingsOf(services, keys, kinds)).list : [];
-      if (!cancelled) setReadings({ key: selectionKey, own, results });
-    })();
+    void readSelection(services.client, keys, kinds).then((read) => {
+      if (cancelled) return;
+      if (read.failed) consoleLog('error', `${read.failed.message}: ${read.failed.detail}`, 'measure');
+      setReadings({ key: selectionKey, ...read });
+    });
     return () => {
       cancelled = true;
     };
@@ -220,7 +189,7 @@ export function MeasurePanel({ services, viewport, close }: PanelProps) {
             <div style={styles.section}>
               <div style={styles.sectionLabel}>Results</div>
               {!current && <div style={styles.emptyHint}>Measuring</div>}
-              {current && current.results.length === 0 && (
+              {current && !current.failed && current.results.length === 0 && (
                 <div style={styles.emptyHint}>Nothing to measure between these</div>
               )}
               {current && readingRows(current.results, keys)}
@@ -231,12 +200,12 @@ export function MeasurePanel({ services, viewport, close }: PanelProps) {
         <div style={styles.section}>
           <div style={styles.sectionLabel}>Selection ({keys.length})</div>
           {current && readingRows(current.own[0]?.list ?? [], keys)}
-          {current && (current.own[0]?.list.length ?? 0) === 0 && (
+          {current && !current.failed && (current.own[0]?.list.length ?? 0) === 0 && (
             <div style={styles.emptyHint}>Nothing to measure in this selection</div>
           )}
         </div>
       )}
-      <ErrorLine message={error} />
+      <ErrorLine message={error ?? current?.failed?.message ?? null} />
       <div style={{ ...styles.actions, justifyContent: 'flex-start' }}>
         <button
           type="button"

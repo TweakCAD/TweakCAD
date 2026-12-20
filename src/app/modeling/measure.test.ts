@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sameItem, type SelectionItem } from '../selection';
-import { measuredItems, measureSelections } from './measure';
+import { measuredItems, measureSelections, readSelection } from './measure';
 
 describe('Measure selections', () => {
   const same = (a: number, b: number) => a === b;
@@ -30,5 +30,22 @@ describe('Measure in an assembly', () => {
     const first = held.slice(0, 1);
     expect(measureSelections(first, { key: 4, instance: inst(1) }, sameItem)).toEqual(held);
     expect(measureSelections(held, { key: 4, instance: inst(0) }, sameItem)).toEqual([{ key: 4, instance: inst(1) }]);
+  });
+});
+
+describe('Reading a selection', () => {
+  const area = { value: 12, quantity: 'area' };
+  it('reads each selection, and settles with a message rather than waiting when a call fails', async () => {
+    const answering = { measure: (kind: string) => Promise.resolve(kind === 'area' ? area : { pause: 'no radius' }) };
+    expect(await readSelection(answering, [{ key: 4 }], ['face'])).toEqual({
+      own: [{ list: [{ kind: 'area', label: 'Area', value: 12, unit: 'mm²' }], body: [] }],
+      results: [],
+    });
+    const failing = { measure: () => Promise.reject(new Error('No exact data')) };
+    expect(await readSelection(failing, [{ key: 4 }, { key: 5 }], ['face', 'edge'])).toEqual({
+      own: [],
+      results: [],
+      failed: { message: 'The selection could not be measured', detail: 'No exact data' },
+    });
   });
 });
