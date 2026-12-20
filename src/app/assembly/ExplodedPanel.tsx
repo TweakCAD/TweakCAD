@@ -169,7 +169,7 @@ export function ExplodedPanel(props: PanelProps) {
         <Plus size={12} /> Add step
       </button>
       <ErrorLine message={panel.error} />
-      <Actions onCancel={close} onOk={panel.confirm} />
+      <Actions onCancel={close} onOk={panel.confirm} blocked={panel.blocked} />
     </PanelCard>
   );
 }

@@ -44,6 +44,8 @@ export interface AssemblyPanel<F> {
   update(patch: Partial<F> | ((f: F) => Partial<F>)): void;
   error: string | null;
   setError(message: string | null): void;
+  /** Why OK cannot write the form as it stands (a pick still to make, two ends on one instance), or null; OK's tooltip. */
+  blocked: string | null;
   busy: boolean;
   confirm(): void;
 }
@@ -74,6 +76,7 @@ export function useAssemblyPanel<F>(
 
   const [form, setForm] = useState<F | null>(() => setup?.form ?? null);
   const [error, setError] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const latest = useRef(form);
   useLayoutEffect(() => {
@@ -94,6 +97,8 @@ export function useAssemblyPanel<F>(
   useEffect(() => {
     if (!setup || form === null || committing.current) return;
     const built = spec.build(editor, setup.assembly, form);
+    // OK is disabled at once, its tooltip saying why: a refusal below a long panel's fold would read as an OK that does nothing.
+    setBlocked(built.ok ? null : built.message);
     if (!built.ok) scheduler.setPreview(null);
     const timer = setTimeout(() => {
       if (committing.current) return;
@@ -150,5 +155,5 @@ export function useAssemblyPanel<F>(
   }, [setup, editor, close, busy]);
 
   if (!setup || form === null) return null;
-  return { assembly: setup.assembly, form, update, error, setError, busy, confirm };
+  return { assembly: setup.assembly, form, update, error, setError, blocked, busy, confirm };
 }

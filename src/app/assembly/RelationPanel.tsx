@@ -110,7 +110,7 @@ export function RelationPanel(props: PanelProps) {
         }}
       />
       <ErrorLine message={panel.error} />
-      <Actions onCancel={close} onOk={panel.confirm} />
+      <Actions onCancel={close} onOk={panel.confirm} blocked={panel.blocked} />
     </PanelCard>
   );
 }

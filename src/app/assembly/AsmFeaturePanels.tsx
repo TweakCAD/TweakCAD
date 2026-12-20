@@ -260,7 +260,7 @@ export function AsmPatternPanel(props: PanelProps) {
         </>
       )}
       <ErrorLine message={panel.error} />
-      <Actions onCancel={close} onOk={panel.confirm} />
+      <Actions onCancel={close} onOk={panel.confirm} blocked={panel.blocked} />
     </PanelCard>
   );
 }
@@ -377,7 +377,7 @@ export function AsmMirrorPanel(props: PanelProps) {
         onChange={(hand) => panel.update({ hand })}
       />
       <ErrorLine message={panel.error} />
-      <Actions onCancel={close} onOk={panel.confirm} />
+      <Actions onCancel={close} onOk={panel.confirm} blocked={panel.blocked} />
     </PanelCard>
   );
 }
@@ -462,7 +462,7 @@ export function AsmReplicatePanel(props: PanelProps) {
       />
       <Note message={hint} />
       <ErrorLine message={panel.error} />
-      <Actions onCancel={close} onOk={panel.confirm} />
+      <Actions onCancel={close} onOk={panel.confirm} blocked={panel.blocked} />
     </PanelCard>
   );
 }

@@ -192,9 +192,26 @@ export function componentAt(doc: Json, display: Display | null, assembly: string
   };
 }
 
-/** Whether two joint ends are the same component. */
-const sameComponent = (a: JointEnd, b: JointEnd) =>
-  a.mode === 'instance' && b.mode === 'instance' && canonicalize(a.instance) === canonicalize(b.instance);
+/** Whether two joint ends lie on the same instance: picks on one shown instance, or the same component. */
+export const sameInstance = (a: JointEnd, b: JointEnd): boolean =>
+  (a.index !== null && a.index === b.index) ||
+  (a.mode === 'instance' && b.mode === 'instance' && canonicalize(a.instance) === canonicalize(b.instance));
+
+/**
+ * Why a pick cannot be the form's `slot` end: it lies on the instance the
+ * other end lies on, which a joint cannot join to itself; null when it can.
+ * `label` names the instance picked.
+ */
+export function pickRefusal(
+  form: Pick<JointForm, 'first' | 'second'>,
+  slot: 'first' | 'second',
+  end: JointEnd,
+  label: string,
+): string | null {
+  const other = slot === 'first' ? form.second : form.first;
+  if (!other || !sameInstance(end, other)) return null;
+  return `${label} is already ${slot === 'first' ? 'Component 2' : 'Component 1'}: click another component`;
+}
 
 /** Whether a form joins whole components: a rigid joint as built. */
 export const joinsComponents = (form: Pick<JointForm, 'kind' | 'asBuilt'>): boolean =>
@@ -917,8 +934,7 @@ export function jointCommands(
 ): { ok: true; commands: EditorCommand[]; joint: string } | { ok: false; message: string } {
   if (!form.first) return { ok: false, message: 'Click where the first instance joins' };
   if (!form.second) return { ok: false, message: 'Click where the second instance joins' };
-  if ((form.first.index !== null && form.first.index === form.second.index) || sameComponent(form.first, form.second))
-    return { ok: false, message: 'The two ends lie on the same instance' };
+  if (sameInstance(form.first, form.second)) return { ok: false, message: 'The two ends lie on the same instance' };
   // Each field is an expression over the parameters in scope; one with no unit takes the field's.
   const bind = (label: string, text: string, quantity: 'length' | 'angle') => {
     const scope = { part: assembly, feature: '' };

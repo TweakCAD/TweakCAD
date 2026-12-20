@@ -13,7 +13,7 @@
  * on an existing joint (Edit Joint), it reads the joint back and rewrites
  * what changed.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link2 } from 'lucide-react';
 import type { PanelProps } from '../AppShell';
 import { useClicks, usePicking } from '../modeling/usePanel';
@@ -56,6 +56,7 @@ import {
   jointCommands,
   jointEnd,
   newJointForm,
+  pickRefusal,
   readJoint,
   type JointEnd,
   type JointForm,
@@ -108,6 +109,11 @@ export function JointPanel(props: PanelProps) {
   // An edited joint has both ends: a click replaces the first until another end is armed.
   const [armed, setArmed] = useState<'first' | 'second'>('first');
   const [hint, setHint] = useState<string | null>(null);
+  // The form as it stands when a pick resolves, which may be after later renders.
+  const latestForm = useRef(panel?.form);
+  useLayoutEffect(() => {
+    latestForm.current = panel?.form;
+  });
   const whole = !!panel && joinsComponents(panel.form);
   usePicking(services, { kinds: ['face', 'edge', 'vertex', 'standard'], standardPlanes: !whole });
 
@@ -124,6 +130,12 @@ export function JointPanel(props: PanelProps) {
     void picked.then((end) => {
       if ('problem' in end) {
         setHint(end.problem);
+        return;
+      }
+      // A joint joins two instances: a pick on the instance the other end lies on is refused, as the other end names it.
+      const refused = latestForm.current ? pickRefusal(latestForm.current, slot, end, label) : null;
+      if (refused) {
+        setHint(refused);
         return;
       }
       setHint(null);
@@ -319,7 +331,7 @@ export function JointPanel(props: PanelProps) {
         </div>
       )}
       <ErrorLine message={panel.error} />
-      <Actions onCancel={close} onOk={panel.confirm} />
+      <Actions onCancel={close} onOk={panel.confirm} blocked={panel.blocked} />
     </PanelCard>
   );
 }

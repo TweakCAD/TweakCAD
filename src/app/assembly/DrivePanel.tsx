@@ -175,7 +175,7 @@ export function DrivePanel(props: PanelProps) {
       ))}
       <Note message={outcome.note} />
       <ErrorLine message={panel.error ?? outcome.refusal} />
-      <Actions onCancel={close} onOk={panel.confirm} />
+      <Actions onCancel={close} onOk={panel.confirm} blocked={panel.blocked} />
     </PanelCard>
   );
 }

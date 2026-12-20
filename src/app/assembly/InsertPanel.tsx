@@ -141,7 +141,7 @@ export function InsertPanel(props: PanelProps) {
       />
       <Check label="Ground it" checked={form.grounded} onChange={(grounded) => panel.update({ grounded })} />
       <ErrorLine message={panel.error} />
-      <Actions onCancel={close} onOk={panel.confirm} />
+      <Actions onCancel={close} onOk={panel.confirm} blocked={panel.blocked} />
     </PanelCard>
   );
 }
