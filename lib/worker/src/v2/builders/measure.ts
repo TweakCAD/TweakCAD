@@ -165,8 +165,9 @@ function sketchLength(op: Extract<Operand, { kind: 'curve' }>): number {
  */
 function edgeDirection(ctx: On, e: NamedEntity, state: NamedState): V3 {
   const { adapter } = ctx.ev;
-  const geometry = adapter.edgeGeometry(e.key);
-  if (geometry.curve.kind !== 'line') throw new FeaturePause('an angle is measured on straight edges');
+  // A freeform curve has no exact data to read; its kind alone says it is not straight.
+  if (adapter.measures(e.key).curve !== 'line' || adapter.edgeGeometry(e.key).curve.kind !== 'line')
+    throw new FeaturePause('an angle is measured on straight edges');
   const ends = adapter.topology(e.body).edges.find((x) => x.edge === e.key)?.ends ?? [];
   const named = ends.map((v) => {
     const ladder = state.get(v)?.ladder ?? [];
@@ -283,11 +284,13 @@ export function measureOperands(ctx: On, kind: string, ops: readonly Operand[]):
       const [op] = ops;
       if (ops.length !== 1 || !op) throw new FeaturePause('a radius is measured on one reference');
       if (op.kind === 'curve') return sketchRadius(op);
-      if (op.kind === 'entity' && op.entity.kind === 'edge') {
+      // Only a circle, cylinder or sphere has a radius: the kind is read first, as a freeform one has no exact data.
+      if (op.kind === 'entity' && op.entity.kind === 'edge' && adapter.measures(op.entity.key).curve === 'circle') {
         const curve = adapter.edgeGeometry(op.entity.key).curve;
         if (curve.kind === 'circle') return curve.radius;
       }
-      if (op.kind === 'entity' && op.entity.kind === 'face') {
+      const round = op.kind === 'entity' && op.entity.kind === 'face' ? adapter.measures(op.entity.key).surface : '';
+      if (op.kind === 'entity' && (round === 'cylinder' || round === 'sphere')) {
         const surface = adapter.faceGeometry(op.entity.key).surface;
         if ((surface.kind === 'cylinder' || surface.kind === 'sphere') && surface.radii[0] !== undefined)
           return surface.radii[0];

@@ -143,8 +143,16 @@ import type {
 } from './types';
 import { ProgressClock } from './progressClock';
 
-/** The display deflection, as fine as the app has always shown. */
-const DISPLAY = { linearDeflection: 0.05, angularDeflection: 0.1 };
+/**
+ * The display deflection, which exports use too: the kernel keeps a shape's
+ * triangulation and meshes it again only for a finer chord. The chord sets
+ * how round a large surface is drawn; the angle only matters for a small one,
+ * where 0.2 rad gives a circle 32 sides. The kernel's mesher halves a step
+ * that misses the angle, so a surface curved both ways (a torus, a coil's
+ * tube) comes out up to twice as fine as asked in each direction: at 0.1 rad
+ * a coil of five turns would take 200,000 triangles and seconds to mesh.
+ */
+const DISPLAY = { linearDeflection: 0.05, angularDeflection: 0.2 };
 
 /**
  * Two planar faces an import made that meet within this angle are facets of

@@ -902,6 +902,61 @@ describe('measures', { timeout: 60_000 }, () => {
     });
   });
 
+  it("measures a coil's freeform tube: its area and distances, and no radius or angle, without failing", () => {
+    // A round section 3 mm across on a helix of 20 mm, 5 turns in 20 mm up the part's z.
+    const d = new DocBuilder();
+    d.feature('core.coil', {
+      axis: {
+        through: {
+          point: { of: { ref: { standard: { name: 'origin' } } } },
+          direction: { normal: { ref: { standard: { name: 'xy' } }, reversed: d.val('false') } },
+        },
+      },
+      diameter: d.val('20 mm'),
+      advance: { turns: { t: d.val('5') } },
+      height: d.val('20 mm'),
+      section: { shape: { kind: d.val('"round"'), size: d.val('3 mm') } },
+      operation: { op: d.val('"new"'), targets: { all: {} }, keepTools: d.val('false') },
+    });
+    const own = new EvaluationService(k, gcs);
+    try {
+      const display = own.evaluate(d.document());
+      expect(display.pauses).toEqual([]);
+      const def = display.parts[d.partId]!;
+      const tube = raycast(display, def, [50, 0, 8], [-1, 0, 0])!.key;
+      expect(own.properties(tube)?.measures.surface).toBe('freeform');
+      const area = own.measure('area', [tube]);
+      expect('value' in area && area.value).toBeGreaterThan(0);
+      expect(own.measure('radius', [tube])).toEqual({
+        pause: 'a radius is measured on one circle, arc, cylinder or sphere',
+      });
+      const body = display.entities[tube]!.body!;
+      expect('value' in own.measure('volume', [body])).toBe(true);
+      const end = own
+        .entities(display.entities.filter((e) => e?.kind === 'face' && e.body === body).map((e) => e.key))
+        .map((e) => e.key)
+        .find((key) => own.properties(key)?.measures.surface === 'plane')!;
+      const between = own.measure('distance', [tube, end]);
+      expect('value' in between && between.value).toBe(0);
+      expect(own.measure('angle', [tube, end])).toEqual({
+        pause: 'an angle is measured between lines, axes and planar faces',
+      });
+      // The tube's seam is a freeform curve: a length, and no radius or angle.
+      const seam = own
+        .entities(display.entities.filter((e) => e?.kind === 'edge' && e.body === body).map((e) => e.key))
+        .map((e) => e.key)
+        .find((key) => own.properties(key)?.measures.curve === 'freeform');
+      expect(seam).toBeDefined();
+      expect('value' in own.measure('length', [seam!])).toBe(true);
+      expect(own.measure('radius', [seam!])).toEqual({
+        pause: 'a radius is measured on one circle, arc, cylinder or sphere',
+      });
+      expect(own.measure('angle', [seam!, end])).toEqual({ pause: 'an angle is measured on straight edges' });
+    } finally {
+      own.release();
+    }
+  });
+
   it('gives the curves a plane cuts from a body, and keeps no kernel shape for them', () => {
     const { d, doc } = plate();
     const display = service.evaluate(doc);
@@ -1056,6 +1111,31 @@ describe('exports', { timeout: 60_000 }, () => {
         expect(written.min[1]).toBeCloseTo(-model.max[2], 3);
         expect(written.max[1]).toBeCloseTo(-model.min[2], 3);
         expect(written.min[0]).toBeCloseTo(model.min[0], 3);
+      }
+    } finally {
+      own.release();
+    }
+  });
+
+  it('reads its own STL export back where the body was, as its STEP export', () => {
+    // A 10 x 20 block, 30 mm up the model's Y, off the origin on every axis.
+    const d = new DocBuilder();
+    const s = d.sketch('xz', (x) => x.rect(2, 3, 10, 20));
+    d.extrude({ sketch: s.feature, profiles: [s.region([5, 5])], sides: [{ distance: '30 mm' }] });
+    const doc = d.document();
+    const own = new EvaluationService(k, gcs);
+    try {
+      const display = own.evaluate(doc);
+      const part = (doc.parts as Json[])[0]!.id as string;
+      const model = boundsOf(display.definitions[display.parts[part]!]!.bodies[0]!.mesh.positions);
+      for (const format of ['stl', 'step'] as const) {
+        const shape = own.importFile(own.exportFile(format, { part }), format, `block.${format}`);
+        const row = shape.assets[shape.stored.asset]!;
+        const stored = k.fromBREP(atob(row.data.inline.base64));
+        const b = k.getBoundingBox(stored);
+        k.release(stored);
+        expect([b.xmin, b.ymin, b.zmin]).toEqual(model.min.map((v) => expect.closeTo(v, 3)));
+        expect([b.xmax, b.ymax, b.zmax]).toEqual(model.max.map((v) => expect.closeTo(v, 3)));
       }
     } finally {
       own.release();

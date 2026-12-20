@@ -309,6 +309,35 @@ describe('pattern of extrudes and revolves', () => {
     expect(keysOf(ev, floorAt(ev, d, 25, 8))).toEqual([slot(1)]);
   });
 
+  it('joins the copy of a boss stacked on another boss through the copy of that one, as the features apply in order', () => {
+    /** A 4 × 4 boss at (x, 18), 3 tall, from z = 5 on the plate, and one more on top of it that meets only it. */
+    const stacked = (d: DocBuilder, x: number): string[] =>
+      [5, 8].map((z) => {
+        const s = d.sketch('xy', (y) => y.rect(x, 18, 4, 4), z);
+        return d.extrude({
+          sketch: s.feature,
+          profiles: [s.region([x + 1, 19])],
+          sides: [{ distance: '3 mm' }],
+          op: 'join',
+        });
+      });
+    const mirrored = new DocBuilder();
+    const s = mirrored.sketch('xy', (x) => x.rect(-40, 0, 80, 40));
+    mirrored.extrude({ sketch: s.feature, profiles: [s.region([1, 1])], sides: [{ distance: '5 mm' }] });
+    mirror(mirrored, stacked(mirrored, 20), 'yz');
+    const patterned = new DocBuilder();
+    plate(patterned);
+    pattern(patterned, stacked(patterned, 8), linear(row(patterned, 'x', 3, '15 mm')));
+    for (const [d, copies] of [
+      [mirrored, 2],
+      [patterned, 3],
+    ] as const) {
+      const ev = build(d);
+      expect(bodies(ev, d)).toHaveLength(1);
+      expect(volume(ev, d)).toBeCloseTo(80 * 40 * 5 + copies * 2 * 16 * 3, 6);
+    }
+  });
+
   it('patterns a pocket and a hole together, each copy cutting', () => {
     const d = new DocBuilder();
     plate(d);

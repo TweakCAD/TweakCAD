@@ -106,7 +106,7 @@ interface AppBarProps {
   onImportSketchSvg?: (() => void) | undefined;
   /** Save to the doc's sticky storage (disk path or cloud). */
   onSave?: (() => void) | undefined;
-  /** Save a copy to disk under a new name. */
+  /** Save to disk under a new name, which Save writes to from then on. */
   onSaveAs?: (() => void) | undefined;
   /** Export the current document to a downloadable geometry format. */
   onExport?: ((format: 'stl' | 'step' | 'brep' | '3mf') => void) | undefined;

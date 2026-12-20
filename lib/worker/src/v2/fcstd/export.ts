@@ -706,7 +706,9 @@ class PartWriter {
     out.linkSub('ReferenceAxis', link.object, 'sub' in link ? [link.sub as string] : ['']);
     out.bool('Reversed', link.reversed);
     out.vector('Base', line.point);
-    out.vector('Axis', line.direction);
+    // FreeCAD keeps the reference's own direction in Axis and turns the other way round it by Reversed.
+    const [x, y, z] = line.direction;
+    out.vector('Axis', link.reversed ? [-x, -y, -z] : line.direction);
     const first = sides[0] as Json;
     if ('full' in first) {
       out.angle('Angle', 360);
@@ -968,7 +970,7 @@ class PartWriter {
         .filter((s) => s.kind === 'face')
         .map((s, i) => [s.key, i]),
     );
-    const edges = targetEdges(ctx, [{ targets: set.targets as Json, size: 0, chain: true }]).get(shape) ?? [];
+    const edges = targetEdges(ctx, [{ targets: set.targets as Json, size: 0, chain: true }]).groups.get(shape) ?? [];
     const flips = new Set(
       edges.map((e) => {
         const faces =

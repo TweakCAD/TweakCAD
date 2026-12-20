@@ -542,6 +542,39 @@ describe('fillet pauses', () => {
     expect(volumeOf(ev, d)).toBeCloseTo(1000, 6);
   });
 
+  it('builds on the edges that remain when some are gone, and warns how many are gone', () => {
+    const boss = (d: DocBuilder) => {
+      const s = d.sketch('xy', (x) => x.rect(2, 2, 4, 4), 5);
+      d.extrude({ sketch: s.feature, profiles: [s.region([3, 3])], sides: [{ distance: '3 mm' }], op: 'join' });
+    };
+    const d0 = block();
+    boss(d0);
+    const ev0 = build(d0);
+    const gone = [pick(ev0, d0, edgeAt(ev0, d0, [4, 2, 8])), pick(ev0, d0, edgeAt(ev0, d0, [4, 6, 8]))];
+    const p = blockPicks();
+
+    const filleted = block();
+    const f = fillet(filleted, [...gone, p.topFront]);
+    const ev = evaluate(filleted.document());
+    expect(ev.pauses).toEqual([]);
+    expect(ev.warnings).toEqual([{ feature: f, message: '2 of its 3 edges are gone' }]);
+    expect(volumeOf(ev, filleted)).toBeCloseTo(1000 - 20 * ROUND, 6);
+
+    const chamfered = block();
+    const c = chamfer(chamfered, [gone[0] as EntityRecord, p.topFront], {
+      distance: { d: chamfered.val('1 mm') },
+    });
+    const evc = evaluate(chamfered.document());
+    expect(evc.pauses).toEqual([]);
+    expect(evc.warnings).toEqual([{ feature: c, message: '1 of its 2 edges is gone' }]);
+    expect(volumeOf(evc, chamfered)).toBeCloseTo(1000 - 20 * 0.5, 6);
+
+    // Every edge gone: nothing to build on, so it pauses.
+    const none = block();
+    fillet(none, gone);
+    expect(pauseOf(none).message).toBe('all 2 of its edges are gone');
+  });
+
   it('pauses on an ambiguous target', () => {
     const p = blockPicks();
     const d = block();
