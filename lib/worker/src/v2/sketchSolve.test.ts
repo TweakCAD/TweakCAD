@@ -606,3 +606,76 @@ describe('mirror images', () => {
     expect(r.solved.radii.get(copy)).toBeCloseTo(r.solved.radii.get(id) as number, 9);
   });
 });
+
+describe('a moved dimension keeps the side each distance holds a point on', () => {
+  /** Values for `d` with a part parameter `L` of `length`. */
+  const withL = (s: Json, length: string, param: string) =>
+    new ValueEvaluator({
+      parts: [
+        {
+          timeline: [{ inputs: s }],
+          configurations: [],
+          parameters: [
+            {
+              id: 'tbl_' + 'a'.repeat(26),
+              name: 'P',
+              parameters: [
+                {
+                  id: param,
+                  name: 'L',
+                  type: 'number',
+                  quantity: 'length',
+                  value: { id: 'val_' + 'b'.repeat(26), def: { expr: { text: length, grammar: 1, refs: {} } } },
+                  range: { unbounded: {} },
+                  public: true,
+                  published: false,
+                  description: '',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      assemblies: [],
+    } as never);
+
+  it('rebuilds a rectangle held 3 from the origin with its length L - 6 on the drawn side when L grows a lot', () => {
+    const d = new Draft();
+    const param = 'par_' + 'c'.repeat(26);
+    // The box cavity as solved at L = 60: x 3…57, y -3…-37.
+    const [a, b, c, e] = [d.pt(3, -3), d.pt(57, -3), d.pt(57, -37), d.pt(3, -37)];
+    const top = d.line(a, b);
+    const right = d.line(b, c);
+    const bottom = d.line(c, e);
+    const left = d.line(e, a);
+    d.is('horizontal', { of: C2(top) });
+    d.is('vertical', { of: C2(right) });
+    d.is('horizontal', { of: C2(bottom) });
+    d.is('vertical', { of: C2(left) });
+    const length = d.dim('distance', { a: P2(a), b: P2(b) }, 'L - 6 mm');
+    const solved = new Map([
+      [length, 54],
+      [d.dim('distance', { a: P2(e), b: P2(a) }, '34 mm'), 34],
+      [d.dim('distance', { a: { sketchStandard: { name: 'origin' } }, b: C2(left) }, '3 mm'), 3],
+      [d.dim('distance', { a: { sketchStandard: { name: 'origin' } }, b: C2(top) }, '3 mm'), 3],
+    ]);
+    const s = d.inputs();
+    for (const k of s.constraints as Json[]) {
+      if (solved.has(k.id as string)) k.solved = solved.get(k.id as string);
+      if (k.id === length)
+        ((k.value as Json).def as Json).expr = {
+          text: 'L - 6 mm',
+          grammar: 1,
+          refs: { L: { parameter: { id: param } } },
+        };
+    }
+    for (const L of [64, 75, 80, 100, 400]) {
+      const r = solveSketchPositions(s, withL(s, `${L} mm`, param), gcs);
+      expect(r.folded).toBe(false);
+      expect(r.points.get(a)?.x).toBeCloseTo(3, 9);
+      expect(r.points.get(a)?.y).toBeCloseTo(-3, 9);
+      expect(r.points.get(b)?.x).toBeCloseTo(L - 3, 9);
+      expect(r.points.get(c)?.y).toBeCloseTo(-37, 9);
+    }
+  });
+});

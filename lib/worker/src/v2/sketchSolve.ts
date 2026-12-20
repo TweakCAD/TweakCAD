@@ -557,7 +557,7 @@ export function solveSketchPositions(
     return solveAt(inputs, values, gcs, externals);
   const overrides = (t: number) => new Map(moved.map((m) => [m.id, m.from + (m.to - m.from) * t]));
   let state = inputs;
-  let shape = arrangementOf(inputs, values);
+  let shape = arrangementOf(inputs, values, externals);
   let reached = 0;
   let step = 1;
   for (;;) {
@@ -569,7 +569,7 @@ export function solveSketchPositions(
       if (!(e instanceof SketchSolvePause)) throw e;
     }
     const after = solved && placed(state, solved);
-    const kept = after && arrangementOf(after, values);
+    const kept = after && arrangementOf(after, values, externals);
     if (solved && after && kept && arrangementKept(shape, kept)) {
       if (next === 1) return solved;
       [state, shape, reached, step] = [after, kept, next, step * 2];
