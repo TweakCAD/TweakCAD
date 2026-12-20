@@ -15,7 +15,7 @@ import { assemblyDisplay, inContextOf, instanceIndex, partsBeside, shownOf } fro
 import { STANDARD_PLANES, clearSelection, select, setHover } from '../selection';
 import type { OriginItem } from '../attributes';
 import { ALL_PICKS } from './ModelScene';
-import { panelFaults } from './faults';
+import { faultsShown } from './faults';
 import { Viewport, viewAlong, type HeldPick } from './Viewport';
 import { SelectOther } from './SelectOther';
 import { labelOf } from '../modeling/picks';
@@ -187,13 +187,13 @@ export function ViewportView({ services, onViewport, children }: ViewportViewPro
     viewport?.endHold();
   };
 
-  // Where the feature a panel previews could not build (a fillet's failing edges) is drawn red.
+  // Where a feature could not build (a fillet's failing edges) is drawn red: the previewed feature's while a panel is open, every paused feature's otherwise.
   useEffect(() => {
     if (!viewport) return;
     const apply = () => {
       const { display, candidate } = services.display.getState();
       viewport.model.setFaults(
-        panelFaults(display, candidate, services.app.getState().panel, services.editor.document),
+        faultsShown(display, candidate, services.app.getState().panel, services.editor.document),
       );
       viewport.requestRender();
     };
