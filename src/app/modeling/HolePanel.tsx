@@ -40,7 +40,7 @@ import {
   type HolePosition,
 } from './hole';
 import { HoleDimensions } from './holeDimensions';
-import { distanceFrom, edgeLineOf, footOn, shownAt, type EdgeLine } from './holeEdges';
+import { distanceFrom, edgeLineOf, footOn, positionFields, shownAt, type EdgeLine } from './holeEdges';
 import { fromFrame, SNAP_PIXELS, snapOnFace } from './holeSnap';
 import { sameReference } from './feature';
 import {
@@ -230,6 +230,8 @@ export function HolePanel(props: PanelProps) {
     panel?.form.face?.reference ?? null,
     (panel?.form.positions ?? []).filter((p) => (p.from ?? []).length > 0),
   ]);
+  // The line of the edge each position measured from one edge is measured from, null where the display does not show it.
+  const [singleLines, setSingleLines] = useState<Record<string, EdgeLine | null>>({});
   useEffect(() => {
     let run = 0;
     const draw = async () => {
@@ -237,15 +239,18 @@ export function HolePanel(props: PanelProps) {
       const positions = panel?.latest.current.positions ?? [];
       const face = positions.some((p) => (p.from ?? []).length > 0) ? await shownFace() : null;
       const segments: [Vec3, Vec3][] = [];
+      const single: Record<string, EdgeLine | null> = {};
       for (const p of face ? positions : []) {
         if (!face || (p.from ?? []).length === 0) continue;
         const lines = await edgeLines(face, p);
+        if (lines.length === 1) single[p.id] = lines[0] ?? null;
         const uv = shownAt(p, lines, lengthOf());
         if (!uv) continue;
         for (const line of lines)
           if (line) segments.push([fromFrame(face.frame, uv), fromFrame(face.frame, footOn(line, uv))]);
       }
       if (mine !== run) return;
+      setSingleLines(single);
       dimensions.current?.show(segments);
       viewport?.requestRender();
     };
@@ -434,28 +439,34 @@ export function HolePanel(props: PanelProps) {
               ) : p.kept ? (
                 <span style={{ ...styles.unit, flex: 1 }}>Linked point</span>
               ) : (
-                <>
-                  <span style={styles.unit} title={titles.x}>
-                    X
-                  </span>
-                  <input
-                    aria-label={`Position ${i + 1} x`}
-                    title={titles.x}
-                    style={{ ...styles.input, width: 70, height: 24 }}
-                    value={p.x}
-                    onChange={(e) => setPosition(i, { x: e.target.value })}
-                  />
-                  <span style={styles.unit} title={titles.y}>
-                    Y
-                  </span>
-                  <input
-                    aria-label={`Position ${i + 1} y`}
-                    title={titles.y}
-                    style={{ ...styles.input, width: 70, height: 24 }}
-                    value={p.y}
-                    onChange={(e) => setPosition(i, { y: e.target.value })}
-                  />
-                </>
+                (['x', 'y'] as const).map((axis) => {
+                  const field = positionFields(p, singleLines[p.id] ?? null, lengthOf())[axis];
+                  const title = field.set
+                    ? `Set by its distance from ${p.from?.[0]?.edge.label ?? 'the edge'}`
+                    : titles[axis];
+                  return (
+                    <span key={axis} style={{ display: 'contents' }}>
+                      <span style={styles.unit} title={title}>
+                        {axis.toUpperCase()}
+                      </span>
+                      <input
+                        aria-label={`Position ${i + 1} ${axis}`}
+                        title={title}
+                        readOnly={field.set}
+                        style={{
+                          ...styles.input,
+                          width: 70,
+                          height: 24,
+                          ...(field.set ? { color: T.textMuted, cursor: 'default' } : {}),
+                        }}
+                        value={field.text}
+                        onChange={(e) => {
+                          if (!field.set) setPosition(i, { [axis]: e.target.value });
+                        }}
+                      />
+                    </span>
+                  );
+                })
               )}
               <button
                 type="button"
