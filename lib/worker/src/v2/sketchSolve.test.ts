@@ -585,6 +585,47 @@ describe('mirror images', () => {
     });
   }
 
+  /**
+   * The top of a heart: two arcs meeting at a cusp, the first from the cusp
+   * and the second to it, held as images of each other in the y axis. With
+   * `held`, the cusp is held on the axis already.
+   */
+  function heartTop(held: boolean) {
+    const d = new Draft();
+    const cusp = d.pt(0.2, 9.8);
+    const [c, e] = [d.pt(-10, 0), d.pt(-19.95, -9.85)];
+    const [c2, s2] = [d.pt(10.3, 0.2), d.pt(19.6, -10.1)];
+    const y = { sketchStandard: { name: 'y' } };
+    const left = d.curve('arc', { center: c, start: cusp, end: e });
+    const right = d.curve('arc', { center: c2, start: s2, end: cusp });
+    d.is('pointOnCurve', { point: P2(c), curve: { sketchStandard: { name: 'x' } } });
+    d.dim('distanceX', { a: { sketchStandard: { name: 'origin' } }, b: P2(c) }, '-10 mm');
+    if (held) d.is('pointOnCurve', { point: P2(cusp), curve: y });
+    d.is('symmetric', { a: C2(left), b: C2(right), axis: y });
+    const r = d.solve();
+    return { r, cusp, c, e, c2, s2, right };
+  }
+
+  for (const held of [true, false]) {
+    it(`holds two arcs sharing an end as images of each other, the end ${held ? 'held' : 'put'} on the axis`, () => {
+      const { r, cusp, c, e, c2, s2, right } = heartTop(held);
+      expect(gcs.get_gcs_redundant_constraints()).toEqual([]);
+      expect(gcs.get_gcs_conflicting_constraints()).toEqual([]);
+      // The first arc's radius and its free end's turn; the second follows it.
+      expect(gcs.gcs.dof()).toBe(2);
+      expect(r.at(cusp)[0]).toBeCloseTo(0, 9);
+      expect(r.at(c2)[0]).toBeCloseTo(-r.at(c)[0], 9);
+      expect(r.at(c2)[1]).toBeCloseTo(r.at(c)[1], 9);
+      expect(r.at(s2)[0]).toBeCloseTo(-r.at(e)[0], 9);
+      expect(r.at(s2)[1]).toBeCloseTo(r.at(e)[1], 9);
+      const radius = Math.hypot(r.at(cusp)[0] - r.at(c)[0], r.at(cusp)[1] - r.at(c)[1]);
+      expect(r.solved.radii.get(right) ?? Math.hypot(r.at(s2)[0] - r.at(c2)[0], r.at(s2)[1] - r.at(c2)[1])).toBeCloseTo(
+        radius,
+        9,
+      );
+    });
+  }
+
   it('holds an ellipse mirrored by symmetric points and equal, taking none of its freedom', () => {
     const d = new Draft();
     const { center, majorEnd, id } = ellipse(d, 6, 3);
@@ -604,5 +645,78 @@ describe('mirror images', () => {
     expect(r.at(c2)[0]).toBeCloseTo(20, 9);
     expect(r.at(m2)[0]).toBeCloseTo(14, 9);
     expect(r.solved.radii.get(copy)).toBeCloseTo(r.solved.radii.get(id) as number, 9);
+  });
+});
+
+describe('a moved dimension keeps the side each distance holds a point on', () => {
+  /** Values for `d` with a part parameter `L` of `length`. */
+  const withL = (s: Json, length: string, param: string) =>
+    new ValueEvaluator({
+      parts: [
+        {
+          timeline: [{ inputs: s }],
+          configurations: [],
+          parameters: [
+            {
+              id: 'tbl_' + 'a'.repeat(26),
+              name: 'P',
+              parameters: [
+                {
+                  id: param,
+                  name: 'L',
+                  type: 'number',
+                  quantity: 'length',
+                  value: { id: 'val_' + 'b'.repeat(26), def: { expr: { text: length, grammar: 1, refs: {} } } },
+                  range: { unbounded: {} },
+                  public: true,
+                  published: false,
+                  description: '',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      assemblies: [],
+    } as never);
+
+  it('rebuilds a rectangle held 3 from the origin with its length L - 6 on the drawn side when L grows a lot', () => {
+    const d = new Draft();
+    const param = 'par_' + 'c'.repeat(26);
+    // The box cavity as solved at L = 60: x 3…57, y -3…-37.
+    const [a, b, c, e] = [d.pt(3, -3), d.pt(57, -3), d.pt(57, -37), d.pt(3, -37)];
+    const top = d.line(a, b);
+    const right = d.line(b, c);
+    const bottom = d.line(c, e);
+    const left = d.line(e, a);
+    d.is('horizontal', { of: C2(top) });
+    d.is('vertical', { of: C2(right) });
+    d.is('horizontal', { of: C2(bottom) });
+    d.is('vertical', { of: C2(left) });
+    const length = d.dim('distance', { a: P2(a), b: P2(b) }, 'L - 6 mm');
+    const solved = new Map([
+      [length, 54],
+      [d.dim('distance', { a: P2(e), b: P2(a) }, '34 mm'), 34],
+      [d.dim('distance', { a: { sketchStandard: { name: 'origin' } }, b: C2(left) }, '3 mm'), 3],
+      [d.dim('distance', { a: { sketchStandard: { name: 'origin' } }, b: C2(top) }, '3 mm'), 3],
+    ]);
+    const s = d.inputs();
+    for (const k of s.constraints as Json[]) {
+      if (solved.has(k.id as string)) k.solved = solved.get(k.id as string);
+      if (k.id === length)
+        ((k.value as Json).def as Json).expr = {
+          text: 'L - 6 mm',
+          grammar: 1,
+          refs: { L: { parameter: { id: param } } },
+        };
+    }
+    for (const L of [64, 75, 80, 100, 400]) {
+      const r = solveSketchPositions(s, withL(s, `${L} mm`, param), gcs);
+      expect(r.folded).toBe(false);
+      expect(r.points.get(a)?.x).toBeCloseTo(3, 9);
+      expect(r.points.get(a)?.y).toBeCloseTo(-3, 9);
+      expect(r.points.get(b)?.x).toBeCloseTo(L - 3, 9);
+      expect(r.points.get(c)?.y).toBeCloseTo(-37, 9);
+    }
   });
 });

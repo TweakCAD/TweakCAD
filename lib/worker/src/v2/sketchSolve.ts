@@ -557,7 +557,7 @@ export function solveSketchPositions(
     return solveAt(inputs, values, gcs, externals);
   const overrides = (t: number) => new Map(moved.map((m) => [m.id, m.from + (m.to - m.from) * t]));
   let state = inputs;
-  let shape = arrangementOf(inputs, values);
+  let shape = arrangementOf(inputs, values, externals);
   let reached = 0;
   let step = 1;
   for (;;) {
@@ -569,7 +569,7 @@ export function solveSketchPositions(
       if (!(e instanceof SketchSolvePause)) throw e;
     }
     const after = solved && placed(state, solved);
-    const kept = after && arrangementOf(after, values);
+    const kept = after && arrangementOf(after, values, externals);
     if (solved && after && kept && arrangementKept(shape, kept)) {
       if (next === 1) return solved;
       [state, shape, reached, step] = [after, kept, next, step * 2];
@@ -1281,6 +1281,12 @@ function solveOnce(
           }
         };
         const mirrored = (n: number, a: string, b: string) => {
+          // A point that is its own image lies on the axis, which an end held there already does.
+          if (a === b) {
+            if (!squares.on(a, axis.id))
+              push({ type: 'point_on_line_ppp', id: part(n), p_id: a, lp1_id: ends.l2p1_id, lp2_id: ends.l2p2_id });
+            return;
+          }
           push({ type: 'midpoint_on_line_pppp', id: part(n), l1p1_id: a, l1p2_id: b, ...ends });
           // Points the sketch already holds square to the axis need only their middle on it.
           if (!squares.square(a, b, axis.id))
