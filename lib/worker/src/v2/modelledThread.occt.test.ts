@@ -643,3 +643,45 @@ describe('a left-handed modelled thread', () => {
     expect(volume(ev, d) / (drilled - removes('M6', true, 2.5, 8))).toBeCloseTo(1, 7);
   });
 });
+
+describe('a tapped hole beside a threaded shaft', () => {
+  it(
+    'leaves the shaft under the names it had: the pieces the thread divides its chamfer edge into stay apart',
+    { timeout: 60_000 },
+    () => {
+      /** The names of the faces and edges of the shaft, the body round the axis. */
+      const shaftNames = (ev: Evaluation, d: DocBuilder) => {
+        const part = ev.parts.get(d.partId)!;
+        const [shape] = [...part.shapes].find(([, h]) => k.getBoundingBox(h).xmax < 10) ?? [];
+        return all(ev, d)
+          .filter((e) => e.body === shape && (e.kind === 'face' || e.kind === 'edge'))
+          .map((e) => JSON.stringify([e.kind, e.ladder, e.branch]))
+          .sort();
+      };
+      const threaded = (tapped: boolean) =>
+        threadedShaft(
+          (x) => shaft(x, 4, 30),
+          (x, face, base) => {
+            const end = [...stateOf(base, x).entities.values()].find((e) => {
+              const m = base.adapter.measures(e.key);
+              return e.kind === 'edge' && m.curve === 'circle' && Math.abs((m.center as Vec3)[2] - 30) < 1e-9;
+            });
+            const edge = ref(writeRecord(end as NamedEntity, stateOf(base, x), base.adapter));
+            x.feature('core.chamfer', {
+              sets: [{ size: { distance: { d: x.val('1 mm') } }, targets: makeSet([edge]) }],
+            });
+            x.feature('core.thread', { faces: makeSet([face]), ...spec(x, 'M8', '6g'), length: { full: {} } });
+            const s = x.sketch('xy', (y) => y.rect(30, -15, 30, 30));
+            x.extrude({ sketch: s.feature, profiles: [s.region([31, -14])], sides: [{ distance: '15 mm' }] });
+            if (tapped) hole(x, 15, spec(x, 'M8', '6H'), { at: [[45, 0]], depth: '10 mm' });
+          },
+        );
+      const plain = threaded(false);
+      const tapped = threaded(true);
+      expect(tapped.ev.pauses).toEqual([]);
+      const before = shaftNames(plain.ev, plain.d);
+      expect(before.some((n) => n.includes('"split"'))).toBe(true);
+      expect(shaftNames(tapped.ev, tapped.d)).toEqual(before);
+    },
+  );
+});
