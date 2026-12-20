@@ -6,7 +6,9 @@
 import { OcctError, type EvolutionData, type ShapeHandle } from 'occt-wasm';
 import {
   finest,
+  resolve,
   startFeature,
+  type EntityRecord,
   type BodyOutcome,
   type BuilderReport,
   type NamedEntity,
@@ -16,7 +18,7 @@ import {
   type ShapeTopology,
 } from '@tweakcad/format';
 import { FLAG, FeaturePause, norm, sub, unit, type BuildContext, type Json, type V3 } from './context';
-import { entitiesOf } from './references';
+import { membersOrSelf } from './references';
 
 /** Outward normals closer than this along an edge, in radians, make it smooth. */
 const SMOOTH = 1e-4;
@@ -36,9 +38,38 @@ export function chainOf(ctx: BuildContext, set: Json): boolean {
   return set.chain === undefined || ctx.ev.values.literal(set.chain, FLAG) !== false;
 }
 
-function targetEntities(ctx: BuildContext, ref: Json): readonly NamedEntity[] {
+/** The entities one target names (a selection opened into its members), and the kinds of those that are gone. */
+function targetEntities(ctx: BuildContext, ref: Json): { entities: NamedEntity[]; gone: string[] } {
   if ('inContext' in ref) throw new FeaturePause('a target lies in another part');
-  return entitiesOf(ctx, ref, 'a target');
+  const { part, ev } = ctx;
+  const entities: NamedEntity[] = [];
+  const gone: string[] = [];
+  for (const member of membersOrSelf(ctx, ref)) {
+    const record = member.entity as EntityRecord | undefined;
+    if (!record) throw new FeaturePause('only entity references are built yet as a target');
+    const found = resolve(record, part.state, ev.adapter);
+    if (found.outcome === 'ask') throw new FeaturePause('a target is ambiguous');
+    if (found.outcome === 'gone') {
+      const level = record.id.length > 0 ? (ev.names.get(finest(record.id)) as Json | undefined) : undefined;
+      gone.push(typeof level?.kind === 'string' ? level.kind : 'target');
+    } else entities.push(...found.entities);
+  }
+  return { entities, gone };
+}
+
+/** The edges a blend's target sets stand for, by live shape, and what of the targets is gone. */
+export interface BlendTargets<S> {
+  groups: Map<ShapeRef, TargetEdge<S>[]>;
+  /** How many targets are gone, of how many, as a warning names them ("4 of its 16 edges are gone"); null with none gone. */
+  gone: string | null;
+}
+
+/** What a warning calls the targets: their kind when they share one, else targets. */
+function targetsNoun(kinds: readonly string[]): string {
+  const [first] = kinds;
+  return first !== undefined && (first === 'edge' || first === 'face') && kinds.every((k) => k === first)
+    ? `${first}s`
+    : 'targets';
 }
 
 /** Whether an edge's two faces meet without a crease at its sample point, leaving nothing to blend. */
@@ -67,14 +98,18 @@ function isSmooth(ctx: BuildContext, edge: ShapeTopology['edges'][number]): bool
  * in name order, so a rebuild makes the same call whatever order the kernel
  * lists edges in. A face stands for its creased edges: seams and edges smooth
  * with the next face have nothing to blend. An edge in two sets has no one
- * size, so the feature pauses.
+ * size, so the feature pauses. A target that is gone is left out and named
+ * in `gone`, so the feature builds on the rest and warns; with every target
+ * gone it pauses, and an ambiguous one pauses (9.6).
  */
 export function targetEdges<S>(
   ctx: BuildContext,
   sets: readonly { targets: Json; size: S; chain: boolean }[],
-): Map<ShapeRef, TargetEdge<S>[]> {
+): BlendTargets<S> {
   const { part, ev } = ctx;
   const claimed = new Map<ShapeKey, { set: number; target: TargetEdge<S>; body: ShapeRef }>();
+  const kinds: string[] = [];
+  const goneKinds: string[] = [];
   sets.forEach(({ targets, size, chain }, set) => {
     const claim = (edge: ShapeKey, body: ShapeRef, face?: ShapeKey) => {
       const held = claimed.get(edge);
@@ -87,7 +122,10 @@ export function targetEdges<S>(
       });
     };
     for (const ref of targets.set as Json[]) {
-      for (const e of targetEntities(ctx, ref)) {
+      const { entities, gone } = targetEntities(ctx, ref);
+      goneKinds.push(...gone);
+      kinds.push(...gone, ...entities.map((e) => e.kind));
+      for (const e of entities) {
         if (e.kind === 'edge') claim(e.key, e.body);
         else if (e.kind === 'face') {
           for (const edge of ev.adapter.topology(e.body).edges) {
@@ -109,7 +147,14 @@ export function targetEdges<S>(
     if (!part.shapes.has(body)) throw new FeaturePause('a target is on a body with no shape');
     groups.set(body, [...(groups.get(body) ?? []), target]);
   }
-  return groups;
+  if (goneKinds.length === 0) return { groups, gone: null };
+  const noun = targetsNoun(kinds);
+  if (goneKinds.length === kinds.length)
+    throw new FeaturePause(
+      kinds.length === 1 ? `its ${noun.slice(0, -1)} is gone` : `all ${kinds.length} of its ${noun} are gone`,
+    );
+  const verb = goneKinds.length === 1 ? 'is' : 'are';
+  return { groups, gone: `${goneKinds.length} of its ${kinds.length} ${noun} ${verb} gone` };
 }
 
 /**

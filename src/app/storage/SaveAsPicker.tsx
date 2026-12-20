@@ -102,7 +102,7 @@ export function SaveAsPicker({
     <dialog ref={ref} onClick={onDialogClick} onCancel={onDialogCancel} style={styles.dialog}>
       <div style={styles.body}>
         <div>
-          <h2 style={styles.title}>Save a copy as...</h2>
+          <h2 style={styles.title}>Save as</h2>
           <p style={styles.subtitle}>Choose where to save the current document.</p>
         </div>
 

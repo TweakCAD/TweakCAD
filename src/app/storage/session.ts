@@ -393,7 +393,7 @@ export class DocumentSession {
     return this.saveAs();
   }
 
-  /** Asks where on disk to save a copy, and saves there from now on. Refused while a revision is previewed. */
+  /** Asks where on disk to save the document, and saves there from now on. Refused while a revision is previewed. */
   async saveAs(): Promise<FileOutcome> {
     if (this.preview) return { ok: false, message: PREVIEW_MESSAGE };
     const storage = this.storage;
