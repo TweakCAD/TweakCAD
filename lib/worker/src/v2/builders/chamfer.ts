@@ -39,7 +39,9 @@ registerBuilder('core.chamfer', (ctx) => {
   if (angled > 0 && angled < sets.length)
     throw new FeaturePause('a chamfer mixing distance-and-angle sets with other sizes is not built yet');
 
-  buildBlends(ctx, 'chamfer', targetEdges(ctx, sets), (handle, shape, edges) => {
+  const { groups, gone } = targetEdges(ctx, sets);
+  if (gone) ctx.ev.warnings.push({ feature: ctx.id, message: gone });
+  buildBlends(ctx, 'chamfer', groups, (handle, shape, edges) => {
     const handles = edges.map((e) => adapter.handleOf(e.edge));
     const hashes = adapter.faceHashes([shape]);
     const reference = (e: (typeof edges)[number]) => adapter.handleOf(referenceFace(ctx, shape, e));
