@@ -64,9 +64,9 @@ export async function importGeometry(
     source: { file: { asset: shape.source } },
     stored: shape.stored,
     importer: { format, version: '1' },
-    // OCCT reads STEP into millimetres; STL and BREP carry no unit and are taken as millimetres. The file's axes are kept.
+    // OCCT reads STEP into millimetres; STL and BREP carry no unit and are taken as millimetres.
     units: literal(editor, '"mm"'),
-    upAxis: literal(editor, '"y"'),
+    upAxis: literal(editor, JSON.stringify(shape.upAxis)),
   });
   const before = insertionPoint(doc, part);
   const result = editor.dispatch({

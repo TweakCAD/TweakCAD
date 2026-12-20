@@ -236,7 +236,8 @@ function vanishingFaces(ctx: BuildContext, faces: readonly ShapeKey[], depth: nu
  * leaving no void: every face's wall taken up by the others' (`vanishingFaces`), or every ray
  * meeting a wall (`meetingFace`). Where they take up only a part thinner than twice the depth, a
  * shell fills that part, and the kernel cannot: the face whose wall vanishes is named, otherwise
- * the first one whose walls meet another's.
+ * the first one whose walls meet another's. Failing all those, the first face the kernel cannot
+ * offset on its own (`unoffsetFace`).
  */
 function failureAt(
   ctx: BuildContext,
@@ -253,8 +254,38 @@ function failureAt(
   if (first !== undefined)
     return vanishing.length === faces.length ? tooThick(first) : new FeaturePause(WALLS_MEET, [first]);
   const meets = meetingFace(ctx, body, faces, opened, depth, inward);
-  if (meets === undefined) return undefined;
-  return meets.everywhere ? tooThick(meets.face) : new FeaturePause(WALLS_MEET, [meets.face]);
+  if (meets !== undefined) return meets.everywhere ? tooThick(meets.face) : new FeaturePause(WALLS_MEET, [meets.face]);
+  const unbuilt = unoffsetFace(ctx, body, faces, depth, inward);
+  return unbuilt === undefined ? undefined : new FeaturePause(NO_OFFSET, [unbuilt]);
+}
+
+const NO_OFFSET = 'the kernel cannot offset this face into a wall';
+
+/**
+ * The first of `faces` the kernel cannot offset `depth` on its own (`offsetFaces`: the face moved
+ * along its normal, into the body when the walls go in, and the faces around it extended to meet
+ * it). A shell that fails with no face too tight and no walls meeting fails at such a face. Curved
+ * faces are tried first; the kernel offsets a plane exactly. Each try is a kernel offset, so this
+ * runs only once the shell has failed.
+ */
+function unoffsetFace(
+  ctx: BuildContext,
+  body: Live,
+  faces: readonly ShapeKey[],
+  depth: number,
+  inward: boolean,
+): ShapeKey | undefined {
+  const { kernel: k, adapter } = ctx.ev;
+  const planar = (f: ShapeKey) => k.surfaceType(adapter.handleOf(f)) === 'plane';
+  for (const face of [...faces.filter((f) => !planar(f)), ...faces.filter(planar)]) {
+    try {
+      k.release(k.offsetFaces(body.handle, adapter.handleOf(face), inward ? -depth : depth, TOLERANCE));
+    } catch (e) {
+      if (e instanceof OcctError) return face;
+      throw e;
+    }
+  }
+  return undefined;
 }
 
 const WALLS_MEET = 'the kernel cannot shell this body where its walls meet, in a part thinner than twice the thickness';

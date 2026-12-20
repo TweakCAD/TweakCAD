@@ -17,6 +17,8 @@ function deferredClient(): { client: GeometryClient; finish: () => void } {
     assets: {},
     source: HASH,
     bodies: 1,
+    skipped: 0,
+    upAxis: 'y',
   };
   return {
     client: { importFile: () => new Promise((resolve) => (finish = () => resolve(shape))) },

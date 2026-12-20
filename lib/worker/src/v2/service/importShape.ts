@@ -26,6 +26,13 @@ export const MAX_STL_TRIANGLES = 200_000;
  */
 export const STL_MERGE = { linear: 1e-3, angular: 1e-3 };
 
+/**
+ * An STL stands its part on Z, as slicers and mesh files do (and as the STL
+ * export writes it); the part stands on Y. The turn (x, y, z) to (x, z, −y),
+ * a quarter about X, as a row-major 3 × 4 matrix.
+ */
+const Z_UP_TO_Y_UP = [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0];
+
 /** What a `core.import` row needs from the file: its stored shape and the assets it names. A derived map holds no name hashes. */
 export interface ImportedShape {
   /** The `stored` input (13.2), its map derived. */
@@ -43,6 +50,8 @@ export interface ImportedShape {
   bodies: number;
   /** How many open meshes of an STL were left out: shells with holes or loose triangles, which bound no solid. */
   skipped: number;
+  /** The file's axis that became the part's y (13.3 `upAxis`): `z` when the file was turned, `y` when its axes were kept. */
+  upAxis: 'y' | 'z';
 }
 
 const OPEN_MESH = 'This STL mesh is not closed: it has holes or loose triangles, so it bounds no solid.';
@@ -184,8 +193,13 @@ export function importShape(
           : 'This file holds no solids; TweakCAD does not import surfaces yet.',
       );
     }
-    const compound = k.makeCompound(solids);
+    const upAxis = format === 'stl' ? 'z' : 'y';
+    let compound = k.makeCompound(solids);
     made.push(compound);
+    if (upAxis === 'z') {
+      compound = k.transform(compound, Z_UP_TO_Y_UP);
+      made.push(compound);
+    }
     // BRepBuilderAPI_Copy leaves the mesh behind, so the bytes never depend on whether the shape was displayed.
     const copy = k.copy(compound);
     made.push(copy);
@@ -219,6 +233,7 @@ export function importShape(
       source,
       bodies,
       skipped,
+      upAxis,
     };
   } finally {
     adapter.dispose();

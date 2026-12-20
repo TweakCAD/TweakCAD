@@ -13,6 +13,7 @@ import { CommandError, freeValueName, type CommandResult, type Doc, type Editor,
 import type { BodyMeasures, MeasureKind } from '@tweakcad/worker/src/v2/service/types';
 import { findFeature } from '../features';
 import type { SelectionItem } from '../selection';
+import type { AppServiceClient } from '../services';
 import { featureBefore, featureRow, insertionPoint, nextFeatureName } from './common';
 
 export interface Reading {
@@ -39,6 +40,62 @@ export const KIND_LABELS: Record<MeasureKind, string> = {
   volume: 'Volume',
   angle: 'Angle',
 };
+
+/** What a selection reads: each selection's own readings (or the whole selection's, past two), then the results between two. */
+export interface SelectionReadings {
+  own: { list: Reading[]; body: BodyReading[] }[];
+  results: Reading[];
+  /** Set when a call failed: the selection reads nothing then, rather than waiting. `detail` is the error, for the console. */
+  failed?: { message: string; detail: string };
+}
+
+/** What one group of keys reads: each measure that applies, and for one body its surface, centre and size. */
+async function readingsOf(
+  client: Pick<AppServiceClient, 'measure' | 'bodyMeasures'>,
+  keys: readonly KeyItem[],
+  kinds: readonly string[],
+): Promise<{ list: Reading[]; body: BodyReading[] }> {
+  const list: Reading[] = [];
+  for (const kind of measuresFor(kinds)) {
+    const m = await client.measure(
+      kind,
+      keys.map((k) => (k.instance ? { key: k.key, instance: k.instance } : k.key)),
+    );
+    if ('value' in m) list.push({ kind, label: KIND_LABELS[kind], value: m.value, unit: UNITS[kind] });
+  }
+  // A body's centre and size read in its part's frame, so an instance's are left out.
+  const one =
+    keys.length === 1 && kinds[0] === 'body' && !keys[0]?.instance
+      ? await client.bodyMeasures?.((keys[0] as KeyItem).key)
+      : null;
+  return { list, body: one ? bodyReadings(one) : [] };
+}
+
+/**
+ * Reads a selection of `keys` of `kinds`: up to two read on their own and,
+ * with two, between them; more (from the browser) read together. Always
+ * settles: a failed call gives `failed` and no readings.
+ */
+export async function readSelection(
+  client: Pick<AppServiceClient, 'measure' | 'bodyMeasures'>,
+  keys: readonly KeyItem[],
+  kinds: readonly string[],
+): Promise<SelectionReadings> {
+  try {
+    const own =
+      keys.length <= 2
+        ? await Promise.all(keys.map((k, i) => readingsOf(client, [k], [kinds[i] as string])))
+        : [await readingsOf(client, keys, kinds)];
+    const results = keys.length === 2 ? (await readingsOf(client, keys, kinds)).list : [];
+    return { own, results };
+  } catch (e) {
+    return {
+      own: [],
+      results: [],
+      failed: { message: 'The selection could not be measured', detail: e instanceof Error ? e.message : String(e) },
+    };
+  }
+}
 
 /** The measures that may apply to a selection of entity kinds: one entity's own, or between two. */
 export function measuresFor(kinds: readonly string[]): MeasureKind[] {
