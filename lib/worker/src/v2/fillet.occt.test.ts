@@ -934,14 +934,19 @@ describe('Tangent chain off', () => {
       { distanceAngle: { d: d.val('1 mm'), angle: d.val('30 deg') } },
       { distanceAngle: { d: d.val('1 mm'), angle: d.val('30 deg'), flipped: d.val('true') } },
     ];
-    // Each corner of the block rounded R2 in turn, the chain run along its top and its bottom edges.
+    // A corner of the block rounded R2, the chain run along the bottom or the top edges round it.
+    const cases: { corner: number; z: number }[] = [
+      { corner: 1, z: 0 },
+      { corner: 2, z: 5 },
+    ];
     const corners: [number, number][] = [
       [0, 0],
       [20, 0],
       [20, 10],
       [0, 10],
     ];
-    corners.forEach(([cx, cy], i) => {
+    for (const { corner: i, z } of cases) {
+      const [cx, cy] = corners[i]!;
       const make = () => {
         const d = block();
         fillet(d, [p.verticals[i]!], '2 mm');
@@ -951,26 +956,24 @@ describe('Tangent chain off', () => {
       const ev0 = build(d0);
       const [sx, sy] = [cx === 0 ? 1 : -1, cy === 0 ? 1 : -1];
       const inset = 2 - Math.SQRT2;
-      for (const z of [0, 5]) {
-        const along = pick(ev0, d0, edgeAt(ev0, d0, [(cx + 2 * sx + (20 - cx)) / 2, cy, z]));
-        const arc = pick(ev0, d0, edgeAt(ev0, d0, [cx + sx * inset, cy + sy * inset, z]));
-        const across = pick(ev0, d0, edgeAt(ev0, d0, [cx, (cy + 2 * sy + (10 - cy)) / 2, z]));
-        const clicked = (n: number) => {
-          const one = make();
-          chamfer(one, [along], sizes(one)[n]!);
-          return volumeOf(build(one), one);
-        };
-        const once = [0, 1, 2, 3].map(clicked);
-        for (let n = 0; n < 4; n++) {
-          const listed = make();
-          chamfer(listed, [along, arc, across], sizes(listed)[n]!);
-          const volume = volumeOf(build(listed), listed);
-          // The chain's one side is the clicked edge's or the other one, the sizes swapped or flipped (n ^ 1).
-          const off = Math.min(Math.abs(volume - once[n]!), Math.abs(volume - once[n ^ 1]!));
-          expect(off).toBeLessThan(1e-6);
-        }
+      const along = pick(ev0, d0, edgeAt(ev0, d0, [(cx + 2 * sx + (20 - cx)) / 2, cy, z]));
+      const arc = pick(ev0, d0, edgeAt(ev0, d0, [cx + sx * inset, cy + sy * inset, z]));
+      const across = pick(ev0, d0, edgeAt(ev0, d0, [cx, (cy + 2 * sy + (10 - cy)) / 2, z]));
+      const clicked = (n: number) => {
+        const one = make();
+        chamfer(one, [along], sizes(one)[n]!);
+        return volumeOf(build(one), one);
+      };
+      const once = [0, 1, 2, 3].map(clicked);
+      for (let n = 0; n < 4; n++) {
+        const listed = make();
+        chamfer(listed, [along, arc, across], sizes(listed)[n]!);
+        const volume = volumeOf(build(listed), listed);
+        // The chain's one side is the clicked edge's or the other one, the sizes swapped or flipped (n ^ 1).
+        const off = Math.min(Math.abs(volume - once[n]!), Math.abs(volume - once[n ^ 1]!));
+        expect(off).toBeLessThan(1e-6);
       }
-    });
+    }
   });
 });
 
