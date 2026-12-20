@@ -1446,14 +1446,15 @@ export const CAD_TOOLS: readonly CadToolDefinition[] = Object.freeze([
     name: 'assembly_position',
     description:
       "Positions: 'capture' saves every joint's current values under `name`; 'activate' poses the assembly in `position`; " +
-      "'current' goes back to the joints' own values; 'update' overwrites `position` with the current values.",
+      "'current' goes back to the joints' own values; 'update' overwrites `position` with the current values; 'rename' names " +
+      '`position` `name`.',
     inputSchema: {
       type: 'object',
       properties: {
         assembly: { type: 'string' },
-        action: { type: 'string', enum: ['capture', 'activate', 'current', 'update'] },
-        position: { type: 'string', description: 'For activate and update: pos_….' },
-        name: { type: 'string', description: 'For capture.' },
+        action: { type: 'string', enum: ['capture', 'activate', 'current', 'update', 'rename'] },
+        position: { type: 'string', description: 'For activate, update and rename: pos_….' },
+        name: { type: 'string', description: 'For capture and rename.' },
       },
       required: ['action'],
       additionalProperties: false,

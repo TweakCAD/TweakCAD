@@ -68,6 +68,7 @@ import {
   removePosition,
   removeRow,
   renameJoint,
+  renamePosition,
   reported,
   setInstanceFlag,
   setJointLocked,
@@ -439,22 +440,29 @@ export function AssemblyTree({
             },
           )}
           {a.positions.map((p) =>
-            row(
-              p.id,
-              3,
-              a.activePosition === p.id ? (
-                <CircleDot size={12} color={H.tealDeep} />
-              ) : (
-                <Circle size={12} color={H.tealDeep} />
-              ),
-              p.name,
-              {
-                onClick: () => {
-                  if (a.activePosition !== p.id && !readOnly) void activatePosition(services, a.id, p.id);
-                },
-                onMenu: menuAt(a.id, 'position', p.id),
-              },
-            ),
+            renaming === p.id
+              ? row(p.id, 3, <Circle size={12} color={H.tealDeep} />, p.name, {
+                  onRename: (name) => {
+                    setRenaming(null);
+                    if (name !== null) void renamePosition(services, a.id, p.id, name);
+                  },
+                })
+              : row(
+                  p.id,
+                  3,
+                  a.activePosition === p.id ? (
+                    <CircleDot size={12} color={H.tealDeep} />
+                  ) : (
+                    <Circle size={12} color={H.tealDeep} />
+                  ),
+                  p.name,
+                  {
+                    onClick: () => {
+                      if (a.activePosition !== p.id && !readOnly) void activatePosition(services, a.id, p.id);
+                    },
+                    onMenu: menuAt(a.id, 'position', p.id),
+                  },
+                ),
           )}
         </TreeNode>
         {a.explodedViews.length > 0 && (
@@ -685,6 +693,14 @@ export function AssemblyTree({
           )}
           {menu.row.kind === 'position' && (
             <>
+              <MenuButton
+                icon={<PenLine size={14} />}
+                label="Rename"
+                onClick={() => {
+                  close();
+                  setRenaming(menu.row.id);
+                }}
+              />
               <MenuButton
                 icon={<RefreshCw size={14} />}
                 label="Update to Current"

@@ -295,6 +295,25 @@ export async function updatePosition(services: AppServices, assembly: string, po
   );
 }
 
+/** Renames a position, as one undo step; a name left empty keeps the one it has. */
+export async function renamePosition(
+  services: AppServices,
+  assembly: string,
+  position: string,
+  name: string,
+): Promise<Written> {
+  const row = rowsOf(assemblyOf(services.editor.document, assembly), 'positions').find((p) => p.id === position);
+  if (!row) return warn('Rename', 'There is no such position');
+  const text = name.trim();
+  if (text === '' || text === row.name) return { ok: true };
+  return reported(
+    'Rename',
+    await commitSolved(services, `Rename ${String(row.name)}`, [
+      { type: 'editAssemblyRow', row: position, set: { name: text } },
+    ]),
+  );
+}
+
 export async function removePosition(services: AppServices, assembly: string, position: string): Promise<Written> {
   const asm = assemblyOf(services.editor.document, assembly);
   const active =

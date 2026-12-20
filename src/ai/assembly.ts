@@ -549,7 +549,11 @@ export async function assemblyPosition(ctx: AiContext, args: Args): Promise<Json
     const state = positionRow(ctx.services.editor, '', assemblyDisplay(await settledDisplay(ctx), assembly))
       .state as Json;
     await commit(ctx, 'Update position', [{ type: 'editAssemblyRow', row: position, set: { state } }]);
-  } else throw invalid('`action` is capture, activate, current or update');
+  } else if (action === 'rename') {
+    const name = str(args, 'name').trim();
+    if (name === '') throw invalid('`name` is the new name, not empty');
+    await commit(ctx, 'Rename position', [{ type: 'editAssemblyRow', row: position, set: { name } }]);
+  } else throw invalid('`action` is capture, activate, current, update or rename');
   return assemblyResult(ctx, assembly);
 }
 

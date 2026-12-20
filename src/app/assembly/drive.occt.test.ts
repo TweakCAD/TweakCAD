@@ -22,7 +22,7 @@ import type { Display, Drive } from '@tweakcad/worker/src/v2/service/types';
 import { bootApp, type AppServiceClient, type AppServices } from '../services';
 import { MemoryWorkingCopy } from '../storage/workingCopy';
 import { assemblyOf, driveOutcome, positionRow, rowsOf } from './assembly';
-import { activatePosition } from './commands';
+import { activatePosition, capturePosition, renamePosition } from './commands';
 import { animateJoint, animationFrames, animationStep, driveFrom, othersOf, shownPose } from './jointActions';
 import { assemblyDisplay } from './focus';
 import { drivenState, followLink, ownLink } from './relations';
@@ -288,6 +288,20 @@ describe('Drive Joint', { timeout: 180_000 }, () => {
     expect(active()).toEqual({ current: {} });
     await shownDisplay(s);
     expect(shownOf(crank).rz).toBeCloseTo(100, 6);
+  });
+
+  it('renames a captured position as one undo step, a name left empty keeping the one it has', async () => {
+    const { s, assembly } = await opened('crank-slider.cadjson');
+    const names = () => rowsOf(assemblyOf(s.editor.document, assembly), 'positions').map((p) => p.name);
+    expect(await capturePosition(s)).toEqual({ ok: true });
+    const id = String(rowsOf(assemblyOf(s.editor.document, assembly), 'positions')[0]!.id);
+    expect(names()).toEqual(['Position 1']);
+    expect(await renamePosition(s, assembly, id, '  Cocked ')).toEqual({ ok: true });
+    expect(names()).toEqual(['Cocked']);
+    expect(await renamePosition(s, assembly, id, ' ')).toEqual({ ok: true });
+    expect(names()).toEqual(['Cocked']);
+    s.editor.undo();
+    expect(names()).toEqual(['Position 1']);
   });
 
   it('drives a screw-linked cylindrical joint by its turn or its slide, and refuses a drive against the link', async () => {

@@ -167,6 +167,15 @@ describe('the assembly tools on the kernel', { timeout: 120_000 }, () => {
     expect(posed.joints[0]?.values.rz).toBeCloseTo(45, 6);
     const current = await call<Assembly>(run, 'assembly_position', { action: 'current' });
     expect(current.activePosition).toBeNull();
+    const renamed = await call<Assembly>(run, 'assembly_position', {
+      action: 'rename',
+      position: captured.position,
+      name: ' Cocked ',
+    });
+    expect(renamed.positions).toEqual([{ id: captured.position, name: 'Cocked' }]);
+    expect(
+      (await refusal(run, 'assembly_position', { action: 'rename', position: captured.position, name: ' ' })).code,
+    ).toBe('INVALID_INPUT');
 
     const exploded = await call<{ explodedView: string }>(run, 'assembly_exploded_view', {
       steps: [{ instances: [inserted.instance], move: [0, 0, 40] }],
