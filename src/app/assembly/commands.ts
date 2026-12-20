@@ -340,6 +340,8 @@ export async function placeInstance(
   const angles = parseTriple(edit.rotation);
   if (!angles) return warn('Move', 'The rotation is three angles in degrees');
   const placement = storedPlacement(placementOf(position, angles)) as unknown as Json;
+  const row = rowsOf(asm, 'instances').find((r) => r.id === instance);
+  if (JSON.stringify(row?.placement) === JSON.stringify(placement)) return { ok: true };
   return reported(
     'Move',
     await commitSolved(services, `Move ${label}`, [{ type: 'editAssemblyRow', row: instance, set: { placement } }]),

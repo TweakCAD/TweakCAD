@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { BodyMesh, Display, FrameDisplay } from '@tweakcad/worker/src/v2/service/types';
-import { distanceFrom, edgeLineOf, fieldNumber, footOn, measuredAt, shownAt } from './holeEdges';
+import {
+  distanceFrom,
+  edgeLineOf,
+  fieldNumber,
+  footOn,
+  measuredAt,
+  positionFields,
+  shownAt,
+  type EdgeLine,
+} from './holeEdges';
 
 /** The top of a 60 × 40 plate at z = 5, face key 1, as two triangles, with edges 2 (x = 0), 3 (y = 0), 4 (x = 60) and 5, an arc. */
 const plate: BodyMesh = {
@@ -101,5 +110,45 @@ describe('a position with expressions in its fields', () => {
     expect(shownAt(p, [])).toBeNull();
     const length = (text: string) => (text === 'h / 2' ? 15 : fieldNumber(text));
     expect(shownAt(p, [], length)).toEqual([15, 0]);
+  });
+});
+
+describe("a position's X and Y boxes", () => {
+  const bottom = edgeLineOf(display, 3, 1, frame)!;
+  const left = edgeLineOf(display, 2, 1, frame)!;
+
+  it('show the coordinate an edge sets as its distance gives it, not typed, and keep the other as typed', () => {
+    // Clicked at (20, 16.04), then measured Wh/2 = 12.5 from the y = 0 edge.
+    const p = { x: '20', y: '16.04', from: [{ distance: 'Wh/2' }] };
+    const length = (t: string) => (t === 'Wh/2' ? 12.5 : fieldNumber(t));
+    expect(positionFields(p, bottom, length)).toEqual({
+      x: { text: '20', set: false },
+      y: { text: '12.5', set: true },
+    });
+    expect(positionFields({ ...p, x: '3' }, bottom, length).x).toEqual({ text: '3', set: false });
+    expect(positionFields({ x: '20', y: '16.04', from: [{ distance: '7' }] }, left)).toEqual({
+      x: { text: '7', set: true },
+      y: { text: '16.04', set: false },
+    });
+  });
+
+  it('both show where the position lies from an edge square to neither axis', () => {
+    const slant: EdgeLine = {
+      point: [0, 0],
+      direction: [Math.SQRT1_2, Math.SQRT1_2],
+      inward: [-Math.SQRT1_2, Math.SQRT1_2],
+      ends: [
+        [0, 0],
+        [1, 1],
+      ],
+    };
+    const fields = positionFields({ x: '10', y: '0', from: [{ distance: '0' }] }, slant);
+    expect(fields).toEqual({ x: { text: '5', set: true }, y: { text: '5', set: true } });
+  });
+
+  it('are the typed fields without one shown edge', () => {
+    const own = { x: { text: '20', set: false }, y: { text: '16.04', set: false } };
+    expect(positionFields({ x: '20', y: '16.04' }, null)).toEqual(own);
+    expect(positionFields({ x: '20', y: '16.04', from: [{ distance: '5' }] }, null)).toEqual(own);
   });
 });

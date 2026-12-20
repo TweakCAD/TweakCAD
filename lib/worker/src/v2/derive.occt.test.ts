@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { OcctKernel } from 'occt-wasm';
 import {
   indexItem,
+  makeSet,
   readDocument,
   resolve,
   writeRecord,
@@ -265,6 +266,46 @@ describe('core.derive', () => {
     expect(measured(keptCut.ev, keptCut.kept()).volume).toBeCloseTo(1000, 6);
   });
 
+  it('is copied by a pattern of features as its tool: a derive that cuts or joins, patterned, cuts or joins at each slot', () => {
+    // The source's 10 mm cube derived 10 mm up into the host's 20 mm cube, half inside it, then patterned 30 mm along x.
+    const patterned = (op: 'join' | 'cut') => {
+      const d = new Docs();
+      const source = d.part('Source');
+      source.box('10 mm', '10 mm', '10 mm');
+      const host = d.part('Host');
+      host.box('80 mm', '20 mm', '20 mm', [30, 0, 0]);
+      const derive = host.derive({ part: { id: source.id } }, { at: [0, 0, 10], op });
+      host.add(
+        d.feature('core.pattern', {
+          of: { features: makeSet([{ object: { feature: { id: derive } } }]) },
+          layout: {
+            linear: {
+              directions: [
+                {
+                  direction: { axis: { axis: d.val('"x"'), reversed: d.val('false') } },
+                  count: d.val('2'),
+                  spacing: { equal: { s: d.val('30 mm') } },
+                },
+              ],
+            },
+          },
+          skip: makeSet([]),
+          vary: [],
+          operation: { op: d.val('"new"'), targets: { all: {} }, keepTools: d.flag(false) },
+        }),
+      );
+      const ev = evaluate(d.document({ part: { id: host.id } }));
+      expect(ev.pauses).toEqual([]);
+      const state = ev.parts.get(host.id)?.state as NamedState;
+      return {
+        bodies: state.bodies.size,
+        volume: [...state.bodies.keys()].reduce((v, b) => v + (ev.adapter.measures(b).volume as number), 0),
+      };
+    };
+    expect(patterned('cut')).toEqual({ bodies: 1, volume: expect.closeTo(32000 - 2 * 500, 6) });
+    expect(patterned('join')).toEqual({ bodies: 1, volume: expect.closeTo(32000 + 2 * 500, 6) });
+  });
+
   it('stands the derived bodies on a face of the part, and follows the face when it moves', () => {
     // The host's box, a parameter wide, with the source's 10 mm cube derived onto its +x face.
     const build = (width: string) => {
@@ -286,6 +327,27 @@ describe('core.derive', () => {
     // The cube is centred on the face's frame origin: the part origin projected onto the face.
     expect(build('20 mm')).toEqual([expect.closeTo(0, 6), expect.closeTo(10, 6)]);
     expect(build('30 mm')).toEqual([expect.closeTo(0, 6), expect.closeTo(15, 6)]);
+  });
+
+  it('cuts with a body seated on a face, leaving that face one face that a second derive still stands on', () => {
+    // A bolt: an 8 mm head 2 mm tall over a 2 mm shank 6 mm long, the head's underside on its z 0.
+    const d = new Docs();
+    const source = d.part('Bolt');
+    source.box('8 mm', '8 mm', '2 mm', [0, 0, 1]);
+    source.box('2 mm', '2 mm', '6 mm', [0, 0, -3], 'join');
+    const host = d.part('Plate');
+    const plate = host.box('30 mm', '20 mm', '10 mm');
+    const top = d.ref('face', plate, '+z');
+    host.derive({ part: { id: source.id } }, { frame: d.planeFrame(top, { at: [-8, 0, 0] }), op: 'cut' });
+    host.derive({ part: { id: source.id } }, { frame: d.planeFrame(top, { at: [8, 0, 0] }) });
+    const ev = evaluate(d.document({ part: { id: host.id } }));
+    expect(ev.pauses).toEqual([]);
+    const state = ev.parts.get(host.id)?.state as NamedState;
+    // The head only touches the plate: the top face keeps no seam round it, and loses only the shank's hole.
+    const face = one(ev, state, top);
+    expect(ev.adapter.measures(face.key).area).toBeCloseTo(30 * 20 - 2 * 2, 6);
+    const plateBody = one(ev, state, d.ref('body', plate, 'body', [], [indexItem(0) as Json]));
+    expect(measured(ev, plateBody).volume).toBeCloseTo(30 * 20 * 10 - 2 * 2 * 6, 6);
   });
 
   it('mates a joint origin of the source against a face of the host, and follows both', () => {

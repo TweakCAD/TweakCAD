@@ -22,8 +22,18 @@ const unit = (a: V3): V3 => {
 };
 const far = (a: V3, b: V3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
-/** The edges in `edge`'s tangent chain on body `body`, `edge` first. */
-export function tangentChain(k: OcctKernel, adapter: NamingAdapter, body: ShapeRef, edge: ShapeKey): ShapeKey[] {
+/**
+ * The edges in `edge`'s tangent chain on body `body`, `edge` first. `step`
+ * hears each edge reached, with the edge it was reached from and their
+ * common vertex, in the order they are reached.
+ */
+export function tangentChain(
+  k: OcctKernel,
+  adapter: NamingAdapter,
+  body: ShapeRef,
+  edge: ShapeKey,
+  step?: (from: ShapeKey, to: ShapeKey, vertex: ShapeKey) => void,
+): ShapeKey[] {
   const topology = adapter.topology(body);
   const ends = new Map(topology.edges.map((e) => [e.edge, e]));
   const edgesAt = new Map(topology.vertices.map((v) => [v.vertex, v.edges]));
@@ -69,6 +79,7 @@ export function tangentChain(k: OcctKernel, adapter: NamingAdapter, body: ShapeR
         seen.add(other);
         chain.push(other);
         queue.push(other);
+        step?.(current, other, v);
       }
     }
   }

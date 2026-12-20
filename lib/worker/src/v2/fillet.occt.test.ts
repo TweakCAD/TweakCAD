@@ -323,6 +323,32 @@ describe('fillet picks', () => {
     expect(blends.some((b) => centroid(ev2, b.key)[2] < 3)).toBe(true);
   });
 
+  it('keeps an edge a moved notch trims at its other end, and builds on it when the notch takes another', () => {
+    // A 3 × 3 notch through the block at one end of its right side, then at the other.
+    const notched = (y: number) => {
+      const d = block();
+      const s = d.sketch('xy', (x) => x.rect(17, y, 4, 4));
+      d.extrude({ sketch: s.feature, profiles: [s.region([18, y + 2])], sides: [{ throughAll: true }], op: 'cut' });
+      return d;
+    };
+    const d0 = notched(7);
+    const ev0 = build(d0);
+    // Picked between the front face and the notch: the faces at its ends are both gone from them once the notch moves.
+    const topRight = pick(ev0, d0, edgeAt(ev0, d0, [20, 3.5, 5]));
+    const frontRight = pick(ev0, d0, edgeAt(ev0, d0, [20, 0, 2.5]));
+
+    const d = notched(-1);
+    const f = fillet(d, [topRight, frontRight]);
+    const ev = evaluate(d.document());
+    expect(ev.pauses).toEqual([]);
+    expect(ev.warnings).toEqual([{ feature: f, message: '1 of its 2 edges is gone' }]);
+    expect(volumeOf(ev, d)).toBeCloseTo((200 - 9) * 5 - 7 * ROUND, 6);
+
+    const shortened = notched(-1);
+    const ev2 = build(shortened);
+    expect(ev2.adapter.measures(found(ev2, shortened, topRight).key).length).toBeCloseTo(7, 6);
+  });
+
   it('keeps the same fillet on one piece of a cut block, and leaves the other piece alone', () => {
     const slotted = () => {
       const d = block();
@@ -923,6 +949,56 @@ describe('Tangent chain off', () => {
       blend(alone, type, [r.topBack], 'false');
       const removed = (type === 'fillet' ? ROUND : 0.5) * 20;
       expect(volumeOf(build(alone), alone)).toBeCloseTo(r.before - removed, 6);
+    }
+  });
+
+  it('measures two distances, or a distance and an angle, from one side all along a chain whose edges are all listed', () => {
+    const p = blockPicks();
+    const sizes = (d: DocBuilder): Json[] => [
+      { twoDistances: { d1: d.val('1 mm'), d2: d.val('0.5 mm') } },
+      { twoDistances: { d1: d.val('0.5 mm'), d2: d.val('1 mm') } },
+      { distanceAngle: { d: d.val('1 mm'), angle: d.val('30 deg') } },
+      { distanceAngle: { d: d.val('1 mm'), angle: d.val('30 deg'), flipped: d.val('true') } },
+    ];
+    // A corner of the block rounded R2, the chain run along the bottom or the top edges round it.
+    const cases: { corner: number; z: number }[] = [
+      { corner: 1, z: 0 },
+      { corner: 2, z: 5 },
+    ];
+    const corners: [number, number][] = [
+      [0, 0],
+      [20, 0],
+      [20, 10],
+      [0, 10],
+    ];
+    for (const { corner: i, z } of cases) {
+      const [cx, cy] = corners[i]!;
+      const make = () => {
+        const d = block();
+        fillet(d, [p.verticals[i]!], '2 mm');
+        return d;
+      };
+      const d0 = make();
+      const ev0 = build(d0);
+      const [sx, sy] = [cx === 0 ? 1 : -1, cy === 0 ? 1 : -1];
+      const inset = 2 - Math.SQRT2;
+      const along = pick(ev0, d0, edgeAt(ev0, d0, [(cx + 2 * sx + (20 - cx)) / 2, cy, z]));
+      const arc = pick(ev0, d0, edgeAt(ev0, d0, [cx + sx * inset, cy + sy * inset, z]));
+      const across = pick(ev0, d0, edgeAt(ev0, d0, [cx, (cy + 2 * sy + (10 - cy)) / 2, z]));
+      const clicked = (n: number) => {
+        const one = make();
+        chamfer(one, [along], sizes(one)[n]!);
+        return volumeOf(build(one), one);
+      };
+      const once = [0, 1, 2, 3].map(clicked);
+      for (let n = 0; n < 4; n++) {
+        const listed = make();
+        chamfer(listed, [along, arc, across], sizes(listed)[n]!);
+        const volume = volumeOf(build(listed), listed);
+        // The chain's one side is the clicked edge's or the other one, the sizes swapped or flipped (n ^ 1).
+        const off = Math.min(Math.abs(volume - once[n]!), Math.abs(volume - once[n ^ 1]!));
+        expect(off).toBeLessThan(1e-6);
+      }
     }
   });
 });

@@ -3,8 +3,9 @@
  * corners between sets are built together. A distance-and-angle set needs a
  * different kernel call from the other sizes, so mixing them pauses.
  */
+import type { ShapeKey } from '@tweakcad/format';
 import { HASH_BOUND } from '@tweakcad/kernel/src/namingAdapter.ts';
-import { buildBlends, chainOf, referenceFace, targetEdges } from '../blend';
+import { buildBlends, chamferFaces, chainOf, targetEdges } from '../blend';
 import { ANGLE, FLAG, FeaturePause, LENGTH, registerBuilder, type BuildContext, type Json } from '../context';
 
 /** A flipped distance-and-angle size puts `d` on the other face, the angle measured from it. */
@@ -44,10 +45,12 @@ registerBuilder('core.chamfer', (ctx) => {
   buildBlends(ctx, 'chamfer', groups, (handle, shape, edges) => {
     const handles = edges.map((e) => adapter.handleOf(e.edge));
     const hashes = adapter.faceHashes([shape]);
-    const reference = (e: (typeof edges)[number]) => adapter.handleOf(referenceFace(ctx, shape, e));
+    const sides = chamferFaces(ctx, shape, edges);
+    const faceOf = (e: (typeof edges)[number]) => sides.get(e.edge) as ShapeKey;
+    const reference = (e: (typeof edges)[number]) => adapter.handleOf(faceOf(e));
     /** The face `d` lies on: the reference face, or the edge's other face when the size is flipped. */
     const distanceFace = (e: (typeof edges)[number]) => {
-      const face = referenceFace(ctx, shape, e);
+      const face = faceOf(e);
       if (!('flipped' in e.size && e.size.flipped)) return adapter.handleOf(face);
       const faces =
         adapter

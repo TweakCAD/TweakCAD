@@ -150,17 +150,31 @@ export function copyByMotion(
 export function applyToCopies(ctx: BuildContext, namer: FeatureNamer, made: readonly Live[], operation: Json): void {
   const { part, ev } = ctx;
   const { adapter, values } = ev;
-  const op = values.literal(operation.op, TEXT);
+  const op = values.literal(operation.op, TEXT) as string;
   const keep = values.literal(operation.keepTools, FLAG) === true;
+  /** Kept with its names, so a feature pattern can apply copies of it, as an operation keeps its tool. */
+  const record = (tool: Live) =>
+    part.tools.set(ctx.id, {
+      shape: tool.shape,
+      handle: tool.handle,
+      op,
+      targets: operation.targets as Json,
+      names: namer.namesOf(tool.shape),
+      ordinal: ctx.ordinal,
+      keepTools: keep,
+    });
   if (op === 'cut' || op === 'intersect') {
     if (made.length === 0) throw new FeaturePause('the feature made no solid');
     const targets = targetsOf(ctx, namer, operation.targets as Json);
     if (keep) for (const copy of made) part.shapes.set(copy.shape, copy.handle);
     const used = keep ? made.map((c) => copyInPlace(ctx, namer, c, keptToolStep(ctx.id))) : made;
     const tool = used.length > 1 ? namedFuseAll(ctx, namer, used).live : (used[0] as Live);
+    record(tool);
     part.state = namer.finish(cutTargets(ctx, namer, op, targets, tool));
     return;
   }
+  // Several copies that join never make one tool here: each joins on its own.
+  if (made.length === 1) record(made[0] as Live);
   const meetsTarget = (c: Live, t: Live) => meets(ctx, c.handle, t.handle);
   let copies = made;
   // The copies join the targets they meet; a target no copy meets stays as it was.

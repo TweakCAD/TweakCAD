@@ -40,10 +40,10 @@ export const SELECTION: HighlightStyle = {
   planeOpacity: 0.45,
 };
 
-/** Where a feature could not build (a fillet's or chamfer's failing edges): red. */
+/** Where a feature could not build (a fillet's or chamfer's failing edges, a face a shell cannot offset): red, a face nearly opaque so it reads red on every body colour. */
 export const FAULT: HighlightStyle = {
   faceColor: 0xef4444,
-  faceOpacity: 0.35,
+  faceOpacity: 0.75,
   lineColor: 0xdc2626,
   regionColor: 0xef4444,
   regionOpacity: 0.25,

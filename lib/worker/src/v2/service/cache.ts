@@ -166,14 +166,18 @@ export class RecordingValues extends ValueEvaluator {
 }
 
 /**
- * A name table that remembers the order the evaluation first interned names
- * in, whether or not the document's table already held them: a build taken
- * over later must bring every name its features made, since the document it
- * is taken into may not hold them.
+ * A name table that records, in windows, the names an evaluation interns
+ * or adopts while each window is open, whether or not the document's table
+ * or another window already held them: a build taken over later must bring
+ * every name it made or read in, since the document and the builds it is
+ * taken into may not hold them (two builds of one component, each merging
+ * its table, are each taken over alone once the other is gone). Every open
+ * window records, so one opened inside another gives the outer one its
+ * names too; a window may leave out names that records always taken over
+ * with its own hold.
  */
 export class RecordingNames extends NameTable {
-  readonly order: string[] = [];
-  private readonly interned = new Set<string>();
+  private readonly open: NameWindow[] = [];
 
   override intern(name: JsonValue): string {
     const hash = super.intern(name);
@@ -188,10 +192,26 @@ export class RecordingNames extends NameTable {
     }
   }
 
+  /**
+   * Opens a window; closing it gives its names, in the order first noted in
+   * it, with their levels. Names in `held` are left out: those of records
+   * always taken over with this one (a part's earlier features).
+   */
+  window(held?: ReadonlySet<string>): () => [string, JsonValue][] {
+    const window: NameWindow = { order: [], seen: new Set(), held };
+    this.open.push(window);
+    return () => {
+      const at = this.open.indexOf(window);
+      if (at >= 0) this.open.splice(at, 1);
+      return window.order.map((h) => [h, this.get(h) as JsonValue]);
+    };
+  }
+
   private note(hash: string): void {
-    if (!this.interned.has(hash)) {
-      this.interned.add(hash);
-      this.order.push(hash);
+    for (const window of this.open) {
+      if (window.seen.has(hash) || window.held?.has(hash)) continue;
+      window.seen.add(hash);
+      window.order.push(hash);
     }
   }
 
@@ -206,6 +226,12 @@ export class RecordingNames extends NameTable {
     for (const name of Object.values(checked.toJson())) NameTable.prototype.intern.call(names, name);
     return names;
   }
+}
+
+interface NameWindow {
+  order: string[];
+  seen: Set<string>;
+  held: ReadonlySet<string> | undefined;
 }
 
 /**
@@ -500,7 +526,15 @@ export function evaluateCached(
   const until = options.toRollback ? (part: string) => rollbackOrdinal(rows.get(part) as Json) : undefined;
   const features = new Map<string, FeatureRecord[]>();
   const partKeys = new Map<string, string>();
-  const marks: number[] = [];
+  const windows: (() => [string, JsonValue][])[] = [];
+  // The names each part's features recorded or brought back: a part's features are taken over from its first, so a
+  // feature's record leaves out those of the features before it.
+  const partNames = new Map<string, Set<string>>();
+  const namesOf = (part: string) => {
+    let held = partNames.get(part);
+    if (!held) partNames.set(part, (held = new Set()));
+    return held;
+  };
   let resumed = 0;
   const rows = new Map(((doc.parts as Json[]) ?? []).map((p) => [p.id as string, p]));
   const total = [...rows.values()].reduce(
@@ -595,6 +629,7 @@ export function evaluateCached(
         e.stale.push(...kept.stale);
         e.warnings.push(...kept.warnings);
         names.adopt(kept.names);
+        for (const [hash] of kept.names) namesOf(part).add(hash);
         list[i] = kept;
       }
       if (i === 0) return undefined;
@@ -619,7 +654,7 @@ export function evaluateCached(
       }
       values.begin();
       assets.begin();
-      marks.push(names.order.length);
+      windows.push(names.window(namesOf(part)));
     },
     placing: () => progress?.({ phase: 'placing' }),
     ...(options.slice ? { slice: options.slice } : {}),
@@ -628,19 +663,18 @@ export function evaluateCached(
       holds: (record) => record.assets.every(([hash, print]) => assets.print(hash) === print),
       adopt: (record) => names.adopt(record.names),
       record: () => {
-        const mark = names.order.length;
+        const closing = names.window();
         assets.begin();
-        return () => ({
-          names: names.order.slice(mark).map((h) => [h, names.get(h) as JsonValue]),
-          assets: assets.end(),
-        });
+        return () => ({ names: closing(), assets: assets.end() });
       },
     },
     ...(options.built ? { built: options.built } : {}),
     step: (s) => {
       done++;
       const { reads, effects } = values.end();
-      const mark = marks.pop() ?? names.order.length;
+      const closing = windows.pop();
+      const made = closing ? closing() : [];
+      for (const [hash] of made) namesOf(s.part).add(hash);
       const { key: featureAt, holds } = featureKey(values, docNames, s.feature);
       recordsOf(s.part)[s.ordinal] = {
         key: featureAt,
@@ -652,7 +686,7 @@ export function evaluateCached(
         pauses: s.pauses,
         stale: s.stale,
         warnings: s.warnings,
-        names: names.order.slice(mark).map((h) => [h, names.get(h) as JsonValue]),
+        names: made,
         after: s.after,
       };
     },
