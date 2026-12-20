@@ -925,6 +925,53 @@ describe('Tangent chain off', () => {
       expect(volumeOf(build(alone), alone)).toBeCloseTo(r.before - removed, 6);
     }
   });
+
+  it('measures two distances, or a distance and an angle, from one side all along a chain whose edges are all listed', () => {
+    const p = blockPicks();
+    const sizes = (d: DocBuilder): Json[] => [
+      { twoDistances: { d1: d.val('1 mm'), d2: d.val('0.5 mm') } },
+      { twoDistances: { d1: d.val('0.5 mm'), d2: d.val('1 mm') } },
+      { distanceAngle: { d: d.val('1 mm'), angle: d.val('30 deg') } },
+      { distanceAngle: { d: d.val('1 mm'), angle: d.val('30 deg'), flipped: d.val('true') } },
+    ];
+    // Each corner of the block rounded R2 in turn, the chain run along its top and its bottom edges.
+    const corners: [number, number][] = [
+      [0, 0],
+      [20, 0],
+      [20, 10],
+      [0, 10],
+    ];
+    corners.forEach(([cx, cy], i) => {
+      const make = () => {
+        const d = block();
+        fillet(d, [p.verticals[i]!], '2 mm');
+        return d;
+      };
+      const d0 = make();
+      const ev0 = build(d0);
+      const [sx, sy] = [cx === 0 ? 1 : -1, cy === 0 ? 1 : -1];
+      const inset = 2 - Math.SQRT2;
+      for (const z of [0, 5]) {
+        const along = pick(ev0, d0, edgeAt(ev0, d0, [(cx + 2 * sx + (20 - cx)) / 2, cy, z]));
+        const arc = pick(ev0, d0, edgeAt(ev0, d0, [cx + sx * inset, cy + sy * inset, z]));
+        const across = pick(ev0, d0, edgeAt(ev0, d0, [cx, (cy + 2 * sy + (10 - cy)) / 2, z]));
+        const clicked = (n: number) => {
+          const one = make();
+          chamfer(one, [along], sizes(one)[n]!);
+          return volumeOf(build(one), one);
+        };
+        const once = [0, 1, 2, 3].map(clicked);
+        for (let n = 0; n < 4; n++) {
+          const listed = make();
+          chamfer(listed, [along, arc, across], sizes(listed)[n]!);
+          const volume = volumeOf(build(listed), listed);
+          // The chain's one side is the clicked edge's or the other one, the sizes swapped or flipped (n ^ 1).
+          const off = Math.min(Math.abs(volume - once[n]!), Math.abs(volume - once[n ^ 1]!));
+          expect(off).toBeLessThan(1e-6);
+        }
+      }
+    });
+  });
 });
 
 describe('chamfer', () => {

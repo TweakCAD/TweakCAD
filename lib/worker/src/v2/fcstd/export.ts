@@ -34,7 +34,7 @@ import {
   type V3,
 } from '../context';
 import { axisOf, constructionOf, directionOf, frameOf, holeFaceFrameOf, pointAt, sketchRowOf } from '../places';
-import { referenceFace, targetEdges } from '../blend';
+import { chamferFaces, targetEdges } from '../blend';
 import { threadSpec } from '../builders/thread';
 import { ISO_METRIC, ISO_METRIC_SIZES, isoDesignations, threadSize } from '../threadTable';
 import { entitiesOf } from '../references';
@@ -971,6 +971,7 @@ class PartWriter {
         .map((s, i) => [s.key, i]),
     );
     const edges = targetEdges(ctx, [{ targets: set.targets as Json, size: 0, chain: true }]).groups.get(shape) ?? [];
+    const sides = chamferFaces(ctx, shape, edges);
     const flips = new Set(
       edges.map((e) => {
         const faces =
@@ -979,7 +980,7 @@ class PartWriter {
             .edges.find((x) => x.edge === e.edge)
             ?.faces.map((f) => f.face) ?? [];
         const first = [...faces].sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0))[0];
-        return referenceFace(ctx, shape, e) !== first;
+        return sides.get(e.edge) !== first;
       }),
     );
     return flips.size === 1 ? [...flips][0] : undefined;
