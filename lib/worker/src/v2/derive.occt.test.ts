@@ -4,7 +4,7 @@
  * the source with the derive step, so picks survive edits to the source.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { OcctKernel } from 'occt-wasm';
+import { BooleanOp, OcctKernel, type ShapeHandle } from 'occt-wasm';
 import {
   indexItem,
   makeSet,
@@ -348,6 +348,36 @@ describe('core.derive', () => {
     expect(ev.adapter.measures(face.key).area).toBeCloseTo(30 * 20 - 2 * 2, 6);
     const plateBody = one(ev, state, d.ref('body', plate, 'body', [], [indexItem(0) as Json]));
     expect(measured(ev, plateBody).volume).toBeCloseTo(30 * 20 * 10 - 2 * 2 * 6, 6);
+  });
+
+  it('pauses a seated cut whose merged faces leave an invalid solid, running the merged cut once', () => {
+    const d = new Docs();
+    const source = d.part('Bolt');
+    source.box('8 mm', '8 mm', '2 mm', [0, 0, 1]);
+    source.box('2 mm', '2 mm', '6 mm', [0, 0, -3], 'join');
+    const host = d.part('Plate');
+    const plate = host.box('30 mm', '20 mm', '10 mm');
+    host.derive({ part: { id: source.id } }, { frame: d.planeFrame(d.ref('face', plate, '+z')), op: 'cut' });
+    // The kernel's merged cut reads as invalid; the bolt's own join is left as it is.
+    const own = { booleanOp: k.booleanOp.bind(k), isValid: k.isValid.bind(k) };
+    const merged = new Set<ShapeHandle>();
+    let mergedCuts = 0;
+    k.booleanOp = (op, args, tools, options) => {
+      const out = own.booleanOp(op, args, tools, options);
+      if (op === BooleanOp.Cut && options?.simplifyAngularTolerance !== undefined) {
+        mergedCuts++;
+        merged.add(out.result);
+      }
+      return out;
+    };
+    k.isValid = (h) => !merged.has(h) && own.isValid(h);
+    try {
+      const ev = evaluate(d.document({ part: { id: host.id } }));
+      expect(ev.pauses.map((p) => p.message)).toEqual(['the kernel built an invalid solid cutting this body']);
+      expect(mergedCuts).toBe(1);
+    } finally {
+      Object.assign(k, own);
+    }
   });
 
   it('mates a joint origin of the source against a face of the host, and follows both', () => {

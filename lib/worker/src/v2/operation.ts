@@ -197,57 +197,55 @@ interface Fused {
   check(history: OperationHistory): void;
 }
 
+/** The words a pause names a merging boolean with. */
+const REFINED_ACTS: Readonly<Record<BooleanOp, string>> = {
+  [BooleanOp.Fuse]: 'joining these',
+  [BooleanOp.Cut]: 'cutting this body',
+  [BooleanOp.Common]: 'intersecting this body',
+};
+
 /**
  * One kernel boolean of `args` with `tools`, merging the faces it leaves
  * level with each other (`REFINE_ANGLE`), with face history for every input.
- * Where the merge leaves an invalid solid (as it can over a sphere's seam or
- * poles), the boolean runs again without it, and `valid` tells whether that
- * one is valid.
+ * A result that is not a valid solid pauses the feature: the faces are never
+ * left unmerged in its place.
  */
 function refinedBoolean(
   ctx: BuildContext,
   op: BooleanOp,
   args: readonly Live[],
   tools: readonly Live[],
-): { evolution: EvolutionData; valid: boolean } {
+): EvolutionData {
   const { kernel: k, adapter } = ctx.ev;
-  const run = (refine: boolean) =>
-    k.booleanOp(
-      op,
-      args.map((t) => t.handle),
-      tools.map((t) => t.handle),
-      {
-        ...(refine ? { simplifyAngularTolerance: REFINE_ANGLE } : {}),
-        inputFaceHashes: adapter.faceHashes([...args, ...tools].map((b) => b.shape)),
-        hashUpperBound: HASH_BOUND,
-      },
-    );
-  const refined = run(true);
-  if (k.isValid(refined.result)) return { evolution: refined, valid: true };
-  const plain = run(false);
-  if (!k.isValid(plain.result)) {
-    k.release(plain.result);
-    return { evolution: refined, valid: false };
-  }
-  k.release(refined.result);
-  return { evolution: plain, valid: true };
+  const evolution = k.booleanOp(
+    op,
+    args.map((t) => t.handle),
+    tools.map((t) => t.handle),
+    {
+      simplifyAngularTolerance: REFINE_ANGLE,
+      inputFaceHashes: adapter.faceHashes([...args, ...tools].map((b) => b.shape)),
+      hashUpperBound: HASH_BOUND,
+    },
+  );
+  if (k.isValid(evolution.result)) return evolution;
+  k.release(evolution.result);
+  throw new FeaturePause(`the kernel built an invalid solid ${REFINED_ACTS[op]}`);
 }
 
 /**
  * `tools` fused onto `targets` in one kernel boolean, merging the faces it
- * leaves level with each other. Where the merge leaves an invalid solid (as it
- * can joining spheres over their seam or poles), the fuse runs again without
- * it. A union is never smaller than the largest body in it, so a smaller
- * result has lost one, and pauses. A body the kernel drops has no face of its
- * own in the result (`ownFaces`), so the volumes are measured only where a
- * body has none (lost, or swallowed whole by another), or the result is not a
- * valid solid: a union's volume on freeform faces can take seconds.
+ * leaves level with each other; a result that is not a valid solid pauses
+ * (`refinedBoolean`). A union is never smaller than the largest body in it,
+ * so a smaller result has lost one, and pauses. A body the kernel drops has
+ * no face of its own in the result (`ownFaces`), so the volumes are measured
+ * only where a body has none (lost, or swallowed whole by another): a union's
+ * volume on freeform faces can take seconds.
  */
 function refinedFuse(ctx: BuildContext, targets: readonly Live[], tools: readonly Live[]): Fused {
   const { adapter } = ctx.ev;
   const volume = (h: ShapeHandle): number => Math.abs(volumeOf(ctx, h));
   const bodies = [...targets, ...tools];
-  const { evolution, valid } = refinedBoolean(ctx, BooleanOp.Fuse, targets, tools);
+  const evolution = refinedBoolean(ctx, BooleanOp.Fuse, targets, tools);
   const result = evolution.result;
   return {
     evolution,
@@ -256,7 +254,7 @@ function refinedFuse(ctx: BuildContext, targets: readonly Live[], tools: readonl
         history,
         bodies.map((b) => adapter.topology(b.shape).faces),
       );
-      if (valid && owning.every(Boolean)) return;
+      if (owning.every(Boolean)) return;
       const largest = Math.max(...bodies.map((b) => volume(b.handle)));
       if (volume(result) < 0.99 * largest) throw new FeaturePause('the kernel lost a body joining these');
     },
@@ -327,9 +325,10 @@ function cutEvolution(ctx: BuildContext, kind: 'cut' | 'intersect', a: Live, b: 
  * `b` lies on a face of `a` (a bolt head seated on the face it cuts), the
  * kernel leaves that face of `a` in pieces along the outline of the one on
  * it; the boolean then runs again merging the faces it leaves level with each
- * other (`refinedBoolean`), so the face stays one face, as a join leaves it.
- * Other cuts keep the kernel's faces: merging every cut's faces can leave
- * shapes that later booleans take far longer over.
+ * other (`refinedBoolean`), so the face stays one face, as a join leaves it,
+ * and pauses where that leaves an invalid solid. Other cuts keep the
+ * kernel's faces: merging every cut's faces can leave shapes that later
+ * booleans take far longer over.
  */
 function seatedCut(
   ctx: BuildContext,
@@ -342,7 +341,7 @@ function seatedCut(
   const history = stepHistory(ctx, a, b, use, evolution);
   if (!liesOn(ctx, history, a, b)) return { evolution, history };
   ctx.ev.kernel.release(evolution.result);
-  const refined = refinedBoolean(ctx, kind === 'cut' ? BooleanOp.Cut : BooleanOp.Common, [a], [b]).evolution;
+  const refined = refinedBoolean(ctx, kind === 'cut' ? BooleanOp.Cut : BooleanOp.Common, [a], [b]);
   return { evolution: refined, history: stepHistory(ctx, a, b, use, refined) };
 }
 
