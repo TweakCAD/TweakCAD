@@ -6,7 +6,9 @@
  * freedom. As built, it takes the two components and, for every kind but
  * rigid, one joint origin on either of them, whose frame is the joint's. The
  * joint moves Component 1 relative to Component 2: its values, offsets,
- * angle and flip are the first's. Under an
+ * angle and flip are the first's. While it is open, the joint's frame is
+ * drawn where the parts stand: its origin, the axes it slides along or turns
+ * about, and a triad (the first pick's, before the second). Under an
  * axis end it says where the end sits along its axis: at its face's centre
  * of mass, which moves as the face grows. The
  * preview shows the two instances moved together; OK
@@ -52,11 +54,13 @@ import {
   builtOffset,
   componentEnd,
   defaultSlide,
+  endFrame,
   fitEnds,
   formDofs,
   joinsComponents,
   jointCommands,
   jointEnd,
+  jointFrame,
   newJointForm,
   originRefusal,
   originSide,
@@ -66,6 +70,8 @@ import {
   type JointForm,
 } from './joints';
 import { useAssemblyPanel, type AssemblyPanelSpec } from './usePanel';
+import { useJointGlyph } from './jointGlyph';
+import type { Placement } from '@tweakcad/worker/src/v2/service/types';
 import { H } from '../theme/hues';
 
 const SPEC: AssemblyPanelSpec<JointForm> = {
@@ -195,7 +201,8 @@ export function JointPanel(props: PanelProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [endFirst, endSecond, endOrigin]);
 
-  // As built: once the components and the joint origin are picked, the placed end is worked out from where the parts stand.
+  // As built: once the components and the joint origin are picked, the placed end is worked out from where the parts
+  // stand; on an edited joint, again when its kind or slide axis changes, which keeps its values or starts them at 0.
   const pending =
     panel?.form.asBuilt &&
     panel.form.first &&
@@ -208,8 +215,9 @@ export function JointPanel(props: PanelProps) {
     if (!panel || !pending?.first || !pending.second) return;
     const { first, second, origin } = pending;
     let live = true;
-    // An edited joint keeps its values: the offset keeps the parts where they stand at them.
-    const edited = pending.editing ? { joint: pending.editing.joint, kind: pending.kind } : undefined;
+    const edited = pending.editing
+      ? { joint: pending.editing.joint, kind: pending.kind, slide: pending.slide }
+      : undefined;
     void asBuiltOffset(services, panel.assembly, { first, second, origin: origin ?? null }, edited).then((r) => {
       if (!live) return;
       if (r.ok) panel.update({ built: r.built });
@@ -218,9 +226,41 @@ export function JointPanel(props: PanelProps) {
     return () => {
       live = false;
     };
-    // Worked out again only when the picks or the option change.
+    // Worked out again only when the picks, the kind or the slide axis change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pending?.first, pending?.second, pending?.origin]);
+  }, [pending?.first, pending?.second, pending?.origin, pending?.kind, pending?.slide]);
+
+  // The joint's frame, where the parts stand: where it will turn or slide. Before the second pick, the first's.
+  // Worked out again only when what it is made from changes.
+  const glyphKey = panel
+    ? JSON.stringify({
+        kind: panel.form.kind,
+        slide: panel.form.slide,
+        asBuilt: !!panel.form.asBuilt,
+        ends: [panel.form.first, panel.form.second, panel.form.origin ?? null],
+        built: builtOffset(panel.form) ?? null,
+        offsets: [panel.form.offsetX, panel.form.offsetY, panel.form.offset, panel.form.angle],
+      })
+    : null;
+  const [glyph, setGlyph] = useState<{ key: string; at: Placement | null; dofs: readonly string[] } | null>(null);
+  useEffect(() => {
+    if (!panel || !glyphKey) return;
+    const { form } = panel;
+    const joint = jointFrame(services.editor, panel.assembly, form);
+    const frame = joint ?? (!form.asBuilt && form.first ? endFrame(services.editor, form.first) : null);
+    if (!frame) return;
+    const dofs = joint ? formDofs(form) : [];
+    let live = true;
+    void services.client.assemblyFrames?.(panel.assembly, [frame]).then((at) => {
+      if (live) setGlyph({ key: glyphKey, at: at[0] ?? null, dofs });
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [glyphKey]);
+  const shownGlyph = glyphKey && glyph?.key === glyphKey ? glyph : null;
+  useJointGlyph(viewport, shownGlyph?.at ?? null, shownGlyph?.dofs ?? []);
 
   // An edited joint's ends whose joint origins did not build are marked, with why: its rows keep their ids.
   const pauses = useSlice(services.display, (s) => s.display?.pauses);

@@ -43,6 +43,7 @@ import {
   endFrame,
   fitEnds,
   jointCommands,
+  jointFrame,
   axisPlace,
   jointEnd,
   newJointForm,
@@ -1153,6 +1154,31 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     const drive = [{ type: 'editAssemblyRow' as const, row: joint, set: { state: { tz: 10 } } }];
     expect(await commitSolved(s, 'Drive', drive)).toEqual({ ok: true });
     expect(near(stored(s, row.id as string).position, [100, 20, 40])).toBe(true);
+
+    // Edit Joint keeps the value it is driven to, unchanged or with limits.
+    for (const change of [{}, { limits: { tz: { min: '-20', max: '20' } } }]) {
+      const again = readJoint(s.editor.document, await settled(s), assembly, joint);
+      const edited = jointCommands(s.editor, assembly, { ...again!, ...change });
+      if (!edited.ok) throw new Error(edited.message);
+      expect(await commitSolved(s, 'Edit Joint', edited.commands)).toEqual({ ok: true });
+      expect((await settled(s)).assemblies[0]?.joints[joint]?.tz).toBeCloseTo(10, 6);
+      expect(near(stored(s, row.id as string).position, [100, 20, 40])).toBe(true);
+    }
+    // Another slide axis starts the value at 0 where the parts stand: the placed end is worked out again for it.
+    const again = readJoint(s.editor.document, await settled(s), assembly, joint)!;
+    const across = { ...again, slide: 'y' as const, limits: {} };
+    expect(jointCommands(s.editor, assembly, across)).toEqual({
+      ok: false,
+      message: 'Working out where the parts stand',
+    });
+    const ends = { first: again.first!, second: again.second!, origin: again.origin };
+    const reworked = await asBuiltOffset(s, assembly, ends, { joint, kind: 'slider', slide: 'y' });
+    if (!reworked.ok) throw new Error(reworked.message);
+    const turned = jointCommands(s.editor, assembly, { ...across, built: reworked.built });
+    if (!turned.ok) throw new Error(turned.message);
+    expect(await commitSolved(s, 'Edit Joint', turned.commands)).toEqual({ ok: true });
+    expect((await settled(s)).assemblies[0]?.joints[joint]).toEqual({ ty: 0 });
+    expect(near(stored(s, row.id as string).position, [100, 20, 40])).toBe(true);
     s.dispose();
   });
 
@@ -1499,6 +1525,14 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     if (!worked.ok) throw new Error(worked.message);
     expect(worked.built.on).toBe('first');
     const form = { ...newJointForm(), kind: 'revolute' as const, first, second, origin: pin, asBuilt: true };
+    // The panel draws the joint's frame where the arm will turn: at the pin's corner, none before it is picked.
+    expect(jointFrame(s.editor, assembly, { ...form, origin: null })).toBeNull();
+    const [glyph] = (await s.client.assemblyFrames?.(assembly, [jointFrame(s.editor, assembly, form)])) ?? [];
+    expect(near(glyph!.position, [-10, 0, 10])).toBe(true);
+    const [placed] =
+      (await s.client.assemblyFrames?.(assembly, [jointFrame(s.editor, assembly, { ...form, built: worked.built })])) ??
+      [];
+    expect(near(placed!.position, [-10, 0, 10])).toBe(true);
     const built = jointCommands(s.editor, assembly, { ...form, built: worked.built });
     if (!built.ok) throw new Error(built.message);
     expect(await commitSolved(s, 'Joint', built.commands)).toEqual({ ok: true });
@@ -1532,6 +1566,9 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
       origin: { mode: 'face', label: 'Face of Base:1' },
       built: { on: 'second' },
     });
+    // The panel draws its frame at the face's centre, where it turns.
+    const [glyph] = (await s.client.assemblyFrames?.(assembly, [jointFrame(s.editor, assembly, read)])) ?? [];
+    expect(near(glyph!.position.slice(0, 2), [0, 0])).toBe(true);
     // Unchanged, an edit writes the joint row only, and it still turns about the face's centre at (0, 0).
     const same = jointCommands(s.editor, assembly, read);
     if (!same.ok) throw new Error(same.message);
