@@ -63,6 +63,8 @@ interface Design {
   hinge?: number;
   /** The context's `position`; absent: current. */
   position?: 'captured';
+  /** Add a bracket sketch on XY, offset this far, holding one external row of this mode, its source set by `externalAt`. */
+  external?: { mode: 'project' | 'intersect'; offset: number };
 }
 
 interface Built {
@@ -73,6 +75,8 @@ interface Built {
   joint?: string;
   /** Rewrites the bracket hole's position to `ref`. */
   positionAt(doc: Json, ref: Json): void;
+  /** Rewrites the bracket sketch's external row to take `ref`, in the plate, as its source. */
+  externalAt(doc: Json, ref: Json): void;
 }
 
 /**
@@ -136,6 +140,36 @@ function design(o: Design = {}): Built {
     frame: { attach: { support: [underside], mode: d.val('"plane"'), offset: d.placementValue(), flip: d.flag(true) } },
   };
   bracket.add(hole(placement, { at: { v: d.val('vector(0 mm, 0 mm, 0 mm)') } }));
+  if (o.external) {
+    const row: Json = {
+      id: d.id('crv'),
+      kind: 'external',
+      mode: d.val(`"${o.external.mode}"`),
+      source: inPlate({ standard: { name: 'origin' } }),
+      construction: d.flag(false),
+      defining: d.flag(false),
+      origin: { drawn: {} },
+      ...(o.external.mode === 'intersect' ? { index: 0, count: 1, near: [7, 5] } : {}),
+    };
+    bracket.add(
+      d.feature('core.sketch', {
+        frame: {
+          attach: {
+            support: [{ standard: { name: 'xy' } }],
+            mode: d.val('"plane"'),
+            offset: d.placementValue([0, 0, o.external.offset]),
+            flip: d.flag(false),
+          },
+        },
+        points: [],
+        curves: [row],
+        constraints: [],
+        regions: [],
+        retired: [],
+        text: [],
+      }),
+    );
+  }
 
   const doc = d.document({ assembly: { id: asm.id } });
   return {
@@ -146,8 +180,13 @@ function design(o: Design = {}): Built {
     ...(joint ? { joint } : {}),
     positionAt(target: Json, ref: Json) {
       const part = (target.parts as Json[]).find((p) => p.id === bracket.id) as Json;
-      const feature = (part.timeline as Json[]).at(-1) as Json;
+      const feature = (part.timeline as Json[]).find((f) => f.type === 'core.hole') as Json;
       ((feature.inputs as Json).positions as Json[])[0]!.at = { of: { ref: inPlate(ref) } };
+    },
+    externalAt(target: Json, ref: Json) {
+      const part = (target.parts as Json[]).find((p) => p.id === bracket.id) as Json;
+      const feature = (part.timeline as Json[]).find((f) => f.type === 'core.sketch') as Json;
+      ((feature.inputs as Json).curves as Json[])[0]!.source = inPlate(ref);
     },
   };
 }
@@ -295,5 +334,59 @@ describe('captured contexts', () => {
     ((part.contexts as Json[])[0] as Json).captured = { set: [] };
     const ev = evaluate(base.doc, false);
     expect(ev.pauses.map((p) => p.message)).toEqual([expect.stringMatching(/did not capture/)]);
+  });
+});
+
+describe('external sketch curves through a captured context (12.4)', () => {
+  /** The finished design, the bracket sketch's external row taking the plate entity `pick` finds in the context. */
+  function external(o: Design, pick: (ev: Evaluation, e: NamedEntity) => boolean) {
+    const b = finished(o);
+    const ev = evaluate(b.doc);
+    const place = contextOf({ ev, part: bracketOf(ev, b) }, b.context).place;
+    const found = [...place.state.entities.values()].find((e) => pick(ev, e)) as NamedEntity;
+    expect(found).toBeDefined();
+    const source = writeRecord(found, place.state, ev.adapter);
+    b.externalAt(b.doc, { entity: source });
+    return { ...b, source };
+  }
+  /** The external curve the bracket sketch built from `doc`. */
+  const curveOf = (ev: Evaluation, b: Built, doc: Json) => {
+    const part = (doc.parts as Json[]).find((p) => p.id === b.bracket) as Json;
+    const feature = (part.timeline as Json[]).find((f) => f.type === 'core.sketch') as Json;
+    return bracketOf(ev, b).sketches.get(feature.id as string)?.externals[0]?.shape;
+  };
+  const rim = (ev: Evaluation, e: NamedEntity) => {
+    const m = ev.adapter.measures(e.key);
+    return e.kind === 'edge' && m.curve === 'circle' && Math.abs((m.center as Vec3)[2] - 6) < 1e-9;
+  };
+  const bore = (ev: Evaluation, e: NamedEntity) =>
+    e.kind === 'face' && ev.adapter.measures(e.key).surface === 'cylinder';
+  const circleAt = (x: number) => ({
+    kind: 'circle',
+    center: [expect.closeTo(x, 9), expect.closeTo(5, 9)],
+    radius: expect.closeTo(3, 9),
+  });
+
+  it('projects an edge of another part, as the assembly placed it, and follows it once the context is re-captured', () => {
+    const base = external({ external: { mode: 'project', offset: 0 } }, rim);
+    const ev = evaluate(base.doc);
+    expect(ev.pauses).toEqual([]);
+    expect(curveOf(ev, base, base.doc)).toEqual(circleAt(10));
+
+    const moved = edited(base, { holeX: 20, external: { mode: 'project', offset: 0 } });
+    moved.externalAt(moved.doc, { entity: base.source });
+    const stale = evaluate(moved.doc);
+    expect(curveOf(stale, moved, moved.doc)).toEqual(circleAt(10));
+    const updated = capture(moved.doc, moved.bracket, moved.context);
+    const after = evaluate(updated);
+    expect(after.pauses).toEqual([]);
+    expect(curveOf(after, moved, updated)).toEqual(circleAt(20));
+  });
+
+  it("cuts another part's face with the sketch plane, as the assembly placed it", () => {
+    const b = external({ external: { mode: 'intersect', offset: 11 } }, bore);
+    const ev = evaluate(b.doc);
+    expect(ev.pauses).toEqual([]);
+    expect(curveOf(ev, b, b.doc)).toEqual(circleAt(10));
   });
 });

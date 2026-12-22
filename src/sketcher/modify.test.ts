@@ -354,6 +354,18 @@ function previewLines(t: TestSession): number {
   return n;
 }
 
+/** Offsets the chain under `at` by `distance` to that side; OK is refused, nothing written, and the message given. */
+function refusedOffset(t: TestSession, at: [number, number], distance: number): string | null {
+  t.session.setSettings({ offset: distance });
+  t.session.setTool('offset');
+  t.move(...at);
+  t.click(...at);
+  const before = t.editor.save();
+  expect(t.session.confirmOffset().ok).toBe(false);
+  expect(t.editor.save()).toBe(before);
+  return t.session.getState().message;
+}
+
 describe('offset', () => {
   it('offsets a rectangle outward into a rectangle, held by offsets sharing one distance', () => {
     const t = openTestSession(gcs);
@@ -579,6 +591,273 @@ describe('offset', () => {
     const width = (from: number) => (span(after, from)[1] as number) - (span(after, from)[0] as number);
     expect(width(4) - width(0)).toBeCloseTo(8, 6);
     expect(width(0) - width(8)).toBeCloseTo(8, 6);
+  });
+
+  describe('a heart: two lobe arcs meeting at a dip, lines down to a cusp, fully defined', () => {
+    let made = 0;
+    const m = new RowMaker((kind) => {
+      const bytes = new Uint8Array(16);
+      bytes[0] = 0xde;
+      new DataView(bytes.buffer).setUint32(12, ++made);
+      return `${kind}_${base32Encode(bytes)}`;
+    });
+    const P = (row: Json) => pointOperand(row.id as string);
+    const C = (row: Json) => curveOperand(row.id as string);
+
+    /** Lobes of radius 8 about (±7, 0), meeting at the dip (0, 3.873) on the y axis; the cusp at (0, -14). */
+    function heart() {
+      const [cusp, left, right, dip] = [m.point(0, -14), m.point(-7, 0), m.point(7, 0), m.point(0, Math.sqrt(15))];
+      const [t1, t2] = [
+        m.point(-11.321656707233696, -6.73225692504542),
+        m.point(11.321656707233696, -6.73225692504542),
+      ];
+      const line1 = m.line(cusp.id as string, t1.id as string);
+      // Counter-clockwise from the dip over the left lobe, and from the right lobe's foot over to the dip.
+      const lobe1 = m.arc(left.id as string, dip.id as string, t1.id as string);
+      const lobe2 = m.arc(right.id as string, t2.id as string, dip.id as string);
+      const line2 = m.line(t2.id as string, cusp.id as string);
+      const tangent = (a: Json, b: Json) => {
+        const row = m.geometric('tangent', { a: C(a), b: C(b) });
+        row.internal = m.flag(false);
+        return row;
+      };
+      const rows = {
+        points: [cusp, left, right, dip, t1, t2],
+        curves: [line1, lobe1, lobe2, line2],
+        constraints: [
+          ...[cusp, left, right].map((p) => m.geometric('fixed', { point: P(p) })),
+          ...[lobe1, lobe2].map((a) => m.dimension('radius', { curve: C(a) }, m.value('8 mm'), 8)),
+          tangent(line1, lobe1),
+          tangent(lobe2, line2),
+        ],
+      };
+      const t = openTestSession(gcs);
+      expect(t.session.insert({ label: 'Draw', add: rows }).ok).toBe(true);
+      expect(t.session.getState().dof).toBe(0);
+      return { t, dip: dip.id as string };
+    }
+
+    const radius = (inputs: Json, arc: Json) => {
+      const [c, s] = [xy(inputs, arc.center), xy(inputs, arc.start)];
+      return Math.hypot(s[0] - c[0], s[1] - c[1]);
+    };
+
+    it('offsets inward past where the shrunk lobes part, joining them round the dip with an arc of the distance', () => {
+      const { t, dip } = heart();
+      const corner = xy(t.inputs(), dip);
+      t.session.setSettings({ offset: 2.5 });
+      // Just inside the left line.
+      const inputs = use(t, 'offset', [[-5.44, -10.03]], ok(t));
+      const curves = rowsOf(inputs, 'curves');
+      expect(curves).toHaveLength(9);
+      const [lobe1, lobe2, join] = curves.filter((c) => c.kind === 'arc').slice(2) as [Json, Json, Json];
+      expect([radius(inputs, lobe1), radius(inputs, lobe2)]).toEqual([expect.closeTo(5.5, 6), expect.closeTo(5.5, 6)]);
+      expect(near2(xy(inputs, join.center), corner)).toBe(true);
+      expect(radius(inputs, join)).toBeCloseTo(2.5, 6);
+      // Counter-clockwise below the dip, inside the heart: from the left copy's end to the right one's start.
+      const [s, e] = [xy(inputs, join.start), xy(inputs, join.end)];
+      const below = corner[1] - (2.5 * corner[1]) / 8;
+      expect(s).toEqual([expect.closeTo(-2.1875, 6), expect.closeTo(below, 6)]);
+      expect(e).toEqual([expect.closeTo(2.1875, 6), expect.closeTo(below, 6)]);
+      expect(lobe1.start).toBe(join.start);
+      expect(lobe2.end).toBe(join.end);
+      expect(t.session.getState().dof).toBe(0);
+      // The copies and the join follow the distance.
+      const label = t.session.labels().find((l) => l.text === '2.5 mm');
+      const result = t.session.setDimension(label?.id as string, '3');
+      expect(result.ok, result.ok ? '' : result.error.message).toBe(true);
+      const after = t.inputs();
+      const now = (row: Json) => rowsOf(after, 'curves').find((c) => c.id === row.id) as Json;
+      expect([radius(after, now(lobe1)), radius(after, now(lobe2))]).toEqual([
+        expect.closeTo(5, 6),
+        expect.closeTo(5, 6),
+      ]);
+      expect(radius(after, now(join))).toBeCloseTo(3, 6);
+      expect(near2(xy(after, join.center), corner)).toBe(true);
+      expect(t.session.getState().dof).toBe(0);
+    });
+
+    it('offsets outward and stays fully defined: every copy follows the distance', () => {
+      const { t } = heart();
+      t.session.setSettings({ offset: 2.5 });
+      const inputs = use(t, 'offset', [[-5.88, -10.71]], ok(t));
+      const curves = rowsOf(inputs, 'curves');
+      expect(curves).toHaveLength(8);
+      const copies = curves.filter((c) => c.kind === 'arc').slice(2);
+      for (const arc of copies) expect(radius(inputs, arc)).toBeCloseTo(10.5, 6);
+      expect(t.session.getState().dof).toBe(0);
+      const label = t.session.labels().find((l) => l.text === '2.5 mm');
+      const result = t.session.setDimension(label?.id as string, '3');
+      expect(result.ok, result.ok ? '' : result.error.message).toBe(true);
+      const after = t.inputs();
+      for (const arc of copies)
+        expect(radius(after, rowsOf(after, 'curves').find((c) => c.id === arc.id) as Json)).toBeCloseTo(11, 6);
+      expect(t.session.getState().dof).toBe(0);
+    });
+
+    it('refuses an inward offset so far that a lobe would vanish', () => {
+      const { t } = heart();
+      expect(refusedOffset(t, [-5.44, -10.03], 8.5)).toBe('That offset is larger than an arc of the chain');
+    });
+  });
+
+  describe('past the inner side of a corner, where the copies no longer meet', () => {
+    let made = 0;
+    const m = new RowMaker((kind) => {
+      const bytes = new Uint8Array(16);
+      bytes[0] = 0xdf;
+      new DataView(bytes.buffer).setUint32(12, ++made);
+      return `${kind}_${base32Encode(bytes)}`;
+    });
+
+    /** Closed chains through (0, 8) and (0, -8): a lens of two radius-10 arcs about (±6, 0), or a D of a line and one of them. */
+    function chain(shape: 'lens' | 'D') {
+      const [top, bottom, left, right] = [m.point(0, 8), m.point(0, -8), m.point(-6, 0), m.point(6, 0)];
+      const bulge = m.arc(left.id as string, bottom.id as string, top.id as string);
+      const other =
+        shape === 'lens'
+          ? m.arc(right.id as string, top.id as string, bottom.id as string)
+          : m.line(top.id as string, bottom.id as string);
+      const t = openTestSession(gcs);
+      expect(
+        t.session.insert({ label: 'Draw', add: { points: [top, bottom, left, right], curves: [bulge, other] } }).ok,
+      ).toBe(true);
+      return t;
+    }
+
+    it('meets two arcs inside the lens while their copies still cross, and refuses past that', () => {
+      // The copies, radius 10 - d about centres 12 apart, cross while d < 4.
+      const t = chain('lens');
+      t.session.setSettings({ offset: 3 });
+      const inputs = use(t, 'offset', [[-3.5, 0]], ok(t));
+      const copies = rowsOf(inputs, 'curves').slice(2);
+      expect(copies.map((c) => c.kind)).toEqual(['arc', 'arc']);
+      const ends = copies.flatMap((c) => [xy(inputs, c.start), xy(inputs, c.end)]);
+      for (const p of ends) expect(near2([Math.abs(p[0]), Math.abs(p[1])], [0, Math.sqrt(13)])).toBe(true);
+      t.editor.undo();
+      expect(refusedOffset(t, [-3.5, 0], 4.5)).toBe('That chain cannot be offset so far');
+    });
+
+    it('meets a line and an arc inside the D while their copies still cross, and refuses past that', () => {
+      // The line's copy at x = d meets the arc's, radius 10 - d about (-6, 0), while d < 2.
+      const t = chain('D');
+      t.session.setSettings({ offset: 1.5 });
+      const inputs = use(t, 'offset', [[0.4, 0]], ok(t));
+      expect(
+        rowsOf(inputs, 'curves')
+          .slice(2)
+          .map((c) => c.kind)
+          .sort(),
+      ).toEqual(['arc', 'line']);
+      t.editor.undo();
+      expect(refusedOffset(t, [0.4, 0], 2.5)).toBe('That chain cannot be offset so far');
+    });
+  });
+
+  describe('a hexagon with round and sharp corners', () => {
+    let made = 0;
+    const m = new RowMaker((kind) => {
+      const bytes = new Uint8Array(16);
+      bytes[0] = 0xe0;
+      new DataView(bytes.buffer).setUint32(12, ++made);
+      return `${kind}_${base32Encode(bytes)}`;
+    });
+
+    /**
+     * The hexagon of corners 20 from the origin, the first at (20, 0), every other corner (or every corner)
+     * rounded with radius 4 by fillets, its sides tangent to the arcs.
+     */
+    function hexagon(round: 'alternate' | 'all') {
+      const points: Json[] = [];
+      const curves: Json[] = [];
+      const constraints: Json[] = [];
+      const at = (p: readonly number[]) => {
+        const row = m.point(p[0] as number, p[1] as number);
+        points.push(row);
+        return row.id as string;
+      };
+      const corner = (i: number) => [20 * Math.cos((Math.PI / 3) * i), 20 * Math.sin((Math.PI / 3) * i)];
+      // A rounded corner's arc touches the sides 4 / tan 60° from the corner; its centre is 4 inside them.
+      const ends = [0, 1, 2, 3, 4, 5].map((i) => {
+        const [v, prev, next] = [corner(i), corner(i + 5), corner(i + 1)] as [number[], number[], number[]];
+        if (round === 'alternate' && i % 2 === 1) {
+          const p = at(v);
+          return { into: p, out: p, arc: null as Json | null };
+        }
+        const unit = (a: number[], b: number[]) => {
+          const l = Math.hypot((b[0] as number) - (a[0] as number), (b[1] as number) - (a[1] as number));
+          return [((b[0] as number) - (a[0] as number)) / l, ((b[1] as number) - (a[1] as number)) / l] as const;
+        };
+        const [a, b] = [unit(prev, v), unit(v, next)];
+        const t = 4 / Math.tan(Math.PI / 3);
+        const into = [(v[0] as number) - a[0] * t, (v[1] as number) - a[1] * t];
+        const out = [(v[0] as number) + b[0] * t, (v[1] as number) + b[1] * t];
+        const centre = [(into[0] as number) - a[1] * 4, (into[1] as number) + a[0] * 4];
+        const [c, s, e] = [at(centre), at(into), at(out)];
+        return { into: s, out: e, arc: m.arc(c, s, e) };
+      });
+      ends.forEach((e, i) => {
+        const next = ends[(i + 1) % 6] as (typeof ends)[number];
+        if (e.arc) curves.push(e.arc);
+        const side = m.line(e.out, next.into);
+        curves.push(side);
+        for (const arc of [e.arc, next.arc]) {
+          if (!arc) continue;
+          const row = m.geometric('tangent', { a: curveOperand(side.id as string), b: curveOperand(arc.id as string) });
+          row.internal = m.flag(false);
+          constraints.push(row);
+        }
+      });
+      const t = openTestSession(gcs);
+      expect(t.session.insert({ label: 'Draw', add: { points, curves, constraints } }).ok).toBe(true);
+      return { t, count: curves.length };
+    }
+
+    /**
+     * Each copy's distance from the hexagon: a line's from the side parallel to it, an arc's from the corner that
+     * shares its centre.
+     */
+    function distances(inputs: Json, count: number): number[] {
+      const curves = rowsOf(inputs, 'curves');
+      const sides = curves.slice(0, count).filter((c) => c.kind === 'line');
+      const radius = (arc: Json) => {
+        const [o, p] = [xy(inputs, arc.center), xy(inputs, arc.start)];
+        return Math.hypot(p[0] - o[0], p[1] - o[1]);
+      };
+      return curves.slice(count).map((c) => {
+        const [s, e] = [xy(inputs, c.start), xy(inputs, c.end)];
+        if (c.kind === 'arc') {
+          const corner = curves.slice(0, count).find((o) => o.kind === 'arc' && o.center === c.center) as Json;
+          return radius(c) - radius(corner);
+        }
+        const along = (side: Json) => {
+          const [a, b] = [xy(inputs, side.start), xy(inputs, side.end)];
+          const u = [b[0] - a[0], b[1] - a[1]];
+          const l = Math.hypot(u[0] as number, u[1] as number);
+          const d = (p: readonly number[]) =>
+            Math.abs(((p[0] as number) - a[0]) * (u[1] as number) - ((p[1] as number) - a[1]) * (u[0] as number)) / l;
+          return [d(s), d(e)];
+        };
+        const parallel = sides.map(along).filter(([p, q]) => Math.abs((p as number) - (q as number)) < 1e-6);
+        return Math.min(...parallel.map(([p]) => p as number));
+      });
+    }
+
+    for (const round of ['alternate', 'all'] as const)
+      it(`keeps the distance of an offset of a hexagon with ${round === 'all' ? 'every corner' : 'every other corner'} filleted editable`, () => {
+        const { t, count } = hexagon(round);
+        t.session.setSettings({ offset: 1 });
+        // Just outside the side from the first corner to the second.
+        const inputs = use(t, 'offset', [[15.17, 8.76]], ok(t));
+        expect(rowsOf(inputs, 'curves')).toHaveLength(2 * count);
+        for (const d of distances(inputs, count)) expect(d).toBeCloseTo(1, 6);
+        const dof = t.session.getState().dof;
+        const label = t.session.labels().find((l) => l.text === '1 mm');
+        const result = t.session.setDimension(label?.id as string, '2');
+        expect(result.ok, result.ok ? '' : result.error.message).toBe(true);
+        for (const d of distances(t.inputs(), count)) expect(d).toBeCloseTo(2, 6);
+        expect(t.session.getState().dof).toBe(dof);
+      });
   });
 });
 

@@ -19,6 +19,7 @@ import { NamingAdapter } from '@tweakcad/kernel/src/namingAdapter.ts';
 import {
   FLAG,
   FeaturePause,
+  SketchPause,
   builderFor,
   type BuildContext,
   type Drive,
@@ -297,6 +298,7 @@ export function copyPart(p: PartResult): PartResult {
     state: p.state,
     shapes: new Map(p.shapes),
     sketches: new Map(p.sketches),
+    pausedSketches: new Map(p.pausedSketches),
     construction: new Map(p.construction),
     tools: new Map(p.tools),
     threads: new Map(p.threads),
@@ -402,6 +404,7 @@ function buildFeature(
     const entities = e instanceof FeaturePause ? e.entities : [];
     ev.pauses.push(entities.length > 0 ? { feature: id, message, entities: [...entities] } : { feature: id, message });
     Object.assign(part, saved);
+    if (e instanceof SketchPause) part.pausedSketches.set(id, e.paused);
     withholdMeasures(ev, feature.inputs as Json, 'the feature that measures it did not build');
   }
   return inputs;

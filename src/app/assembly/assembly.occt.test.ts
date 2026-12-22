@@ -60,6 +60,7 @@ import { editJoint, jointTimelineRows } from './jointActions';
 import { activePartOf, assemblyDisplay, inContextOf, instanceIndex, openedPartOf, partsBeside, shownOf } from './focus';
 import { activatePart, newPart, open } from './commands';
 import { planeProblem, sketchOn } from '../modeling/commands';
+import { externalPick } from '../modeling/externalPick';
 import { sketchesOf } from '../modeling/profiles';
 import { embedDocument, insertComponentCommands, overridesFrom, publicParameters } from './library';
 import { Editor, saveDocument } from '@tweakcad/editor';
@@ -102,7 +103,8 @@ function client(): AppServiceClient {
     properties: (key) => Promise.resolve(service.properties(key)),
     measure: (kind, targets) => Promise.resolve(service.measure(kind, targets)),
     resolve: (record, scope) => Promise.resolve(service.resolve(record, scope)),
-    externalCurves: (key, mode, frame) => Promise.resolve(service.externalCurves(key, mode, frame)),
+    externalCurves: (target, mode, frame, options) =>
+      Promise.resolve(service.externalCurves(target, mode, frame, options)),
     neighbours: (key) => Promise.resolve(service.neighbours(key)),
     threadAt: (key) => Promise.resolve(service.threadAt(key)),
     updateContexts: (doc, requests, options) => Promise.resolve(service.updateContexts(doc as Json, requests, options)),
@@ -2023,6 +2025,46 @@ describe('assemblies in the app', { timeout: 120_000 }, () => {
     expect(shown.pauses).toEqual([]);
     const sketch = sketchesOf(shown, arm).at(-1);
     expect(near(sketch?.frame.normal ?? [], [c, -sn, 0], 1e-9)).toBe(true);
+    s.app.setState({ mode: { kind: 'model' } });
+  });
+
+  it("projects another part's face in context: its edges where the assembly places them, in the edited part's frame", async () => {
+    const { s, base, arm } = await boot();
+    const { assembly, armInstance, joint } = await hinged(s, base, arm);
+    expect(
+      await commitSolved(s, 'Drive', [{ type: 'editAssemblyRow', row: joint, set: { state: { rz: 30 } } }]),
+    ).toEqual({ ok: true });
+    s.app.setState({ focus: { part: arm, context: { assembly, at: { path: [{ instance: { id: armInstance } }] } } } });
+    expect(await sketchOn(s, { standard: 'xy' })).toEqual({ ok: true });
+    const d = await settled(s);
+    const sketch = sketchesOf(d, arm).at(-1);
+    if (!sketch) throw new Error('no sketch');
+    // The base's top: 60 × 40 at z = 10, the arm standing on it turned 30 degrees about z.
+    const top = faceOf(d, base, [5, 5, 50], [0, 0, -1]);
+    const found = await externalPick(
+      s,
+      { key: top, instance: { assembly, index: 0 } },
+      'project',
+      sketch.frame,
+      sketch.feature,
+    );
+    if (!found || 'refused' in found) throw new Error(found?.refused ?? 'no pick');
+    expect(found.picks).toHaveLength(4);
+    // In the arm's frame: p_arm = Rz(-30°) · (p - (0, 0, 10)); its corners lie at the base's turned back by 30°.
+    const c = Math.cos(Math.PI / 6);
+    const sn = Math.sin(Math.PI / 6);
+    const corners = [
+      [30, 20],
+      [-30, 20],
+      [-30, -20],
+      [30, -20],
+    ].map(([x, y]) => [x! * c + y! * sn, -x! * sn + y! * c]);
+    for (const pick of found.picks) {
+      expect('inContext' in pick.picked.reference).toBe(true);
+      const [shape] = pick.shapes;
+      if (shape?.kind !== 'line') throw new Error('not a line');
+      for (const end of [shape.start, shape.end]) expect(corners.some((q) => near(end, q, 1e-6))).toBe(true);
+    }
     s.app.setState({ mode: { kind: 'model' } });
   });
 

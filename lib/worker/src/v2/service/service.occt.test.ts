@@ -10,7 +10,16 @@ import { fileURLToPath } from 'node:url';
 import { make_gcs_wrapper, type GcsWrapper } from '@salusoft89/planegcs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { OcctKernel } from 'occt-wasm';
-import { describeEntity, indexItem, isNameHash, readDocument, resolve, type EntityRecord } from '@tweakcad/format';
+import {
+  describeEntity,
+  indexItem,
+  isNameHash,
+  makeSet,
+  readDocument,
+  resolve,
+  writeRecord,
+  type EntityRecord,
+} from '@tweakcad/format';
 import { DocBuilder } from '../docBuilder';
 import { Docs, instancePath, pathOf } from '../assemblyDocs';
 import { BASE, attachmentModels } from '../attachmentDocs';
@@ -484,6 +493,67 @@ describe('a feature that leaves several solids in one shape', { timeout: 60_000 
     delete summary.geometry;
     expect(resolve({ ...old, snapshot: summary }, state, ev.adapter).outcome).toBe('ask');
     ev.adapter.dispose();
+  });
+
+  it('keeps what was set on a body before a Split Body on both pieces, and on every piece of a split of a split', () => {
+    const d = new DocBuilder();
+    const bar = d.sketch('xy', (x) => x.rect(-20, -2, 40, 4));
+    d.extrude({ sketch: bar.feature, profiles: [bar.region([0, 0])], sides: [{ distance: '4 mm' }] });
+    const doc = d.document();
+    const display = service.evaluate(structuredClone(doc));
+    const body = service.pick({ key: display.definitions[0]!.bodies[0]!.key }) as PickedEntity;
+    // The bar's end at x = -20, on the negative side of the first split.
+    const end = service.pick({ key: raycast(display, 0, [-50, 0, 2], [1, 0, 0])!.key }) as PickedEntity;
+    const part = (doc.parts as Json[])[0]!;
+    const attribute = (picked: PickedEntity, properties: Json) => {
+      (part.attributes as Json[]).push({ id: d.id('attr'), target: picked.reference, properties });
+      Object.assign(doc.names as Json, picked.names);
+    };
+    attribute(body, { color: d.val('"#ff8000"'), opacity: d.val('0.5'), name: d.val('"Bar"') });
+    attribute(end, { color: d.val('"#0000ff"') });
+    const bodyTargets = () => makeSet([{ entity: body.reference.entity as Json }]);
+    const split = (targets: Json, plane: 'yz' | 'xz') =>
+      (part.timeline as Json[]).push({
+        id: d.id('feat'),
+        type: 'core.split',
+        typeVersion: 1,
+        name: 'Split Body',
+        suppressed: d.val('false'),
+        frozen: { live: {} },
+        command: { alone: {} },
+        inputs: { targets, tool: { standard: { name: plane } }, keep: { both: {} } },
+      });
+    split(bodyTargets(), 'yz');
+    readsClean(doc);
+    const pieces = service.evaluate(structuredClone(doc)).definitions[0]!.bodies;
+    expect(pieces).toHaveLength(2);
+    expect(pieces.map((b) => [b.color, b.opacity, b.name])).toEqual([
+      ['#ff8000', 0.5, 'Bar'],
+      ['#ff8000', 0.5, 'Bar'],
+    ]);
+    const negative = pieces.find((b) => minX(b.mesh.positions) < -1)!;
+    expect(negative.faceStyles.map((f) => f.color)).toEqual(['#0000ff']);
+
+    // Hidden before the split: both pieces hidden.
+    const hidden = structuredClone(doc);
+    ((hidden.parts as Json[])[0]!.attributes as Json[]).push({
+      id: d.id('attr'),
+      target: body.reference,
+      properties: { visible: d.val('false') },
+    });
+    expect(service.evaluate(hidden).definitions[0]!.bodies.map((b) => b.visible)).toEqual([false, false]);
+
+    // Both pieces split again across y: four pieces, each with what was set on the bar.
+    const evaluated = evaluateDocument(structuredClone(doc), k);
+    const state = evaluated.parts.get(d.partId)!.state;
+    const records = [...state.bodies.keys()].map((key) => writeRecord(state.get(key)!, state, evaluated.adapter));
+    Object.assign(doc.names as Json, evaluated.names.toJson());
+    evaluated.adapter.dispose();
+    split(makeSet(records.map((entity) => ({ entity: entity as unknown as Json }))), 'xz');
+    readsClean(doc);
+    const quarters = service.evaluate(structuredClone(doc)).definitions[0]!.bodies;
+    expect(quarters).toHaveLength(4);
+    expect(new Set(quarters.map((b) => `${b.color} ${b.opacity} ${b.name}`))).toEqual(new Set(['#ff8000 0.5 Bar']));
   });
 
   it('gives each piece of a joined body its own merged identities, so Hide on one piece hides it alone', () => {
@@ -1446,6 +1516,51 @@ describe('assemblies', { timeout: 60_000 }, () => {
     const held = k.shapeCount;
     for (let i = 0; i < 3; i++) expect(pick().reference.entity.snapshot).toEqual(snapshot);
     expect(k.shapeCount).toBe(held);
+  });
+
+  it('gives the external curves of an instance where the assembly places it, in the frame of another', () => {
+    const dd = new Docs();
+    const part = dd.part('Block');
+    part.box('20 mm', '10 mm', '5 mm');
+    const a = dd.assembly('Pair');
+    a.instance({ part: { id: part.id } }, { grounded: true });
+    const second = a.instance({ part: { id: part.id } }, { at: [50, 0, 0], turnZ: 90 });
+    const display = service.evaluate(dd.document({ assembly: { id: a.id } }));
+    const def = display.definitions[display.assemblies[0]!.instances[0]!.definition]!;
+    const top = [...def.bodies[0]!.mesh.faces]
+      .filter((_, i) => i % 3 === 2)
+      .find((key) => close(service.properties(key)!.measures.normal as number[], [0, 0, 1]))!;
+    const first = { assembly: a.id, index: 0 };
+    const frameOf = pathOf(instancePath(second));
+    // A sketch on the second block's XY plane: the first block's top, read in the second's frame, lies at y 40 to 60.
+    const frame = { origin: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], normal: [0, 0, 1] };
+    const projected = service.externalCurves({ key: top, instance: first }, 'project', frame, { frameOf });
+    if (!('shapes' in projected)) throw new Error(projected.pause);
+    const ends = projected.shapes.flatMap((s) => (s.kind === 'line' ? [s.start, s.end] : []));
+    expect(ends).toHaveLength(8);
+    for (const [x, y] of ends) {
+      expect(Math.abs(Math.abs(x) - 5)).toBeLessThan(1e-9);
+      expect(Math.min(Math.abs(y - 40), Math.abs(y - 60))).toBeLessThan(1e-9);
+    }
+    // Each edge keeps a key of the block's definition: projected alone through the instance it gives the same
+    // curve, and a pick through the instance names it.
+    for (const [i, key] of (projected.edges ?? []).entries()) {
+      const alone = service.externalCurves({ key, instance: first }, 'project', frame, { frameOf });
+      expect('shapes' in alone && alone.shapes).toEqual([projected.shapes[i]]);
+      expect(service.pick({ key, instance: first }, { frameOf })?.reference).toMatchObject({
+        entity: expect.any(Object),
+      });
+    }
+    // A plane of the second block's frame through the first block: the section, in the second's frame.
+    const across = { origin: [0, 50, 0], x: [1, 0, 0], y: [0, 0, 1], normal: [0, -1, 0] };
+    const body = def.bodies[0]!.key;
+    const cut = service.externalCurves({ key: body, instance: first }, 'intersect', across, { frameOf });
+    if (!('shapes' in cut)) throw new Error(cut.pause);
+    expect(cut.shapes).toHaveLength(4);
+    for (const s of cut.shapes)
+      for (const [x, z] of s.kind === 'line' ? [s.start, s.end] : [])
+        expect([Math.abs(Math.abs(x) - 5), Math.abs(Math.abs(z) - 2.5)].some((d) => d < 1e-9)).toBe(true);
+    expect(cut.along).toHaveLength(4);
   });
 
   it("keeps a subassembly's own instance attributes where it is placed, under the outer assembly's", () => {

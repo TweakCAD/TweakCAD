@@ -17,7 +17,7 @@
  * x, then y, in the sketch frame (9.7's writing order), circles, ellipses and
  * their arcs counter-clockwise, an open B-spline from its smaller end and a
  * closed one counter-clockwise. A row that cannot be built (its external
- * link broken) pauses its sketch.
+ * link broken) is left out and named, and its sketch pauses (`sketch.ts`).
  *
  * An `intersect` or `silhouette` row follows its curve by `along`: the names
  * of the faces the curve lies on and of those at its ends, so a parameter
@@ -44,6 +44,7 @@ import {
   type V3,
 } from './context';
 import { entityOf } from './places';
+import { inContextOf } from './references';
 import { segment } from './curveEdges';
 
 /**
@@ -348,17 +349,24 @@ function silhouetteOf(ctx: BuildContext, face: NamedEntity, n: V3): Sourced[] {
   throw new FeaturePause(`the silhouette of a ${s.kind} face is not built yet`);
 }
 
-/** The part curves an external row's mode makes from its source, with the source. */
+/**
+ * The part curves an external row's mode makes from its source, with the
+ * source and the state it lies in: the part, or for an `inContext` source
+ * the context's captured geometry, already placed in the part's frame (12.4).
+ */
 function sourceCurves(
   ctx: BuildContext,
   row: Json,
   mode: string,
   frame: Frame,
-): { source: NamedEntity; curves: Sourced[] } {
+): { source: NamedEntity; state: NamedState; curves: Sourced[] } {
   const { kernel: k, adapter } = ctx.ev;
-  const ref = row.source as Json;
+  const opened = inContextOf(ctx, row.source as Json);
+  const where = opened?.w ?? ctx;
+  const ref = opened?.ref ?? (row.source as Json);
   if (!('entity' in ref)) throw new FeaturePause('an external curve takes a model entity as its source');
-  const source = entityOf(ctx, ref, 'the source');
+  const source = entityOf(where, ref, 'the source');
+  const state = where.part.state;
   switch (mode) {
     case 'project': {
       if (source.kind !== 'edge')
@@ -366,12 +374,12 @@ function sourceCurves(
           'a projected curve takes one edge; a face is projected as one row per edge of its boundary',
         );
       const edge = adapter.handleOf(source.key);
-      return { source, curves: [{ curve: edgeCurve(k, edge), edge }] };
+      return { source, state, curves: [{ curve: edgeCurve(k, edge), edge }] };
     }
     case 'intersect':
-      return { source, curves: sectionOf(k, adapter.handleOf(source.key), source.kind, frame) };
+      return { source, state, curves: sectionOf(k, adapter.handleOf(source.key), source.kind, frame) };
     case 'silhouette':
-      return { source, curves: silhouetteOf(ctx, source, frame.normal) };
+      return { source, state, curves: silhouetteOf(ctx, source, frame.normal) };
     default:
       throw new FeaturePause(`the external mode ${mode} is not built yet`);
   }
@@ -569,13 +577,27 @@ function selected(row: Json, shapes: CurveShape[]): CurveShape {
   return chosen.shape;
 }
 
-/** Every external row of a sketch, built in the sketch frame; a row that cannot be built pauses the sketch. */
-export function buildExternals(ctx: BuildContext, frame: Frame): ExternalCurve[] {
+/** An external row that could not be built: its id, its name as the sketch browser gives it, and why. */
+export interface BrokenExternal {
+  id: string;
+  name: string;
+  message: string;
+}
+
+/**
+ * Every external row of a sketch, built in the sketch frame, and the rows
+ * that cannot be built. A row is named as the sketch browser names it:
+ * "Projected curve" and its place among the sketch's external rows.
+ */
+export function buildExternals(ctx: BuildContext, frame: Frame): { built: ExternalCurve[]; broken: BrokenExternal[] } {
   const { values } = ctx.ev;
   const out: ExternalCurve[] = [];
+  const broken: BrokenExternal[] = [];
+  let number = 0;
   for (const row of ctx.inputs.curves as Json[]) {
     if (row.kind !== 'external') continue;
     const id = row.id as string;
+    number++;
     try {
       const mode = values.literal(row.mode, {
         type: 'choice',
@@ -584,20 +606,20 @@ export function buildExternals(ctx: BuildContext, frame: Frame): ExternalCurve[]
       const several = mode !== 'project';
       if (!several && (row.index !== undefined || row.along !== undefined))
         throw new FeaturePause('a projected curve carries no along, index, count or near');
-      const { source, curves } = sourceCurves(ctx, row, mode, frame);
+      const { source, state, curves } = sourceCurves(ctx, row, mode, frame);
       const shapes = curves.map((c) => project(frame, c.curve));
       let shape = shapes[0] as CurveShape;
       if (several && row.along !== undefined) {
-        const place = placer(ctx.ev.kernel, ctx.ev.adapter, ctx.part.state, source);
+        const place = placer(ctx.ev.kernel, ctx.ev.adapter, state, source);
         const placed = curves.map((c, i) => ({ shape: shapes[i] as CurveShape, lies: place(c.edge) }));
         shape = followed(row.along as Json, placed);
       } else if (several) shape = selected(row, shapes);
       const bounds = values.literal(row.defining, FLAG) === true && values.literal(row.construction, FLAG) !== true;
       out.push({ id, shape, bounds });
     } catch (e) {
-      if (e instanceof FeaturePause) throw new FeaturePause(`external curve ${id}: ${e.message}`);
-      throw e;
+      if (!(e instanceof FeaturePause)) throw e;
+      broken.push({ id, name: `Projected curve ${number}`, message: e.message });
     }
   }
-  return out;
+  return { built: out, broken };
 }

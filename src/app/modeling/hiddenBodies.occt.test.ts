@@ -1,8 +1,9 @@
 /**
  * An operation on all bodies on the real kernel: written with a body
  * hidden, a join, cut or intersect leaves that body out; the same document
- * written before acts on every body, hidden or not, as it always did; and
- * an edit records the bodies hidden when it is written.
+ * written before acts on every body, hidden or not, as it always did; a
+ * panel's list follows bodies shown and hidden while it is open; and an
+ * edit keeps what the feature stores until then.
  */
 import { realpathSync } from 'node:fs';
 import { dirname, resolve as resolvePath } from 'node:path';
@@ -13,8 +14,8 @@ import type { PickedEntity } from '@tweakcad/worker/src/v2/service/types';
 import { loadKernel, session, type Kernel } from '../../fixtures/harness';
 import { setVisible } from '../attributes';
 import { partOf } from '../features';
-import { editTarget, ValueSlots, writeFeature } from './feature';
-import { hiddenBodiesBefore, leaveHiddenOut } from './hiddenBodies';
+import { editTarget, newTarget, ValueSlots, writeFeature } from './feature';
+import { HiddenBodiesTracker, leaveHiddenOut } from './hiddenBodies';
 import { buildPrimitive, readPrimitive } from './primitive';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -39,7 +40,7 @@ const box = (x: number, width: number, operation?: string, depth = 10, y = 0): J
 });
 
 describe('a join of all bodies', () => {
-  it('leaves out the bodies hidden when it is written, and an edit records them again', async () => {
+  it('leaves out the bodies hidden when it is written, and an edit keeps them', async () => {
     const { s, call, display, part } = await session(kernel, 'Hidden join', 11);
     await call('feature_primitive', box(0, 10, 'new'));
     await call('feature_primitive', box(20, 10, 'new'));
@@ -71,12 +72,13 @@ describe('a join of all bodies', () => {
     const old = structuredClone(s.editor.document) as Json;
     (findInputs(old, bar.id as string).operation as Json).targets = { all: {} };
 
-    // Shown again, then the bar edited: nothing is hidden, so it joins both.
+    // Shown again, then the bar edited with nothing changed: it stays as written.
+    const stored = structuredClone(targets());
     await hide(bodies.find((b) => b.id === right!.id)!.key, true);
     await edit(bar.id as string);
-    expect(targets()).toEqual({ all: {} });
+    expect(targets()).toEqual(stored);
     bodies = (await display()).definitions[0]!.bodies;
-    expect(bodies).toHaveLength(1);
+    expect(bodies).toHaveLength(2);
 
     // Evaluated last: the service then holds that evaluation, not the session's.
     expect(kernel.service.evaluate(old).definitions[0]!.bodies).toHaveLength(1);
@@ -86,10 +88,95 @@ describe('a join of all bodies', () => {
       const target = editTarget(doc, part, feature, 'core.primitive')!;
       const form = readPrimitive(doc, part, target.base as Json)!;
       const built = buildPrimitive(doc, target, form, new ValueSlots(() => s.editor.newId('val'), target.base, doc));
-      const written = leaveHiddenOut(doc, built, await hiddenBodiesBefore(s, target));
+      const tracker = new HiddenBodiesTracker(s, target);
+      const done = tracker.attach();
+      const written = leaveHiddenOut(doc, target, built, await tracker.settled());
+      done();
       if (!written.ok) throw new Error(written.message);
       expect(writeFeature(s.editor, target, 'core.primitive', written).ok).toBe(true);
     }
+  });
+});
+
+describe("a panel's bodies left out", () => {
+  it('follow the bodies shown and hidden while it is open, from the stored ones on an edit', async () => {
+    const { s, call, display, part } = await session(kernel, 'Hidden follow', 14);
+    await call('feature_primitive', box(0, 10, 'new'));
+    await call('feature_primitive', box(20, 10, 'new'));
+    const [left, right] = (await display()).definitions[0]!.bodies;
+    const show = async (id: string, visible: boolean) => {
+      const key = (await display()).definitions[0]!.bodies.find((b) => b.id === id)!.key;
+      const picked = (await s.pick({ key })) as unknown as PickedEntity;
+      const r = setVisible(
+        s.editor,
+        part,
+        { reference: picked.reference as unknown as Json, names: picked.names },
+        visible,
+      );
+      expect(r.ok).toBe(true);
+      await s.scheduler.whenIdle();
+    };
+    await show(left!.id, false);
+    await show(right!.id, false);
+    // A bar across both, written with both hidden: it leaves both out and joins neither.
+    await call('feature_primitive', box(10, 30));
+    const timeline = partOf(s.editor.document, part)!.timeline as Json[];
+    const bar = timeline[timeline.length - 1]!.id as string;
+    const stored = structuredClone((findInputs(s.editor.document, bar).operation as Json).targets as Json);
+    expect(((stored.all as Json).except as Json).set).toHaveLength(2);
+    expect((await display()).definitions[0]!.bodies).toHaveLength(3);
+
+    // A new bar's panel opened with both hidden, both shown again before OK: it leaves none out.
+    const fresh = newTarget(s.editor, part, 'Box');
+    const form = readPrimitive(s.editor.document, part, findInputs(s.editor.document, bar))!;
+    s.scheduler.setBefore(fresh);
+    const opened = new HiddenBodiesTracker(s, fresh);
+    const closeOpened = opened.attach();
+    expect((await opened.settled()).hidden).toHaveLength(2);
+    expect([...opened.state.names].sort()).toEqual(['Body 1', 'Body 2']);
+    await show(left!.id, true);
+    await show(right!.id, true);
+    const none = await opened.settled();
+    expect(none).toEqual({ hidden: [], asStored: false });
+    expect(opened.state.names).toEqual([]);
+    const doc = s.editor.document;
+    const built = buildPrimitive(doc, fresh, form, new ValueSlots(() => s.editor.newId('val')));
+    const written = leaveHiddenOut(doc, fresh, built, none);
+    expect(written.ok && (written.inputs.operation as Json).targets).toEqual({ all: {} });
+    closeOpened();
+    s.scheduler.setBefore(null);
+
+    // The first bar edited with both shown: it reads and writes what it stores, so OK changes nothing.
+    const target = editTarget(s.editor.document, part, bar, 'core.primitive')!;
+    s.scheduler.setBefore(target);
+    const editing = new HiddenBodiesTracker(s, target);
+    const closeEditing = editing.attach();
+    const asStored = await editing.settled();
+    expect(asStored.asStored).toBe(true);
+    expect([...editing.state.names].sort()).toEqual(['Body 1', 'Body 2']);
+    const write = (leftOut: typeof asStored) => {
+      const at = s.editor.document;
+      const read = readPrimitive(at, part, target.base as Json)!;
+      const out = leaveHiddenOut(
+        at,
+        target,
+        buildPrimitive(at, target, read, new ValueSlots(() => s.editor.newId('val'), target.base, at)),
+        leftOut,
+      );
+      if (!out.ok) throw new Error(out.message);
+      return (out.inputs.operation as Json).targets;
+    };
+    expect(write(asStored)).toEqual(stored);
+    // The right box hidden with the panel open: the list is the bodies hidden then.
+    await show(right!.id, false);
+    const following = await editing.settled();
+    expect(following.asStored).toBe(false);
+    expect(following.hidden).toHaveLength(1);
+    expect(editing.state.names).toEqual(['Body 2']);
+    expect(Object.keys(((write(following) as Json).all as Json).except as Json)).toEqual(['set']);
+    expect((((write(following) as Json).all as Json).except as Json).set).toHaveLength(1);
+    closeEditing();
+    s.scheduler.setBefore(null);
   });
 });
 
