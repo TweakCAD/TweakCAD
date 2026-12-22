@@ -2,7 +2,7 @@ import type { GcsWrapper } from '@salusoft89/planegcs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ConstraintGlyphs } from './ConstraintGlyphs';
-import { DimensionLabels, errorShift } from './DimensionLabels';
+import { DimensionLabels, errorShift, leaveLabel } from './DimensionLabels';
 import { SketchBrowser } from './SketchBrowser';
 import { ToolOptions } from './ToolOptions';
 import { SketchPalette } from './SketchPalette';
@@ -165,6 +165,30 @@ describe('dimension labels', () => {
     t.session.clearEditing();
     expect(render()).toContain('>30 mm</button>');
     expect(render()).not.toContain('Driven dimension');
+  });
+
+  it('writes changed text when the label is left by a click elsewhere, and keeps refused text open with the reason', () => {
+    const t = openTestSession(gcs);
+    t.session.setTool('line');
+    t.click(10, 10);
+    t.click(40, 10);
+    t.session.setTool('dimension');
+    t.click(25, 10);
+    t.click(25, 0);
+    const id = t.session.getState().editing as string;
+    const shown = () => t.session.labels().find((l) => l.id === id)?.text;
+    // Left as it opened: it closes and nothing is written.
+    const before = t.inputs();
+    expect(leaveLabel(t.session, id, '30', '30')).toEqual({ close: true });
+    expect(t.inputs()).toBe(before);
+    // Refused: it stays open with the reason, and the text typed is not lost.
+    const refused = leaveLabel(t.session, id, 'widht + 1', '30');
+    expect(refused).toEqual({ close: false, error: expect.stringContaining('widht is not a parameter') });
+    expect(t.inputs()).toBe(before);
+    // Changed: it is written as Enter writes it.
+    expect(leaveLabel(t.session, id, '25', '30')).toEqual({ close: true });
+    expect(t.inputs()).not.toBe(before);
+    expect(shown()).toBe('25 mm');
   });
 });
 
