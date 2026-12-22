@@ -245,27 +245,42 @@ function bareNumber(node: Node): (Node & { kind: 'number' }) | undefined {
 }
 
 /**
- * The first bare number, innermost first, that sits beside a scalar quantity
- * among operands of one quantity, with the unit `units` gives that quantity.
+ * The bare numbers that carry a unit for an operand with none: the number
+ * itself, or for an expression with no unit (`4*1.155`), its leading numbers
+ * as a whole expression takes the field's unit (`leadingNumbers`).
+ * Undefined for an operand with a unit, or with no bare number to carry one.
+ */
+function unitlessNumbers(node: Node, isRatio: (node: Node) => boolean): Node[] | undefined {
+  const number = bareNumber(node);
+  if (number) return [number];
+  if (!isRatio(node)) return undefined;
+  const leading = leadingNumbers(node, isRatio);
+  return leading && leading.length > 0 ? leading : undefined;
+}
+
+/**
+ * The first operand with no unit, innermost first, that sits beside a scalar
+ * quantity among operands of one quantity: the bare numbers to give the unit
+ * `units` gives that quantity.
  */
 function bareBeside(
   node: Node,
   typeOf: (node: Node) => ExprType | undefined,
+  isRatio: (node: Node) => boolean,
   units: Readonly<Record<string, string>>,
-): { number: Node & { kind: 'number' }; unit: string } | undefined {
+): { numbers: Node[]; unit: string } | undefined {
   for (const child of childrenOf(node)) {
-    const found = bareBeside(child, typeOf, units);
+    const found = bareBeside(child, typeOf, isRatio, units);
     if (found) return found;
   }
   const operands = sameQuantityOperands(node);
-  const number = operands.map(bareNumber).find((n) => n !== undefined);
-  if (!number) return undefined;
+  const numbers = operands.map((o) => unitlessNumbers(o, isRatio)).find((n) => n !== undefined);
+  if (!numbers) return undefined;
   for (const operand of operands) {
-    if (bareNumber(operand)) continue;
     const type = typeOf(operand);
     const quantity = type?.kind === 'scalar' ? quantityOf(type.dim)?.name : undefined;
     const unit = quantity === undefined ? undefined : units[quantity];
-    if (unit) return { number, unit };
+    if (unit) return { numbers, unit };
   }
   return undefined;
 }
@@ -336,9 +351,12 @@ function printedWithUnits(compiled: CompiledExpression, text: string, numbers: r
  *
  * - the unit goes after each bare number the grammar would refuse beside a
  *   length or an angle (`width - 0.2` becomes `width - 0.2 mm`): one operand
- *   of `+ - %`, a comparison, `?:`'s branches, min, max, atan2 or vector. A
- *   bare number in `* / ^` stays a ratio. Where a bare number sits beside
- *   another quantity, a refusal names the unit to write;
+ *   of `+ - %`, a comparison, `?:`'s branches, min, max, atan2 or vector. An
+ *   operand with no unit made with bare numbers takes it as a whole
+ *   expression does, after its leading number (`4*1.155 + 2*cl` becomes
+ *   `4 mm * 1.155 + 2 * cl`). A bare number in `* / ^` stays a ratio. Where a
+ *   bare number sits beside another quantity, a refusal names the unit to
+ *   write;
  * - with `target` a length, angle or lead, a whole expression whose result
  *   has no unit takes the field's unit, as a bare number does: after its
  *   leading number (`16.2/sqrt(3)` becomes `16.2 mm / sqrt(3)`), else as a
@@ -372,27 +390,28 @@ export function withOperandUnits(
         return undefined;
       }
     };
+    const isRatio = (node: Node) => {
+      const type = typeOf(node);
+      return type?.kind === 'scalar' && quantityOf(type.dim)?.name === 'ratio';
+    };
     let whole: ExprType;
     try {
       whole = checkTypes(compiled, environment);
     } catch (e) {
       if (!(e instanceof ExprError)) throw e;
       if (e.kind !== 'type') return { ok: true, text: written };
-      const fix = bareBeside(compiled.ast, typeOf, OPERAND_UNITS);
+      const fix = bareBeside(compiled.ast, typeOf, isRatio, OPERAND_UNITS);
       if (fix) {
-        written = printedWithUnits(compiled, written, [fix.number], fix.unit);
+        written = printedWithUnits(compiled, written, fix.numbers, fix.unit);
         continue;
       }
-      const hint = bareBeside(compiled.ast, typeOf, SUGGESTED_UNITS);
-      if (!hint) return { ok: true, text: written };
-      const number = written.slice(hint.number.start, hint.number.end);
+      const hint = bareBeside(compiled.ast, typeOf, isRatio, SUGGESTED_UNITS);
+      const first = hint?.numbers[0];
+      if (!hint || !first) return { ok: true, text: written };
+      const number = written.slice(first.start, first.end);
       return { ok: false, message: `${number} has no unit: use ${number} ${hint.unit}?` };
     }
     const unit = target?.type === 'number' && target.quantity !== undefined ? FIELD_UNITS[target.quantity] : undefined;
-    const isRatio = (node: Node) => {
-      const type = typeOf(node);
-      return type?.kind === 'scalar' && quantityOf(type.dim)?.name === 'ratio';
-    };
     if (unit === undefined || whole.kind !== 'scalar' || quantityOf(whole.dim)?.name !== 'ratio')
       return { ok: true, text: written };
     const leading = leadingNumbers(compiled.ast, isRatio);

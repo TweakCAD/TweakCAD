@@ -2,7 +2,9 @@
  * The labels of the sketch's dimensions as HTML over the viewport, placed
  * every frame through `project` (part coordinates to pixels in the
  * overlay), so they follow the camera. Clicking a label edits its value's
- * expression; Enter writes it through the session, Escape leaves it. Which
+ * expression; Enter writes it through the session, and so does clicking
+ * away from changed text; Escape leaves it. Text the session refuses stays
+ * in the open label with the reason, whichever way it was written. Which
  * label is open is the session's, so a dimension just placed opens by itself.
  * Labels take clicks with the Select tool only; with any other tool a click
  * lands on the geometry under them. The wheel always goes on to the view.
@@ -121,9 +123,29 @@ export function errorShift(box: Span, view: Span, palette: Span | null): number 
   return box.right > right ? Math.max(view.left - box.left, right - box.right) : 0;
 }
 
+/**
+ * What leaving a dimension's open label does with its text, as clicking
+ * away does: text as it opened closes the label; changed text is written as
+ * Enter writes it, and closes it once written. Refused, the label stays open
+ * with the text and why, so nothing typed is dropped unsaid.
+ */
+export function leaveLabel(
+  session: Pick<SketchSession, 'setDimension'>,
+  id: string,
+  text: string,
+  opened: string,
+): { close: true } | { close: false; error: string } {
+  if (text.trim() === opened.trim()) return { close: true };
+  const result = session.setDimension(id, text);
+  return result.ok ? { close: true } : { close: false, error: result.error.message };
+}
+
 function LabelEditor({ label, session, onClose }: { label: SketchLabel; session: SketchSession; onClose: () => void }) {
-  const [text, setText] = useState(() => fieldText(label.expression, label.unit));
+  const [opened] = useState(() => fieldText(label.expression, label.unit));
+  const [text, setText] = useState(opened);
   const [error, setError] = useState<string | null>(null);
+  // Closed by Enter or Escape: the blur that follows has nothing to write.
+  const done = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const errorBox = useRef<HTMLDivElement>(null);
 
@@ -147,8 +169,23 @@ function LabelEditor({ label, session, onClose }: { label: SketchLabel; session:
 
   const commit = () => {
     const result = session.setDimension(label.id, text);
-    if (result.ok) onClose();
-    else setError(result.error.message);
+    if (!result.ok) {
+      setError(result.error.message);
+      return;
+    }
+    done.current = true;
+    onClose();
+  };
+  const close = () => {
+    done.current = true;
+    onClose();
+  };
+  // Clicking away writes changed text; refused, the label stays open with it and the reason.
+  const leave = () => {
+    if (done.current) return;
+    const left = leaveLabel(session, label.id, text, opened);
+    if (left.close) close();
+    else setError(left.error);
   };
 
   return (
@@ -171,9 +208,9 @@ function LabelEditor({ label, session, onClose }: { label: SketchLabel; session:
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === 'Enter') commit();
-          else if (e.key === 'Escape') onClose();
+          else if (e.key === 'Escape') close();
         }}
-        onBlur={onClose}
+        onBlur={leave}
         style={styles.input}
       />
       <span style={styles.unit}>{label.unit}</span>

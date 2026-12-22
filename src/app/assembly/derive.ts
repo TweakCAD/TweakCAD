@@ -6,7 +6,7 @@
  * part's bodies, cut from them or intersected with them; all the source's
  * bodies, or those of the names chosen (`deriveItems`).
  */
-import { isPlainObject } from '@tweakcad/format';
+import { builtFrom, isPlainObject } from '@tweakcad/format';
 import type { Doc, Json } from '@tweakcad/editor';
 import { findFeature, partsOf } from '../features';
 import {
@@ -89,17 +89,54 @@ export function sourceOfKey(key: string): DeriveSource | null {
         : null;
 }
 
-/** What a part can derive from: the other parts, the assemblies and the library's documents. */
+/**
+ * What a part can derive from: the other parts, the assemblies and the
+ * library's documents, leaving out every source that would loop back to the
+ * part (`loopingSource`).
+ */
 export function deriveSources(doc: Doc, part: string): { key: string; label: string }[] {
   return [
-    ...partsOf(doc)
-      .filter((p) => p.id !== part)
-      .map((p) => ({ key: `part:${String(p.id)}`, label: String(p.name) })),
+    ...partsOf(doc).map((p) => ({ key: `part:${String(p.id)}`, label: String(p.name) })),
     ...assembliesOf(doc).map((a) => ({ key: `assembly:${String(a.id)}`, label: `${String(a.name)} (assembly)` })),
     ...libraryOf(doc)
       .filter((e) => e.kind === 'document')
       .map((e) => ({ key: `component:${String(e.id)}`, label: `${String(e.name)} (component)` })),
-  ];
+  ].filter((s) => {
+    const source = sourceOfKey(s.key);
+    return source !== null && loopingSource(doc, part, source) === null;
+  });
+}
+
+/** Whether `assembly` places `part`, itself or through the assemblies it places, at any depth. */
+function holds(doc: Doc, assembly: string, part: string, seen = new Set<string>()): boolean {
+  if (seen.has(assembly)) return false;
+  seen.add(assembly);
+  const row = assembliesOf(doc).find((a) => a.id === assembly);
+  const instances = Array.isArray(row?.instances) ? (row.instances as Json[]) : [];
+  return instances.some((i) => {
+    const of = isPlainObject(i.of) ? i.of : {};
+    if (isPlainObject(of.part)) return of.part.id === part;
+    return isPlainObject(of.assembly) && holds(doc, String(of.assembly.id), part, seen);
+  });
+}
+
+/**
+ * Why `part` cannot derive from `source`: the source is the part, or is
+ * built from it (an assembly that holds it at any depth, a part that derives
+ * from it), so the derive would loop back to the part (20); null when it can.
+ */
+export function loopingSource(doc: Doc, part: string, source: DeriveSource): string | null {
+  if ('component' in source) return null;
+  const id = 'part' in source ? source.part : source.assembly;
+  const name = (rows: Json[], of: string) => String(rows.find((r) => r.id === of)?.name ?? of);
+  const own = name(partsOf(doc), part);
+  if (id === part) return `${own} cannot derive from itself`;
+  if (!builtFrom(doc, id).has(part)) return null;
+  if ('part' in source) return `${own} cannot derive from ${name(partsOf(doc), id)}: it derives from ${own}`;
+  const label = name(assembliesOf(doc), id);
+  return holds(doc, id, part)
+    ? `${own} cannot derive from ${label}: ${label} holds ${own}`
+    : `${own} cannot derive from ${label}: a part ${label} holds derives from ${own}`;
 }
 
 /** The frame's rotation of a derive that is not turned. */
@@ -130,6 +167,8 @@ const PLACEMENT = { type: 'placement' } as const;
 
 export function buildDerive(doc: Doc, target: FeatureTarget, form: DeriveForm, values: ValueSlots): Built {
   if (!form.source) return { ok: false, message: 'Choose what to derive', field: 'source' };
+  const looping = loopingSource(doc, target.part, form.source);
+  if (looping) return { ok: false, message: looping, field: 'source' };
   const from: Json =
     'part' in form.source
       ? { part: { id: form.source.part } }

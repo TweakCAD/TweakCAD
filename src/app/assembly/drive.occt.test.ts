@@ -9,7 +9,9 @@
  * driven, and animated, to every angle whose pose closes, wherever it stood
  * and whatever its dead zone lies between; a loop's pin-slot is driven by
  * one value, the rest following, and a crank stops where a loop joint's
- * limit stops it.
+ * limit stops it; a scissor stool folds to where its pin reaches the
+ * slot's end and stops there, or, its arms 4.2 µm apart, follows the legs
+ * swinging up through the fold.
  */
 import { readFileSync } from 'node:fs';
 import { dirname, resolve as resolvePath } from 'node:path';
@@ -700,5 +702,106 @@ describe('Drive Joint', { timeout: 180_000 }, () => {
     });
     expect(stateOf(s, assembly, screw).rz).toBe(720);
     expect(stateOf(s, assembly, jaw).tz).toBeCloseTo(3.5, 6);
+  });
+
+  /**
+   * A scissor stool: two frames crossed on a centre pin (Revolute 2), the
+   * outer one hinged under the seat (Revolute 1), the inner one's top pin in
+   * a slot under the seat (Pin-slot 1, Slide X 0 to 182 mm). At 0 the legs
+   * stand 40° apart, each arm 70° from the slot; at −40° they fold together.
+   * The stool as saved holds the outer arm's end where it was built, 4.2 µm
+   * short of the inner arm's 185 mm and turned 7.5e-4° from it.
+   */
+  const stool = () => readFileSync(resolvePath(FIXTURES, 'scissor-stool.cadjson'), 'utf8');
+  const builtArm = 'vector(0.002429599 mm, 184.995779666 mm, 10 mm)';
+  async function stoolDriver(text: string) {
+    const { s, assembly, joint } = await openedWith(JSON.parse(text) as Json);
+    const [hinge, centre, pinSlot] = [joint('revolute'), joint('revolute', 2), joint('pinSlot')];
+    // Each drive as the Drive panel makes it: from where the joint is shown.
+    return async (rz: number) => {
+      const from = driveFrom((await shownDisplay(s)) as Display, s.editor.document, assembly, centre);
+      const drive: Drive = { assembly, joint: centre, ...(from ? { from } : {}) };
+      const outcome = await previewed(s, drive, { rz });
+      expect(await commitSolved(s, 'Drive', driveCommands(centre, { rz }), () => true, { drive })).toEqual({
+        ok: true,
+      });
+      const at = (id: string, dof: string) => stateOf(s, assembly, id)[dof] as number;
+      return { outcome, centre: at(centre, 'rz'), hinge: at(hinge, 'rz'), slide: at(pinSlot, 'tx') };
+    };
+  }
+
+  it("stops a scissor stool's fold where the pin reaches the slot's end, on both sides, the legs upright at the fold", async () => {
+    expect(stool()).toContain(builtArm);
+    const drive = await stoolDriver(stool().replace(builtArm, 'vector(0 mm, 185 mm, 10 mm)'));
+    const stop = (deg: number) => `Revolute 2 stops at ${deg}°, where Pin-slot 1 reaches its limit`;
+    // Opening, the pin reaches the slot's far end at 182 mm: 2·asin(182 / 370) − 40.
+    const open = await drive(25);
+    expect(open.outcome).toEqual({ refusal: null, note: stop(18.93) });
+    expect(open.centre).toBeCloseTo((2 * Math.asin(182 / 370) * 180) / Math.PI - 40, 6);
+    expect(open.slide).toBeCloseTo(182, 6);
+    // Folding past −40, from 0 or from the fold itself: it stops at −40, the pin at the slot's start and the legs
+    // upright, the hinge turned 20°, not swung on round onto the branch where the legs rise through the seat.
+    for (const [from, rz] of [
+      [0, -41],
+      [0, -45],
+      [-40, -41],
+      [-40, -45],
+    ] as const) {
+      await drive(from);
+      const folded = await drive(rz);
+      expect(folded.outcome).toEqual({ refusal: null, note: stop(-40) });
+      expect(folded.centre).toBeCloseTo(-40, 6);
+      expect(folded.hinge).toBeCloseTo(-20, 3);
+      expect(folded.slide).toBeCloseTo(0, 6);
+    }
+    // Driven to −40 itself, from 0 and from the stop just short of it, it arrives there and says nothing.
+    for (const from of [0, -45]) {
+      await drive(from);
+      const flat = await drive(-40);
+      expect(flat.outcome).toEqual({ refusal: null, note: null });
+      expect(flat.centre).toBeCloseTo(-40, 6);
+      expect(flat.hinge).toBeCloseTo(-20, 3);
+      expect(flat.slide).toBeCloseTo(0, 6);
+    }
+  });
+
+  it('follows a scissor stool whose arms differ by 4.2 µm through its fold, the legs swinging up past it', async () => {
+    // The pose by hand: the arms a (outer, turned `tilt` from the inner) and b meet at γ = θ + 40 − tilt, the pin
+    // d along the slot; the outer arm stands α from the slot, below it before the fold and above it after.
+    const [a, b] = [Math.hypot(0.002429599, 184.995779666), 185];
+    const tilt = (Math.atan2(0.002429599, 184.995779666) * 180) / Math.PI;
+    const byHand = (centre: number) => {
+      const gamma = ((centre + 40 - tilt) * Math.PI) / 180;
+      const d = Math.sqrt(a * a + b * b - 2 * a * b * Math.cos(gamma));
+      const alpha = (Math.acos((a * a + d * d - b * b) / (2 * a * d)) * 180) / Math.PI;
+      return { hinge: (gamma > 0 ? 70 - alpha : alpha - 290) + tilt, slide: d };
+    };
+    const matches = (pose: { hinge: number; slide: number }, centre: number) => {
+      expect(pose.hinge).toBeCloseTo(byHand(centre).hinge, 2);
+      expect(pose.slide).toBeCloseTo(byHand(centre).slide, 5);
+    };
+    // Driven by small steps through the fold, each pose is the one by hand: the hinge swings 180° within 0.02° of
+    // the fold, always the same way, and never winds on round.
+    const drive = await stoolDriver(stool());
+    let hinge = (await drive(0)).hinge;
+    for (const rz of [-20, -39, -39.9, -39.99, -39.999, -40, -40.001, -40.01, -40.1, -41, -45, -60]) {
+      const pose = await drive(rz);
+      expect(pose.outcome).toEqual({ refusal: null, note: null });
+      expect(pose.centre).toBe(rz);
+      matches(pose, rz);
+      expect(pose.hinge).toBeLessThan(hinge);
+      expect(pose.hinge).toBeGreaterThan(-360);
+      hinge = pose.hinge;
+    }
+    // And back up, the legs folding down through the seat's plane again to where they stood.
+    matches(await drive(-40.001), -40.001);
+    matches(await drive(0), 0);
+    // In one drive, the walk follows the swing as it goes: the same poses as by small steps.
+    for (const rz of [-40, -41, -45]) {
+      await drive(0);
+      const pose = await drive(rz);
+      expect(pose.outcome).toEqual({ refusal: null, note: null });
+      matches(pose, rz);
+    }
   });
 });

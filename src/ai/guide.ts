@@ -137,6 +137,8 @@ Joint ends are face or round-edge handles listed from the instance's own part.
 Two parts that stay together as they stand (a gear fixed to another on one pin)
 take a rigid joint as built on the components alone:
 \`assembly_joint {kind: "rigid", asBuilt: true, a: {instance: A1}, b: {instance: B1}}\`.
+Any other kind as built also takes the joint origin on either component, its axis
+for a revolute: \`origin: {instance: B1, at: <the pin's round face>}\`.
 \`assembly_set_joint\` renames a joint, and locks it where it stands (a locked
 joint is not driven; unlock it first) or unlocks it.
 \`assembly_position\` saves and restores poses; \`assembly_exploded_view\` spreads

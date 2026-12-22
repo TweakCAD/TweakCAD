@@ -81,11 +81,12 @@ export const PICK_PIXELS = 5;
 /** Width of a highlighted edge, sketch curve or construction outline, in screen pixels. */
 export const HIGHLIGHT_EDGE_PIXELS = 2;
 
-/** Render orders: translucent layers after solid bodies, highlights last. */
+/** Render orders: translucent layers after solid bodies, highlights after them, the joint glyph over everything. */
 export const ORDER = {
   thread: 800,
   region: 900,
   highlight: 999,
   construction: 1450,
   standard: 1500,
+  glyph: 1600,
 } as const;
