@@ -316,6 +316,38 @@ describe('the assembly tools on the kernel', { timeout: 120_000 }, () => {
     expect(readDocument(s.editor.document).refused).toBe(false);
   });
 
+  it('joins a revolute as built about its joint origin, whichever component it is on', async () => {
+    const { s, run, base, arm } = await boot();
+    const made = await call<Assembly>(run, 'assembly_create', { parts: [base] });
+    const inserted = await call<{ instance: string }>(run, 'assembly_insert', { part: arm, position: [30, 5, 12] });
+    const baseInstance = made.instances[0]?.id as string;
+    const armTop = await faceFacing(run, arm, [0, 0, 1]);
+    const ends = { a: { instance: baseInstance }, b: { instance: inserted.instance } };
+    const origin = { instance: inserted.instance, at: armTop };
+    // Components take no geometry; every kind but rigid takes a joint origin on one of them, and rigid none.
+    for (const input of [
+      { kind: 'revolute', asBuilt: true, ...ends },
+      { kind: 'revolute', asBuilt: true, a: { instance: baseInstance, at: armTop }, b: ends.b, origin },
+      { kind: 'revolute', asBuilt: true, ...ends, origin: { standard: 'xy' } },
+      { kind: 'rigid', asBuilt: true, ...ends, origin },
+    ])
+      expect((await refusal(run, 'assembly_joint', input)).code).toBe('INVALID_INPUT');
+    const joined = await call<{ joint: string; assembly: Assembly }>(run, 'assembly_joint', {
+      kind: 'revolute',
+      asBuilt: true,
+      ...ends,
+      origin,
+    });
+    const at = () => joined.assembly.instances.find((i) => i.id === inserted.instance);
+    expect(at()?.position.map((c) => Math.round(c * 1e6) / 1e6)).toEqual([30, 5, 12]);
+    // Driven, the arm turns about its own top face's centre, not about the base's.
+    const driven = await call<Assembly>(run, 'assembly_drive', { joint: joined.joint, values: { rz: 90 } });
+    const arm1 = driven.instances.find((i) => i.id === inserted.instance);
+    expect(arm1?.position.map((c) => Math.round(c * 1e6) / 1e6)).toEqual([30, 5, 12]);
+    expect(Math.abs(arm1?.rotation[2] ?? 0)).toBeCloseTo(Math.SQRT1_2, 5);
+    expect(readDocument(s.editor.document).refused).toBe(false);
+  });
+
   it("drills one hole through two parts and brings the second part's context up to date", async () => {
     const { s, run, base, arm } = await boot();
     const made = await call<Assembly>(run, 'assembly_create', { parts: [base] });
