@@ -7,7 +7,17 @@
 import { useMemo, useState } from 'react';
 import { Copy } from 'lucide-react';
 import type { PanelProps } from '../AppShell';
-import { Actions, Check, ErrorLine, ExprField, PanelCard, PickList, Select, ToggleRow } from '../modeling/panelKit';
+import {
+  Actions,
+  Check,
+  ErrorLine,
+  ExprField,
+  Note,
+  PanelCard,
+  PickList,
+  Select,
+  ToggleRow,
+} from '../modeling/panelKit';
 import { ComponentParameters } from './ComponentParameters';
 import { resolvedFields } from './parameterFields';
 import {
@@ -184,6 +194,8 @@ export function DerivePanel(props: PanelProps) {
           }
         />
       )}
+      {/* Why the source cannot be taken is said by the list it is chosen in. */}
+      <Note message={sources.length > 0 && panel.errorField === 'source' ? panel.error : null} />
       <PickList
         label="Place on"
         single
@@ -297,8 +309,8 @@ export function DerivePanel(props: PanelProps) {
         items={form.items}
         onChange={({ items, names }) => panel.update({ items, names })}
       />
-      <ErrorLine message={hint ?? panel.error} />
-      <Actions onCancel={close} onOk={panel.confirm} />
+      <ErrorLine message={hint ?? (panel.errorField === 'source' ? null : panel.error)} />
+      <Actions onCancel={close} onOk={panel.confirm} blocked={panel.blocked} />
     </PanelCard>
   );
 }
