@@ -335,6 +335,23 @@ describe("a hole's target bodies (Objects To Cut)", () => {
   });
 });
 
+describe("a hole's target bodies when the hidden bodies could not be read", () => {
+  it('refuses a hole on every body with the reason, and cuts the bodies picked', () => {
+    const { doc, ids } = standardDocument();
+    const editor = new Editor(doc, { ids: seededIds(5) });
+    const target = { part: ids.part, feature: editor.newId('feat'), name: 'Hole 1' };
+    const failed: LeftOut = { hidden: [], asStored: false, failed: 'Could not read which bodies are hidden: busy' };
+    const slots = () => new ValueSlots(() => editor.newId('val'));
+    expect(buildHole(editor.document, target, formOn(face('top')), slots(), failed)).toEqual({
+      ok: false,
+      message: 'Could not read which bodies are hidden: busy',
+    });
+    const picked: PickedRef = { reference: { entity: { id: ['b1'] } }, names: {}, label: 'Body 1' };
+    const built = buildHole(editor.document, target, { ...formOn(face('top')), targets: [picked] }, slots(), failed);
+    expect(built.ok && built.inputs.targets).toEqual({ bodies: { set: [{ entity: { id: ['b1'] } }] } });
+  });
+});
+
 describe('hole checks', () => {
   const build = (patch: Partial<HoleForm>) => {
     const { doc, ids } = standardDocument();

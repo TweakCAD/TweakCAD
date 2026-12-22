@@ -341,20 +341,22 @@ const LENGTH_VECTOR = { type: 'vector', quantity: 'length' } as const;
  * stored for an edited hole whose list was not changed (absent stays
  * absent), or that is back to every body when it stores every body, while
  * `leftOut.asStored`; otherwise the bodies picked, or with none every body
- * but those hidden (`hiddenBodies.ts`), absent when none is.
+ * but those hidden (`hiddenBodies.ts`), absent when none is, or refused
+ * when the hidden bodies could not be read.
  */
 export function holeTargets(
   form: HoleForm,
   edited: boolean,
   base: unknown,
   leftOut: LeftOut,
-): { targets?: Json; names: Json } {
+): { targets?: Json; names: Json } | { refused: string } {
   const stored = at(base, 'targets') as Json | undefined;
   const asStored = () =>
     stored === undefined ? { names: {} } : { targets: structuredClone(stored), names: {} as Json };
   if (edited && leftOut.asStored && !form.targetsChanged) return asStored();
   if (form.targets.length > 0) return { targets: targetsInput(form.targets), names: namesOf(form.targets) };
   if (edited && leftOut.asStored && (stored === undefined || 'all' in stored)) return asStored();
+  if (leftOut.failed !== undefined) return { refused: leftOut.failed };
   if (leftOut.hidden.length === 0) return { names: {} };
   return allBut(leftOut.hidden);
 }
@@ -519,6 +521,7 @@ export function buildHole(
     if (failed) return failed;
   } else inputs.thread = { none: {} };
   const cut = holeTargets(form, target.base !== undefined, target.base, leftOut);
+  if ('refused' in cut) return { ok: false, message: cut.refused };
   if (cut.targets !== undefined) inputs.targets = cut.targets;
   return { ok: true, inputs, names: { ...namesOf([form.face, ...edges]), ...cut.names } };
 }

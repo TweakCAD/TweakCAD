@@ -31,6 +31,8 @@ export interface LeftOut {
    * a body is shown or hidden while its panel is open.
    */
   asStored: boolean;
+  /** Why the newest reading of the hidden bodies failed: `hidden` is then not known, and nothing is written with it. */
+  failed?: string;
 }
 
 export const NOTHING_LEFT_OUT: LeftOut = { hidden: [], asStored: false };
@@ -55,7 +57,8 @@ export function allBut(hidden: readonly PickedEntity[]): { targets: Json; names:
 /**
  * `built` with an operation on all bodies leaving out what `leftOut` says:
  * the stored targets of an edited feature that stores all bodies, while
- * `asStored`, otherwise the hidden bodies; the same object when it is not one.
+ * `asStored`, otherwise the hidden bodies, refused with the reason when
+ * they could not be read; the same object when it is not one.
  */
 export function leaveHiddenOut<B extends Built | BuiltInputs>(
   doc: Doc,
@@ -68,6 +71,7 @@ export function leaveHiddenOut<B extends Built | BuiltInputs>(
   if (!isPlainObject(operation) || !isPlainObject(operation.targets) || !('all' in operation.targets)) return built;
   if (!ON_BODIES.has(fieldReader(doc).choice(operation.op))) return built;
   const stored = leftOut.asStored ? storedTargets(target.base) : undefined;
+  if (!(stored && 'all' in stored) && leftOut.failed !== undefined) return { ok: false, message: leftOut.failed } as B;
   const chosen =
     stored && 'all' in stored ? { targets: structuredClone(stored), names: {} as Json } : allBut(leftOut.hidden);
   const names: Json = { ...built.names, ...chosen.names };
@@ -104,15 +108,16 @@ export async function leftOutNow(services: AppServices, scope: { part: string; f
   return { hidden: await hiddenBodiesBefore(services, scope), asStored: false };
 }
 
-/** The ids of the bodies the listing of `target`'s state shows hidden, as one key; null when it lists another state. */
-function hiddenKey(services: AppServices, target: FeatureTarget | null): string | null {
+/** The listing of `target`'s state: the ids of the bodies it shows hidden, as one key, and its generation; null when it lists another state. */
+function listingOf(services: AppServices, target: FeatureTarget): { key: string; generation: number } | null {
   const before = services.display.getState().before;
-  if (!target || !before || before.part !== target.part || before.feature !== target.feature) return null;
-  return before.bodies
+  if (!before || before.part !== target.part || before.feature !== target.feature) return null;
+  const key = before.bodies
     .filter((b) => !b.visible)
     .map((b) => b.id)
     .sort()
     .join('|');
+  return { key, generation: before.generation };
 }
 
 /** The names of the bodies an edited feature's stored targets leave out, as the state before it names them. */
@@ -121,7 +126,7 @@ async function storedNames(services: AppServices, target: FeatureTarget): Promis
   if (!stored || !('all' in stored)) return [];
   const picks = picksOf(at(stored, 'all', 'except'), 'Body');
   if (picks.length === 0) return [];
-  const labels = await labelsOfStoredPicks(services, target, picks).catch(() => new Map());
+  const labels = await labelsOfStoredPicks(services, target, picks);
   return picks.map((p) => labels.get(p.reference)?.label ?? p.label);
 }
 
@@ -133,19 +138,32 @@ interface Read {
 
 const NONE: Read = { leftOut: NOTHING_LEFT_OUT, names: [] };
 
+/** The refusal of a failed reading, in the panel's words. */
+export function failedReading(reason: unknown): string {
+  const detail = reason instanceof Error ? reason.message : String(reason);
+  return `Could not read which bodies are hidden: ${detail}`;
+}
+
 /**
  * What an operation on all bodies leaves out in the state a panel works
  * in: an edited feature's stored targets, and a new feature's bodies hidden
  * when the panel opens, until a body is shown or hidden while the panel is
  * open (the listing of that state, `DisplayState.before`, shows other
  * bodies hidden); from then on the bodies hidden, read again at each such
- * change.
+ * change. A reading that fails is never taken for no bodies hidden: it
+ * gives `failed` (OK is refused with it where the hidden bodies are
+ * needed), and the next listing, or the next OK, reads again. One that
+ * fails after the panel closed says nothing.
  */
 export class HiddenBodiesTracker {
   private read: Read = NONE;
   private reading: Promise<LeftOut> | null = null;
   private reads = 0;
   private seen: string | null = null;
+  /** The generation of the listing when the newest reading failed. */
+  private failedAt: number | null = null;
+  /** Whether the newest reading kept an edited feature's stored targets. */
+  private asStored = false;
   private attached = false;
   private readonly listeners = new Set<() => void>();
 
@@ -163,16 +181,18 @@ export class HiddenBodiesTracker {
     return () => this.listeners.delete(listener);
   };
 
-  /** What is left out, once the newest reading is in. */
+  /** What OK writes with, once the newest reading is in; after a failed one, a new reading. */
   settled(): LeftOut | Promise<LeftOut> {
-    return this.reading ?? this.read.leftOut;
+    if (this.reading) return this.reading;
+    if (this.read.leftOut.failed !== undefined) return this.start(this.asStored);
+    return this.read.leftOut;
   }
 
   /** Reads what is left out as the panel opens and follows the listing until the returned function is called. */
   attach(): () => void {
     this.attached = true;
-    this.seen = hiddenKey(this.services, this.target);
-    this.start(this.target.base !== undefined);
+    this.seen = listingOf(this.services, this.target)?.key ?? null;
+    void this.start(this.target.base !== undefined);
     const off = this.services.display.subscribe(() => this.listed());
     return () => {
       this.attached = false;
@@ -181,28 +201,49 @@ export class HiddenBodiesTracker {
   }
 
   private listed(): void {
-    const key = hiddenKey(this.services, this.target);
-    if (key === null || key === this.seen) return;
-    const first = this.seen === null;
-    this.seen = key;
-    if (!first) this.start(false);
+    const listing = listingOf(this.services, this.target);
+    if (!listing) return;
+    if (listing.key !== this.seen) {
+      const first = this.seen === null;
+      this.seen = listing.key;
+      if (!first) {
+        void this.start(false);
+        return;
+      }
+    }
+    // After a failed reading, a newer listing reads again.
+    if (this.read.leftOut.failed !== undefined && !this.reading && listing.generation !== this.failedAt)
+      void this.start(this.asStored);
   }
 
-  private start(asStored: boolean): void {
+  private start(asStored: boolean): Promise<LeftOut> {
     const mine = ++this.reads;
     const { services, target } = this;
-    this.reading = Promise.all([hiddenListed(services, target), asStored ? storedNames(services, target) : null]).then(
-      ([r, stored]) => {
-        const next: Read = { leftOut: { hidden: r.hidden, asStored }, names: stored ?? r.names };
-        if (mine === this.reads && this.attached) {
-          this.read = next;
-          this.reading = null;
-          for (const l of this.listeners) l();
-        }
-        return next.leftOut;
+    const current = () => mine === this.reads && this.attached;
+    this.asStored = asStored;
+    const reading = Promise.all([hiddenListed(services, target), asStored ? storedNames(services, target) : null]).then(
+      ([r, stored]): LeftOut => {
+        const leftOut: LeftOut = { hidden: r.hidden, asStored };
+        if (current()) this.settle({ leftOut, names: stored ?? r.names });
+        return leftOut;
       },
-      () => NOTHING_LEFT_OUT,
+      (e: unknown): LeftOut => {
+        const leftOut: LeftOut = { hidden: this.read.leftOut.hidden, asStored, failed: failedReading(e) };
+        if (current()) {
+          this.failedAt = listingOf(services, target)?.generation ?? null;
+          this.settle({ ...this.read, leftOut });
+        }
+        return leftOut;
+      },
     );
+    this.reading = reading;
+    return reading;
+  }
+
+  private settle(next: Read): void {
+    this.read = next;
+    this.reading = null;
+    for (const l of this.listeners) l();
   }
 }
 
@@ -224,5 +265,10 @@ export function useHiddenBodies(
   useEffect(() => tracker?.attach(), [tracker]);
   const read = useSyncExternalStore(tracker ? tracker.subscribe : unsubscribed, () => tracker?.state ?? NONE);
   const settled = useCallback(() => (tracker ? tracker.settled() : NOTHING_LEFT_OUT), [tracker]);
-  return { leftOut: read.leftOut, names: read.names, hiddenNow: !read.leftOut.asStored, settled };
+  return {
+    leftOut: read.leftOut,
+    names: read.names,
+    hiddenNow: !read.leftOut.asStored,
+    settled,
+  };
 }

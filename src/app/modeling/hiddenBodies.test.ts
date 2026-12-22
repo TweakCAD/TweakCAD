@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { createStore } from 'zustand/vanilla';
 import type { Doc, Json } from '@tweakcad/editor';
 import type { PickedEntity } from '@tweakcad/worker/src/v2/service/types';
 import type { Built, FeatureTarget } from './feature';
-import { leaveHiddenOut, type LeftOut } from './hiddenBodies';
+import { HiddenBodiesTracker, leaveHiddenOut, type LeftOut } from './hiddenBodies';
+import type { AppServices } from '../services';
 
 const literal = (text: string): Json => ({ def: { expr: { text, grammar: 1, refs: {} } } });
 const built = (op: string, targets: Json): Built => ({
@@ -68,5 +70,102 @@ describe('an operation on all bodies leaves the hidden ones out', () => {
     }
     const created = built('new', { all: {} });
     expect(leaveHiddenOut(doc, fresh, created, now(hidden(1)))).toBe(created);
+  });
+});
+
+describe('a failed reading of the hidden bodies', () => {
+  /** A client whose `bodiesBefore` answers each call from `answers` in turn, and a display store with a listing. */
+  const rig = (answers: (Error | PickedEntity[])[]) => {
+    let calls = 0;
+    const store = createStore<{ before: unknown }>(() => ({ before: null }));
+    const services = {
+      client: {
+        bodiesBefore: () => {
+          const answer = answers[calls++] ?? [];
+          if (answer instanceof Error) return Promise.reject(answer);
+          return Promise.resolve({
+            references: [],
+            bodies: answer.map((picked, i) => ({ id: `b${i}`, name: `Body ${i + 1}`, visible: false, picked })),
+          });
+        },
+      },
+      display: store,
+    } as unknown as AppServices;
+    const list = (generation: number, hiddenIds: string[]) =>
+      store.setState({
+        before: {
+          part: fresh.part,
+          feature: fresh.feature,
+          generation,
+          bodies: hiddenIds.map((id) => ({ id, visible: false })),
+        },
+      });
+    return { services, list, calls: () => calls };
+  };
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  const join = built('join', { all: {} });
+
+  it('refuses an operation on all bodies with the reason, and reads again on the next OK', async () => {
+    const { services, calls } = rig([new Error('the worker restarted'), [hidden(1)]]);
+    const tracker = new HiddenBodiesTracker(services, fresh);
+    const detach = tracker.attach();
+    await settle();
+    const failed = tracker.state.leftOut;
+    expect(failed.failed).toBe('Could not read which bodies are hidden: the worker restarted');
+    expect(leaveHiddenOut(doc, fresh, join, failed)).toEqual({ ok: false, message: failed.failed });
+    // Picked bodies and a new body need no hidden bodies, so they are written.
+    const picked = built('join', { bodies: { set: [hidden(3).reference] } });
+    expect(leaveHiddenOut(doc, fresh, picked, failed)).toBe(picked);
+    // OK reads again.
+    const again = await tracker.settled();
+    expect(calls()).toBe(2);
+    expect(again).toEqual({ hidden: [hidden(1)], asStored: false });
+    expect(targetsOf(leaveHiddenOut(doc, fresh, join, again))).toEqual({
+      all: { except: { set: [hidden(1).reference] } },
+    });
+    detach();
+  });
+
+  it('reads again on the next listing', async () => {
+    const { services, list, calls } = rig([new Error('busy'), []]);
+    list(1, []);
+    const tracker = new HiddenBodiesTracker(services, fresh);
+    const detach = tracker.attach();
+    await settle();
+    expect(tracker.state.leftOut.failed).toBeDefined();
+    list(1, []);
+    expect(calls()).toBe(1);
+    list(2, []);
+    await settle();
+    expect(calls()).toBe(2);
+    expect(tracker.state.leftOut).toEqual({ hidden: [], asStored: false });
+    detach();
+  });
+
+  it("writes an edited feature's stored targets, which need no reading", async () => {
+    const { services } = rig([new Error('busy')]);
+    const stored = { all: { except: { set: [hidden(1).reference] } } };
+    const edited: FeatureTarget = {
+      part: fresh.part,
+      feature: fresh.feature,
+      base: { operation: { targets: stored } },
+    };
+    const tracker = new HiddenBodiesTracker(services, edited);
+    const detach = tracker.attach();
+    await settle();
+    expect(tracker.state.leftOut.failed).toBeDefined();
+    expect(targetsOf(leaveHiddenOut(doc, edited, join, tracker.state.leftOut))).toEqual(stored);
+    detach();
+  });
+
+  it('says nothing when it fails after the panel closed', async () => {
+    const { services } = rig([new Error('closed')]);
+    const tracker = new HiddenBodiesTracker(services, fresh);
+    let told = 0;
+    tracker.subscribe(() => told++);
+    tracker.attach()();
+    await settle();
+    expect(told).toBe(0);
+    expect(tracker.state.leftOut.failed).toBeUndefined();
   });
 });
