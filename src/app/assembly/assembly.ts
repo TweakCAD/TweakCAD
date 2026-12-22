@@ -667,7 +667,9 @@ const amount = (dof: string, v: number) => {
  * How a drive (Drive Joint) came out in `display`, `doc` holding the
  * driven joint's typed state: a refusal when the joints it moves cannot
  * all hold there (nothing is written then), or a note for each degree of
- * freedom a limit stopped short, its own or a linked joint's.
+ * freedom a limit stopped short, its own or a linked joint's, or that
+ * stopped before the loop would jump onto another branch; none where the
+ * value reached reads as the one typed.
  */
 export function driveOutcome(
   doc: Doc,
@@ -711,9 +713,14 @@ export function driveOutcome(
     return { refusal: `${label} cannot reach ${at}: ${why}`, note: null };
   }
   const solved = shown.joints[drive.joint] ?? {};
-  const notes = outcome.stops.map(({ dof, by }) => {
-    const stop = `${label} stops at ${amount(dof, solved[dof] ?? 0)}`;
-    return by === drive.joint ? `${stop}, its limit` : `${stop}, where ${jointLabel(asm, by)} reaches its limit`;
+  const asTyped = new Map(typed);
+  // A stop where the value reached reads as the one typed says nothing: the drive got there, as far as it shows.
+  const notes = outcome.stops.flatMap(({ dof, by }) => {
+    const reached = amount(dof, solved[dof] ?? 0);
+    if (asTyped.has(dof) && reached === amount(dof, asTyped.get(dof) as number)) return [];
+    const stop = `${label} stops at ${reached}`;
+    if (by === undefined) return [`${stop}, where the joints it moves cannot follow on`];
+    return [by === drive.joint ? `${stop}, its limit` : `${stop}, where ${jointLabel(asm, by)} reaches its limit`];
   });
   return { refusal: null, note: notes.length > 0 ? notes.join('; ') : null };
 }

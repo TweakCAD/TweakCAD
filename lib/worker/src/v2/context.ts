@@ -154,8 +154,8 @@ export interface Drive {
 export interface DriveOutcome {
   joint: string;
   closed: boolean;
-  /** Each stopped degree of freedom, with the joint whose limit stopped it. */
-  stops: { dof: string; by: string }[];
+  /** Each stopped degree of freedom, with the joint whose limit stopped it; none where the loop stopped before a jump. */
+  stops: { dof: string; by?: string }[];
 }
 
 export interface Evaluation {
