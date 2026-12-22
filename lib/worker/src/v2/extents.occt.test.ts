@@ -679,6 +679,16 @@ describe('thin extrudes', () => {
     });
     expect(pauseOf(d)).toBe('tapered thin extrudes are not built yet');
   });
+
+  it('pauses where the kernel leaves no inward offset of a loop too large to shrink away', () => {
+    const offset = k.offsetWire2D.bind(k);
+    k.offsetWire2D = (wire, distance, join) => (distance < 0 ? k.makeVertex(0, 0, 0) : offset(wire, distance, join));
+    try {
+      expect(pauseOf(thinPlate('1 mm', 'inside'))).toBe('the kernel could not offset a profile loop for the thin wall');
+    } finally {
+      k.offsetWire2D = offset;
+    }
+  });
 });
 
 describe('revolves', () => {

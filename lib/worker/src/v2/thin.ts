@@ -31,6 +31,12 @@ export interface SweptFace {
   outer: number;
 }
 
+/** Whether a closed loop is small enough to vanish when offset `inward` into the area it bounds. */
+function canShrinkAway(ctx: BuildContext, wire: ShapeHandle, inward: number): boolean {
+  const k = ctx.ev.kernel;
+  return k.getSurfaceArea(k.makeFace(wire)) <= k.getLength(wire) * inward;
+}
+
 /**
  * The region grown by `delta` (shrunk when negative): every loop offset by
  * |delta| with sharp corners, the outer loop outwards and the holes inwards
@@ -40,7 +46,9 @@ export interface SweptFace {
  * positive distance and into it for a negative one, whichever way the wire
  * runs (it orients the wire against the face it bounds first), so the sign
  * follows from the loop alone. An inward offset the loop cannot hold leaves
- * no wire: that loop shrinks away.
+ * no wire: that loop shrinks away. A loop can shrink away only if every point
+ * of it lies within |delta| of its boundary, so its area is at most its length
+ * times |delta|; a larger loop the kernel returns no wire for pauses.
  */
 function grown(ctx: BuildContext, region: ShapeHandle, delta: number): ShapeHandle | undefined {
   const k = ctx.ev.kernel;
@@ -56,7 +64,7 @@ function grown(ctx: BuildContext, region: ShapeHandle, delta: number): ShapeHand
       throw e;
     }
     const wires = k.getShapeType(offset) === 'wire' ? [offset] : k.getSubShapes(offset, 'wire');
-    if (wires.length === 0 && signed > 0)
+    if (wires.length === 0 && (signed > 0 || !canShrinkAway(ctx, wire, -signed)))
       throw new FeaturePause('the kernel could not offset a profile loop for the thin wall');
     return wires.map((w) => k.makeFace(w));
   };

@@ -13,7 +13,10 @@ beforeAll(async () => {
   k = await OcctKernel.init();
 });
 
-const polygon = (points: readonly (readonly [number, number])[], z: (p: readonly [number, number]) => number = () => 0) =>
+const polygon = (
+  points: readonly (readonly [number, number])[],
+  z: (p: readonly [number, number]) => number = () => 0,
+) =>
   k.makeWire(
     points.map((p, i) => {
       const q = points[(i + 1) % points.length] as readonly [number, number];
