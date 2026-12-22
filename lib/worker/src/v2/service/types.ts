@@ -149,6 +149,14 @@ export interface SketchDisplay {
   dof?: number;
 }
 
+/** A sketch that paused after its plane resolved: its frame, the external curves that built, and the external rows that did not, with why. */
+export interface PausedSketchDisplay {
+  feature: string;
+  frame: FrameDisplay;
+  externals: { id: string; shape: CurveShape; bounds: boolean }[];
+  broken: { id: string; message: string }[];
+}
+
 export interface ConstructionDisplay {
   key: Key;
   feature: string;
@@ -198,6 +206,8 @@ export interface DefinitionDisplay {
   jointOrigins?: JointOriginDisplay[];
   bodies: BodyDisplay[];
   sketches: SketchDisplay[];
+  /** Sketches that paused after their plane resolved: nothing is drawn, but an editor can open them to repair. */
+  pausedSketches: PausedSketchDisplay[];
   construction: ConstructionDisplay[];
   /** The cosmetic threads on its bodies' faces. */
   threads: ThreadDisplay[];

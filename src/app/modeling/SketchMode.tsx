@@ -25,11 +25,10 @@ import {
 } from '../../sketcher';
 import type { SketchSlotProps } from '../AppShell';
 import { consoleLog } from '../console';
-import { isPickedRegion } from '../picking';
-import type { PickedRegion } from '@tweakcad/worker/src/v2/service/types';
 import type { RebuildScheduler } from '../display/scheduler';
 import type { AppServices } from '../services';
 import { settled, startExtrude } from './commands';
+import { externalPick } from './externalPick';
 import { regionKeysAt } from './profiles';
 import { takePendingDrawing } from './sketchFiles';
 import { sketchScene } from '../viewport/look';
@@ -42,12 +41,23 @@ export function createSessionStore(): SessionStore {
   return createStore(() => ({ session: null as SketchSession | null }));
 }
 
-/** The external curves the shown display built for a sketch. */
-function shownExternals(services: AppServices, part: string, feature: string): ExternalShape[] {
+/**
+ * The external curves the shown display built for a sketch, and, for a
+ * sketch that paused after its plane resolved, the external rows it could
+ * not build.
+ */
+function shownExternals(
+  services: AppServices,
+  part: string,
+  feature: string,
+): { externals: ExternalShape[]; unresolved: { id: string; message: string }[] } {
   const display = services.display.getState().display;
   const index = display?.parts[part];
   const definition = index === undefined ? undefined : display?.definitions[index];
-  return definition?.sketches.find((s) => s.feature === feature)?.externals ?? [];
+  const built = definition?.sketches.find((s) => s.feature === feature);
+  if (built) return { externals: built.externals, unresolved: [] };
+  const paused = definition?.pausedSketches.find((s) => s.feature === feature);
+  return { externals: paused?.externals ?? [], unresolved: paused?.broken ?? [] };
 }
 
 /**
@@ -122,7 +132,9 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
       }
       if (cancelled) return;
       if (!frame)
-        return leave('This sketch is not shown, so it cannot be edited: it is past the rollback or does not build.');
+        return leave(
+          'This sketch is not shown, so it cannot be edited: it is suppressed, past the rollback, or its plane does not resolve.',
+        );
       const s = await openSketchSession(
         {
           editor,
@@ -134,7 +146,7 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
           scene: () => sketchScene(viewport.getLook()),
           onSceneChange: (listener) => viewport.onLookChange(listener),
         },
-        { externals: shownExternals(services, part, feature) },
+        shownExternals(services, part, feature),
       );
       if (cancelled) {
         s.dispose();
@@ -171,8 +183,10 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
   useEffect(() => {
     if (!session) return;
     return services.display.subscribe((state, prev) => {
-      if (state.display !== prev.display && !state.preview)
-        session.setExternals(shownExternals(services, part, feature));
+      if (state.display !== prev.display && !state.preview) {
+        const { externals, unresolved } = shownExternals(services, part, feature);
+        session.setExternals(externals, unresolved);
+      }
     });
   }, [session, services, part, feature]);
 
@@ -212,23 +226,10 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
         busy = true;
         void (async () => {
           try {
-            const shapes = await services.client.externalCurves(item.key, tool, frame);
-            if (!live || session.tool !== tool) return;
-            if ('pause' in shapes) return void session.refuseWith(capitalise(shapes.pause));
-            // A face projected comes as the edges of its boundary: each row names its own edge.
-            const sources = shapes.edges ?? [item.key];
-            const picks = await Promise.all(sources.map((key) => services.pick({ ...item, key }, { before: feature })));
-            if (!live || session.tool !== tool) return;
-            const models = picks.filter((p): p is Exclude<typeof p, null | PickedRegion> => !!p && !isPickedRegion(p));
-            if (models.length !== picks.length)
-              return void session.refuseWith('That is not in the model before this sketch');
-            if (shapes.edges) {
-              const edges = shapes.shapes.map((s) => [s]);
-              session.addExternals(
-                models.map((picked, i) => ({ picked, shapes: edges[i] ?? [] })),
-                tool,
-              );
-            } else if (models[0]) session.addExternal(models[0], tool, shapes);
+            const found = await externalPick(services, item, tool, frame, feature, () => live && session.tool === tool);
+            if (!found) return;
+            if ('refused' in found) return void session.refuseWith(found.refused);
+            session.addExternals(found.picks, tool);
           } catch (e: unknown) {
             if (live) session.refuseWith(e instanceof Error ? e.message : String(e));
           } finally {
@@ -370,5 +371,3 @@ export function forwardWheel(e: WheelEvent, canvas: EventTarget): void {
     }),
   );
 }
-
-const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

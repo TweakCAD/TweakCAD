@@ -220,6 +220,8 @@ export class ModelScene {
   private spareFaces: BodyMaterial[] = [];
   private spareEdges: THREE.LineBasicMaterial[] = [];
   private sketches: SketchEntry[] = [];
+  /** The frames of sketches that paused after their plane resolved, by feature: drawn nowhere, but opened to repair. */
+  private pausedFrames = new Map<string, FrameDisplay>();
   private byFeature = new Map<string, Drawn[]>();
   private display: Display | null = null;
   private look: SceneLook = HOUSE_LOOK;
@@ -344,6 +346,7 @@ export class ModelScene {
     group.name = instance ? `instance ${instance.index}` : `definition ${d.index}`;
     for (const body of d.bodies) this.buildBody(group, body, instance, override, d.threads);
     for (const sketch of d.sketches) this.buildSketch(group, sketch, instance);
+    for (const paused of d.pausedSketches) this.pausedFrames.set(paused.feature, paused.frame);
     for (const c of d.construction) this.buildConstruction(group, c, instance);
     for (const o of d.jointOrigins ?? []) this.buildJointOrigin(group, o);
     return group;
@@ -740,6 +743,7 @@ export class ModelScene {
     this.byFeature.clear();
     this.bodies = [];
     this.sketches = [];
+    this.pausedFrames.clear();
   }
 
   // ---- Modes ----
@@ -1321,9 +1325,11 @@ export class ModelScene {
     return box;
   }
 
-  /** The frame a sketch of the shown part lies in. */
+  /** The frame a sketch of the shown part lies in, built or paused after its plane resolved. */
   sketchFrame(feature: string): FrameDisplay | null {
-    return this.sketches.find((s) => s.sketch.feature === feature)?.sketch.frame ?? null;
+    return (
+      this.sketches.find((s) => s.sketch.feature === feature)?.sketch.frame ?? this.pausedFrames.get(feature) ?? null
+    );
   }
 
   dispose(): void {

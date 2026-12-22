@@ -47,6 +47,13 @@ export interface Change {
    * over-constrains refuses the edit.
    */
   optional?: ReadonlySet<string>;
+  /**
+   * New constraints of two equations that may be written as the row of their
+   * first one alone, where the solve repeats the second: a copy line's offset
+   * as its parallel, where the curves it joins already hold its distance. The
+   * row written so is optional.
+   */
+  weaker?: ReadonlyMap<string, Json>;
 }
 
 /** The inputs after `change`, as `editSketch` leaves them, for solving and drawing. */
@@ -111,10 +118,69 @@ function merged(inputs: Json, merges: ReadonlyMap<string, string>): Json {
   return out;
 }
 
-/** The change without some of its new constraints. */
+/** The change without some of its new constraints; the values they hold under a name go on to the rows naming them. */
 export function withoutConstraints(change: Change, drop: ReadonlySet<string>): Change {
-  const constraints = (change.add?.constraints ?? []).filter((c) => !drop.has(c.id as string));
+  const given = change.add?.constraints ?? [];
+  const constraints = given.filter((c) => !drop.has(c.id as string));
+  handNamedValues(
+    given.filter((c) => drop.has(c.id as string)),
+    constraints,
+  );
   return { ...change, add: { ...change.add, constraints } };
+}
+
+/**
+ * The change with some of its new constraints written in their weaker form,
+ * which is optional; the values they hold under a name go on to the rows
+ * naming them.
+ */
+export function withWeaker(change: Change, ids: ReadonlySet<string>): Change {
+  const weaker = change.weaker ?? new Map<string, Json>();
+  const optional = new Set(change.optional ?? []);
+  const given = change.add?.constraints ?? [];
+  const constraints = given.map((c) => {
+    const id = c.id as string;
+    const row = ids.has(id) ? weaker.get(id) : undefined;
+    if (!row) return c;
+    optional.delete(id);
+    optional.add(row.id as string);
+    return row;
+  });
+  handNamedValues(
+    given.filter((c, i) => constraints[i] !== c),
+    constraints,
+  );
+  return { ...change, add: { ...change.add, constraints }, optional };
+}
+
+/**
+ * Each value the rows `gone` hold under a name, moved to the first row of
+ * `rows` that names it, in the same field where one does, so the rows naming
+ * it keep it.
+ */
+function handNamedValues(gone: readonly Json[], rows: Json[]): void {
+  for (const c of gone) {
+    for (const [field, value] of Object.entries(c)) {
+      if (!isPlainObject(value) || typeof value.name !== 'string') continue;
+      const names = (row: Json, f: string) => namesValue(row[f], value.id as string);
+      let host = rows.findIndex((row) => names(row, field));
+      if (host < 0) host = rows.findIndex((row) => Object.keys(row).some((f) => names(row, f)));
+      const row = rows[host];
+      if (!row) continue;
+      const at = names(row, field) ? field : (Object.keys(row).find((f) => names(row, f)) as string);
+      rows[host] = { ...row, [at]: value };
+    }
+  }
+}
+
+/** Whether `value` is an expression that names the value `id`. */
+function namesValue(value: unknown, id: string): boolean {
+  if (!isPlainObject(value) || !isPlainObject(value.def) || !isPlainObject(value.def.expr)) return false;
+  const refs = value.def.expr.refs;
+  return (
+    isPlainObject(refs) &&
+    Object.values(refs).some((r) => isPlainObject(r) && isPlainObject(r.value) && r.value.id === id)
+  );
 }
 
 /** Rows a tool adds, with the points its snaps stand for. */

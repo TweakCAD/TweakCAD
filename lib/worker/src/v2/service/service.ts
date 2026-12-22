@@ -77,7 +77,7 @@ import { frameOf, threadAround } from '../places';
 import { lift } from '../profiles';
 import { NoProjectedCurve, externalIntersections, externalProjection } from '../sketchExternal';
 import { QUANTITY, measureOperands, type Operand } from '../builders/measure';
-import { compose, IDENTITY, inverse, matrixOf, type Rigid } from '../rigid';
+import { apply, applyVector, compose, IDENTITY, inverse, matrixOf, type Rigid } from '../rigid';
 import { motionOf } from '../contexts';
 import { runMotion } from '../copies';
 import { updateContexts as recapture } from '../capture';
@@ -135,6 +135,7 @@ import type {
   ResolveScope,
   Scope,
   ShapeMeasures,
+  PausedSketchDisplay,
   SketchDisplay,
   Style,
   ThreadAt,
@@ -1294,6 +1295,12 @@ export class EvaluationService {
     const sketches: SketchDisplay[] = [...def.shown.sketches].map(([feature, sketch]) =>
       this.sketchDisplay(def, feature, sketch),
     );
+    const pausedSketches: PausedSketchDisplay[] = [...def.shown.pausedSketches].map(([feature, p]) => ({
+      feature,
+      frame: frameOut(p.frame),
+      externals: p.externals.map((e) => ({ ...e })),
+      broken: p.broken.map((b) => ({ ...b })),
+    }));
     const construction: ConstructionDisplay[] = [...def.shown.construction].map(([id, output]) => {
       const feature = ((this.ev.names.get(output.ladder[0] as string) as Json | undefined)?.feature as Json | undefined)
         ?.id as string | undefined;
@@ -1317,6 +1324,7 @@ export class EvaluationService {
       ...(jointOrigins.length > 0 ? { jointOrigins } : {}),
       bodies,
       sketches,
+      pausedSketches,
       construction,
       threads: this.threadsDisplay(def, scope),
     };
@@ -2451,9 +2459,19 @@ export class EvaluationService {
    * The curves an external sketch row of a mode would take from the model
    * edge, face or body a key names, in a sketch's frame in the part, ordered
    * as the row's index counts them (8.1); an intersection's with the `along`
-   * of each curve.
+   * of each curve. Through an instance, the entity is read where the
+   * assembly places it, and `frameOf` (as `pick` takes it) is the instance
+   * path of the part the sketch is in; the curves come in that part's frame,
+   * as an in-context row builds them from its context (12.4).
    */
-  externalCurves(key: Key, mode: 'project' | 'intersect', frame: FrameDisplay): ExternalCandidates {
+  externalCurves(
+    target: Key | PickTarget,
+    mode: 'project' | 'intersect',
+    frame: FrameDisplay,
+    options: Pick<PickOptions, 'frameOf'> = {},
+  ): ExternalCandidates {
+    if (typeof target !== 'number' && target.instance) return this.placedCurves(target, mode, frame, options.frameOf);
+    const key = typeof target === 'number' ? target : target.key;
     const entry = this.entries[key];
     if (!entry || entry.type !== 'model') return { pause: 'pick an edge, a face or a body of the model' };
     if (mode === 'project' && entry.info.kind === 'face') return this.projectedFace(entry, frame);
@@ -2486,11 +2504,24 @@ export class EvaluationService {
    * that cannot be projected for any other reason, naming it.
    */
   private projectedFace(entry: Entry & { type: 'model' }, frame: FrameDisplay): ExternalCandidates {
-    const { kernel: k, adapter } = this.ev;
     const def = this.definitions.find((d) => scopeKey({ definition: d.index }) === entry.scope);
     const state = def ? this.stateOf(def).state : this.assemblies.get(entry.scope.slice(1))?.result.state;
     const face = state?.get(entry.key);
     if (!state || face?.kind !== 'face') return { pause: 'that face is not in the model shown' };
+    return this.boundaryProjected(state, face, frame, (edge) => this.modelKey(entry.info.scope, edge, state, true));
+  }
+
+  /**
+   * The edges of a face's boundary projected, each with the key `keyOf`
+   * gives it; an edge without one pauses the face.
+   */
+  private boundaryProjected(
+    state: NamedState,
+    face: NamedEntity,
+    frame: FrameDisplay,
+    keyOf: (edge: NamedEntity) => Key | undefined,
+  ): ExternalCandidates {
+    const { kernel: k, adapter } = this.ev;
     const boundary = adapter
       .topology(face.body)
       .edges.filter((e) => e.form === 'normal' && e.faces.filter((f) => f.face === face.key).length === 1);
@@ -2503,8 +2534,10 @@ export class EvaluationService {
         if (!edge) continue;
         try {
           const shape = externalProjection(k, adapter.handleOf(e.edge), 'edge', frame);
+          const key = keyOf(edge);
+          if (key === undefined) return { pause: 'an edge of that face is not in the part the instance places' };
           shapes.push(shape);
-          edges.push(this.modelKey(entry.info.scope, edge, state, true));
+          edges.push(key);
         } catch (err) {
           // An edge that projects to no curve is left out; any other edge that cannot be projected pauses the face.
           if (err instanceof NoProjectedCurve) continue;
@@ -2518,6 +2551,61 @@ export class EvaluationService {
     return shapes.length > 0
       ? { shapes, edges }
       : { pause: 'no edge of that face projects to a curve on the sketch plane' };
+  }
+
+  /**
+   * External curves of an entity of an instance, where the assembly places
+   * it: the sketch frame, given in the part at `frameOf` (in the assembly
+   * when absent), is carried into the assembly, so the curves come in that
+   * part's frame. A face's edges keep keys of the instance's definition, as
+   * a pick through the instance takes them.
+   */
+  private placedCurves(
+    target: PickTarget,
+    mode: 'project' | 'intersect',
+    frame: FrameDisplay,
+    frameOf: unknown,
+  ): ExternalCandidates {
+    const placed = this.placed(target);
+    if (!placed) return { pause: 'that is not placed in the assembly shown' };
+    const { view, entity } = placed;
+    const holder =
+      frameOf === undefined ? undefined : view.result.nodes.find((n) => canonicalize(n.path) === canonicalize(frameOf));
+    if (frameOf !== undefined && !holder) return { pause: 'the part the sketch is in is not in that assembly' };
+    const p = holder?.placement ?? IDENTITY;
+    const at: FrameDisplay = {
+      origin: apply(p, frame.origin),
+      x: applyVector(p, frame.x),
+      y: applyVector(p, frame.y),
+      normal: applyVector(p, frame.normal),
+    };
+    const state = view.result.state;
+    if (mode === 'project' && entity.kind === 'face') {
+      const back = this.backMap(view);
+      return this.boundaryProjected(state, entity, at, (edge) => {
+        const from = back.get(edge.key);
+        if (!from || from.index !== target.instance?.index) return undefined;
+        const leaf = view.leaves[from.index];
+        const own = leaf?.definition.shown.state;
+        const found = own?.get(from.key);
+        return leaf && own && found
+          ? this.modelKey({ definition: leaf.definition.index }, found, own, true)
+          : undefined;
+      });
+    }
+    const { kernel: k, adapter } = this.ev;
+    const mark = k.checkpoint();
+    try {
+      if (mode === 'project') return { shapes: [externalProjection(k, adapter.handleOf(entity.key), entity.kind, at)] };
+      const curves = externalIntersections(k, adapter, state, entity, at);
+      const along = curves.map((c) => c.along);
+      return { shapes: curves.map((c) => c.shape), along, names: this.namesFor(along) };
+    } catch (e) {
+      if (e instanceof FeaturePause) return { pause: e.message };
+      throw e;
+    } finally {
+      k.releaseSince(mark);
+    }
   }
 
   /**
