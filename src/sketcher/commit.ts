@@ -8,7 +8,7 @@
 import type { GcsWrapper } from '@salusoft89/planegcs';
 import { ValuePause, isPlainObject, type SolvedCurve } from '@tweakcad/format';
 import type { CommandResult, Doc, EditSketch, Editor, EditorCommand } from '@tweakcad/editor';
-import { applyLocally, withoutConstraints, type Change, type RowUpdate } from './change';
+import { applyLocally, withWeaker, withoutConstraints, type Change, type RowUpdate } from './change';
 import { DIMENSION_KINDS, table, type Json } from './rows';
 import { collapsedCurves, plainMessage, solveInputs, solvedSketchOf, type ExternalShape } from './solve';
 import { WorkingValues } from './values';
@@ -38,16 +38,47 @@ export type PlannedSketchCommit =
 
 const same = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 
+/** `inputs` with its constraints back in the order of `rows`. */
+function inTableOrder(inputs: Json, rows: readonly Json[]): Json {
+  const byId = new Map(table(inputs, 'constraints').map((c) => [c.id as string, c]));
+  return { ...inputs, constraints: rows.map((r) => byId.get(r.id as string) ?? r) };
+}
+
+/** `inputs` with its points and radii where `from` has them. */
+function placedAs(inputs: Json, from: Json): Json {
+  const points = new Map(table(from, 'points').map((p) => [p.id as string, p]));
+  const curves = new Map(table(from, 'curves').map((c) => [c.id as string, c]));
+  return {
+    ...inputs,
+    points: table(inputs, 'points').map((p) => {
+      const q = points.get(p.id as string);
+      return q ? { ...p, x: q.x, y: q.y } : p;
+    }),
+    curves: table(inputs, 'curves').map((c) => {
+      const d = curves.get(c.id as string);
+      if (!d) return c;
+      if (c.kind === 'circle') return { ...c, radius: d.radius };
+      if (c.kind === 'ellipse' || c.kind === 'ellipticalArc') return { ...c, minorRadius: d.minorRadius };
+      return c;
+    }),
+  };
+}
+
 /**
  * Solves the sketch as `change` leaves it and builds the command that
  * writes it. New constraints the solver finds conflicting or redundant
  * refuse the change; optional ones (from snaps and inference, trim and
  * extend, and the copies of an offset) are left out instead. Where the
- * solve goes through, they are left out one at a time, the last added
- * first, and only where the sketch keeps the same freedom without them:
- * the solver counts equations, and a row it calls redundant may hold
- * another one that nothing else does (a line's offset holds its direction
- * and its distance).
+ * solve goes through and repeats some of them, those the solver names are
+ * left out, all at once and then in halves, and only where the sketch keeps
+ * the same freedom without them: the solver counts equations, and a row it
+ * names may hold another one that nothing else does (a line's offset holds
+ * its direction and its distance). A row it names only past its first
+ * equation, with a weaker form holding that one (the offset's parallel), is
+ * written in that form, so the sketch written repeats nothing and stays
+ * editable. Optional rows go to the solver after the others, and those found
+ * needed before the rest, so where rows repeat each other it names one that
+ * can still go. Each try starts where the last solve put the sketch.
  */
 export function planSketchCommit(target: SketchCommitTarget, change: Change): PlannedSketchCommit {
   const { doc, gcs, stored } = target;
@@ -64,7 +95,11 @@ export function planSketchCommit(target: SketchCommitTarget, change: Change): Pl
     }
     return folded;
   };
-  const attempt = (edit: Change) => {
+  /** Optional rows found to hold something no other row does. */
+  const needed = new Set<string>();
+  /** Optional rows found to need their weaker form's other equations too. */
+  const whole = new Set<string>();
+  const attempt = (edit: Change, from?: Json) => {
     let values: WorkingValues;
     try {
       values = new WorkingValues(
@@ -77,32 +112,46 @@ export function planSketchCommit(target: SketchCommitTarget, change: Change): Pl
       if (e instanceof ValuePause) return { pause: plainMessage(e) } as const;
       throw e;
     }
-    const next = applyLocally(stored, edit);
+    const next = from ? placedAs(applyLocally(stored, edit), from) : applyLocally(stored, edit);
     // New constraints are met keeping the sizes of the curves drawn before where they can be (`solveAt`), turning and
-    // moving them rather than shrinking one; curves this edit draws are free to take their constraints.
+    // moving them rather than shrinking one; curves this edit draws are free to take their constraints. Started
+    // where a solve already put them, they are met there.
     const keepSizes = new Set(
-      (edit.add?.constraints ?? []).length > 0 ? table(stored, 'curves').map((c) => c.id as string) : [],
+      !from && (edit.add?.constraints ?? []).length > 0 ? table(stored, 'curves').map((c) => c.id as string) : [],
     );
-    const solved = solveInputs(gcs, values, next, externals, { keepSizes, unresolved });
     const optional = edit.optional ?? new Set<string>();
+    // Rows that may still go are handed to the solver last: where rows repeat each other, it names the last one.
+    const rows = table(next, 'constraints');
+    const late = (c: Json) => (optional.has(c.id as string) && !needed.has(c.id as string) ? 1 : 0);
+    const ordered = { ...next, constraints: [...rows].sort((a, b) => late(a) - late(b)) };
+    const solvedOrdered = solveInputs(gcs, values, ordered, externals, { keepSizes, unresolved });
+    const solved = solvedOrdered.ok
+      ? { ...solvedOrdered, inputs: inTableOrder(solvedOrdered.inputs, rows) }
+      : solvedOrdered;
     const added = (edit.add?.constraints ?? []).map((c) => c.id as string).filter((id) => !known.has(id));
-    const redundant = solved.ok ? new Set(solved.redundant.map((id) => id.split(':')[0] as string)) : new Set<string>();
+    // The equations the solver names, by row: a row of more than one names each as `row:n`.
+    const named = new Map<string, Set<string>>();
+    for (const id of solved.ok ? solved.redundant : []) {
+      const [row, n] = id.split(':') as [string, string | undefined];
+      named.set(row, (named.get(row) ?? new Set()).add(n ?? '0'));
+    }
+    // A row with a weaker form that the solver names only past its first equation can be written as that form.
+    const weaker = edit.weaker ?? new Map<string, Json>();
+    const weakens = (id: string) => weaker.has(id) && named.has(id) && !named.get(id)?.has('0');
     let failure: string | null = null;
     if (!solved.ok) failure = solved.message;
-    else if (added.some((id) => redundant.has(id) && !optional.has(id)))
+    else if (added.some((id) => named.has(id) && !optional.has(id) && !weakens(id)))
       failure = 'That would over-constrain the sketch';
     else if (collapsedCurves(solved.inputs, values).some((id) => !collapsedBefore.has(id)))
       failure = 'That would shrink a curve to nothing';
     else if (solved.folded && !foldedBefore()) failure = 'That would fold the outline over itself';
     const optionalAdded = added.filter((id) => optional.has(id));
-    const optionalRedundant = optionalAdded.some((id) => redundant.has(id));
+    const redundant = added.some((id) => named.has(id) && (optional.has(id) || weakens(id)));
     return failure === null && solved.ok
-      ? ({ ok: true, edit, values, solved, optionalAdded, optionalRedundant } as const)
+      ? ({ ok: true, edit, values, solved, added, optionalAdded, redundant, named, weakens } as const)
       : ({ ok: false, edit, failure, optionalAdded } as const);
   };
   let tried = attempt(change);
-  /** Optional rows found to hold something no other row does. */
-  const needed = new Set<string>();
   for (;;) {
     if ('pause' in tried) return { ok: false, message: tried.pause, code: 'bad-argument' };
     if (!tried.ok) {
@@ -113,16 +162,43 @@ export function planSketchCommit(target: SketchCommitTarget, change: Change): Pl
     }
     const { edit, values, solved } = tried;
     let fewer: typeof tried | null = null;
-    if (tried.optionalRedundant)
-      for (const id of [...tried.optionalAdded].reverse()) {
-        if (needed.has(id)) continue;
-        const without = attempt(withoutConstraints(edit, new Set([id])));
-        if (!('pause' in without) && without.ok && without.solved.dof === solved.dof) {
-          fewer = without;
-          break;
+    if (tried.redundant) {
+      // The first change of `rows` that solves with the same freedom: all of them at once first, as each mostly
+      // repeats different rows, halved where that would free something; a row that cannot change alone goes to `stays`.
+      const search = (rows: readonly string[], changed: (block: Set<string>) => Change, stays: Set<string>) => {
+        let run = rows.length;
+        for (let i = 0; i < rows.length;) {
+          const block = rows.slice(i, i + run);
+          const next = attempt(changed(new Set(block)), solved.inputs);
+          if (!('pause' in next) && next.ok && next.solved.dof === solved.dof) return next;
+          if (block.length > 1) run = Math.ceil(block.length / 2);
+          else {
+            stays.add(block[0] as string);
+            i++;
+          }
         }
-        needed.add(id);
-      }
+        return null;
+      };
+      // The optional rows the solver names, handed to it last so that it names them before the rows they repeat.
+      const { named, weakens } = tried;
+      const latest = [...tried.optionalAdded].reverse();
+      fewer = search(
+        latest.filter((id) => !needed.has(id) && named.has(id) && !weakens(id)),
+        (block) => withoutConstraints(edit, block),
+        needed,
+      );
+      // A row the solver names past its first equation is written as that equation alone. The solver names one
+      // equation of each set that repeats itself, and such sets run round a chain of copies, so the other rows with
+      // a weaker form are tried with it too, after the named ones, and the freedom decides.
+      const weaker = edit.weaker ?? new Map<string, Json>();
+      const loose = [...tried.added].reverse().filter((id) => weaker.has(id) && !whole.has(id));
+      if (!fewer && loose.some(weakens))
+        fewer = search(
+          [...loose.filter(weakens), ...loose.filter((id) => !weakens(id))],
+          (block) => withWeaker(edit, block),
+          whole,
+        );
+    }
     if (fewer) {
       tried = fewer;
       continue;

@@ -1594,7 +1594,8 @@ export class SketchSession {
    * Solves the sketch as `change` leaves it and writes it as one command.
    * New constraints the solver finds conflicting or redundant refuse the
    * change; optional ones (from snaps and inference, trim and extend, and
-   * the copies of an offset) are left out instead, one at a time.
+   * the copies of an offset) are left out instead, those the solver names,
+   * or written in a weaker form where only part of them repeats the rest.
    */
   private commit(change: Change): CommandResult {
     if (this.disposed) return refusal('The sketch is no longer being edited');

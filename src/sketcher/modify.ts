@@ -585,9 +585,11 @@ export function offsetSide(ctx: ModifyContext, id: string, at: P2): 1 | -1 | nul
  * Offsets the chain through `id` (or a circle) by `distance` to the side
  * of `at`, or to `side` as `offsetSide` counts it. Joints where the copies
  * part are joined where the copies' lines and circles meet, so a
- * rectangle's copy is a rectangle; where they cannot meet (two arcs parting
- * at a corner), an arc round the corner joins them: tangent to both, its
- * radius held to the distance, its centre free, so it lands on the corner.
+ * rectangle's copy is a rectangle; where they cannot meet on the outer side
+ * of a corner (two arcs parting there), an arc round the corner joins them:
+ * tangent to both, its radius held to the distance, its centre free, so it
+ * lands on the corner. Copies that cannot meet on the inner side of a corner
+ * have gone past it: the offset is refused.
  */
 export function planOffset(
   ctx: ModifyContext,
@@ -645,6 +647,9 @@ export function planOffset(
   if (copies.some((c) => 'radius' in c && !((c.radius as number) > 1e-6)))
     return fail('That offset is larger than an arc of the chain');
   type Copy = (typeof copies)[number];
+  /** The walking direction along a copy at a point of it. */
+  const walkAt = (c: Copy, p: P2): P2 =>
+    c.carrier.kind === 'line' ? c.carrier.u : scale(left(unit(sub(p, c.carrier.c)) as P2), c.piece.reversed ? -1 : 1);
   // The joints: where consecutive copies meet, or the ends of the arc joining them round the corner.
   const n = copies.length;
   const joints: ({ at: P2 } | { round: { from: P2; to: P2; corner: string } })[] = [];
@@ -660,6 +665,9 @@ export function planOffset(
       continue;
     }
     const meet = meetNear(a.carrier, b.carrier, scale(add(a.to, b.from), 0.5));
+    // Copies that miss each other part on the outer side of the corner, where the walk turns away from the offset.
+    // On its inner side they overlap, and missing each other there means the offset has gone past the corner.
+    if (!meet && cross(walkAt(a, a.to), walkAt(b, b.from)) * k >= 0) return fail('That chain cannot be offset so far');
     const corner = (a.piece.reversed ? a.piece.row.start : a.piece.row.end) as string;
     joints.push(meet ? { at: meet } : { round: { from: a.to, to: b.from, corner } });
   }
@@ -687,6 +695,7 @@ export function planOffset(
     i === n - 1 && !chain.closed ? newPoint((copies[n - 1] as Copy).to) : (jointIds[i]?.end as string);
   const curves: Json[] = [];
   const constraints: Json[] = [];
+  const weaker = new Map<string, Json>();
   copies.forEach((c, i) => {
     const [ws, we] = [startOf(i), endOf(i)];
     const [s, e] = c.piece.reversed ? [we, ws] : [ws, we];
@@ -696,7 +705,16 @@ export function planOffset(
         ? ctx.make.line(s, e, construction)
         : ctx.make.arc(c.piece.row.center as string, s, e, construction);
     curves.push(row);
-    constraints.push(offsetRow(c.piece.id, row.id as string, i));
+    const offset = offsetRow(c.piece.id, row.id as string, i);
+    constraints.push(offset);
+    // Where the curves it joins hold a copy line's distance, it keeps only its direction.
+    if (row.kind === 'line') {
+      const parallel = ctx.make.geometric('parallel', {
+        a: { curve: { id: c.piece.id } },
+        b: { curve: { id: row.id as string } },
+      });
+      weaker.set(offset.id as string, parallel);
+    }
   });
   for (const i of smooth) {
     const [a, b] = [curves[i] as Json, curves[(i + 1) % n] as Json];
@@ -716,10 +734,6 @@ export function planOffset(
     constraints.push(tangent);
   }
   // The arcs joining copies that part: round the corner, from one copy's end to the next one's start, tangent to both.
-  const walkAtEnd = (c: Copy): P2 =>
-    c.carrier.kind === 'line'
-      ? c.carrier.u
-      : scale(left(unit(sub(c.to, c.carrier.c)) as P2), c.piece.reversed ? -1 : 1);
   joints.forEach((j, i) => {
     if (!('round' in j)) return;
     const { from, to, corner } = j.round;
@@ -727,7 +741,7 @@ export function planOffset(
     const at = g.point(corner) as P2;
     const a = copies[i] as Copy;
     // Counter-clockwise about the corner when the walk turns that way leaving the first copy.
-    const ccw = dot(left(sub(from, at)), walkAtEnd(a)) > 0;
+    const ccw = dot(left(sub(from, at)), walkAt(a, a.to)) > 0;
     const construction = g.curves.get(a.piece.id)?.construction ?? false;
     const join = ctx.make.arc(newPoint(at), ccw ? ends.end : ends.start, ccw ? ends.start : ends.end, construction);
     const joined: [Json, Copy, P2][] = [
@@ -750,7 +764,8 @@ export function planOffset(
       constraints.push(tangent);
     }
   });
-  // The first copy's offset holds the chain; the solve leaves out what the others repeat.
+  // The first copy's offset holds the chain and names its distance; the solve leaves out what the others repeat, and
+  // writes a line's offset as its parallel where only its distance is repeated, the name moving to the next offset.
   const optional = new Set(constraints.slice(1).map((c) => c.id as string));
   // A copy line that turned round has gone past its neighbours.
   for (const row of curves) {
@@ -764,7 +779,7 @@ export function planOffset(
     if (dot(sub(p(row.end as string), p(row.start as string)), sub(oe, os)) <= 0)
       return fail('That chain cannot be offset so far');
   }
-  return { ok: true, change: { label: 'Offset', add: { points, curves, constraints }, optional } };
+  return { ok: true, change: { label: 'Offset', add: { points, curves, constraints }, optional, weaker } };
 }
 
 /** The Offset dialog's Direction: one side, a distance each side, or one distance both sides. */
@@ -810,6 +825,7 @@ export function planOffsets(
         constraints: [...(a.add?.constraints ?? []), ...(b.add?.constraints ?? [])],
       },
       optional: new Set([...(a.optional ?? []), ...(b.optional ?? [])]),
+      weaker: new Map([...(a.weaker ?? []), ...(b.weaker ?? [])]),
     },
   };
 }
