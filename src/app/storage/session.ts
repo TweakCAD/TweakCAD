@@ -606,12 +606,16 @@ export class DocumentSession {
     return status.kind === 'error' ? { ok: false, message: status.message } : { ok: true };
   }
 
-  /** At the end of a session (the tab hidden): writes what is pending and keeps a revision. */
+  /**
+   * At the end of a session (the tab hidden or closing): writes what is
+   * pending at once rather than after the delay, through the same revision
+   * check as every write, and keeps a revision of a cloud project.
+   */
   async endOfSession(): Promise<void> {
-    const project = this.cloudProject;
-    if (!project || !this.cloud || !this.autosave) return;
+    if (!this.autosave) return;
     await this.autosave.flushNow();
-    if (this.cloudProblem()) return;
+    const project = this.cloudProject;
+    if (!project || !this.cloud || this.cloudProblem()) return;
     await this.keepVersion(project, 'Session end');
   }
 }

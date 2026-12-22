@@ -259,6 +259,11 @@ export class Autosave {
     return this.dirty;
   }
 
+  /** Whether an edit is not yet in the record: waiting for the delay, being written, or refused because another tab wrote the record. */
+  get pending(): boolean {
+    return this.dirty || this.writing !== null;
+  }
+
   /** Whether another tab wrote the record since this one did, so this one writes nothing. */
   get stopped(): boolean {
     return this.stale;

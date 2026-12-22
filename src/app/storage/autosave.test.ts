@@ -252,6 +252,32 @@ describe('two tabs on one browser document', () => {
     expect(nameIn(store.records.get('doc_old'))).toBe('Old, edited in A');
   });
 
+  it("writes a browser document's last edit when the tab goes away, without waiting for the delay", async () => {
+    const { store, a } = await twoTabs();
+    expect(a.autosave.pending).toBe(false);
+    a.editor.dispatch({ type: 'renameDocument', name: 'Box + Fillet' });
+    // Leaving now asks first: the edit is not in the record yet.
+    expect(a.autosave.pending).toBe(true);
+    // Hidden or closed straight after the edit: no timer runs.
+    await a.session.endOfSession();
+    expect(a.autosave.pending).toBe(false);
+    expect(store.records.get('doc_1')).toMatchObject({ name: 'Box + Fillet', revision: 2 });
+    const reopened = await tab(store, 'doc_1');
+    expect(nameOf(reopened.editor)).toBe('Box + Fillet');
+  });
+
+  it('writes nothing over a newer version from another tab when a tab behind goes away', async () => {
+    const { store, a, b } = await twoTabs();
+    b.editor.dispatch({ type: 'renameDocument', name: 'Box + Fillet' });
+    await b.session.endOfSession();
+    a.editor.dispatch({ type: 'renameDocument', name: 'Box + Chamfer' });
+    await a.session.endOfSession();
+    expect(store.records.get('doc_1')).toMatchObject({ name: 'Box + Fillet', revision: 2 });
+    expect(a.autosave.getStatus()).toMatchObject({ kind: 'conflict', elsewhere: 'tab' });
+    // The refused edit is still not written anywhere, so leaving still asks first.
+    expect(a.autosave.pending).toBe(true);
+  });
+
   it('reopens the record a closed tab left, with no address, and saves on from it', async () => {
     const { store, a } = await twoTabs();
     a.stop();
