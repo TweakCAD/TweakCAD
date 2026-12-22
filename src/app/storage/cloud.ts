@@ -210,6 +210,21 @@ export class CloudProjects {
     }
   }
 
+  /** The etag of the project's live document as this tab last read or wrote it: what its next save says it replaces. */
+  etagOf(projectId: string): string | null {
+    return this.etags.get(projectId) ?? null;
+  }
+
+  /**
+   * Takes up work this browser kept that the cloud does not have: its next
+   * save says it replaces version `etag`, the one the work builds on, so it
+   * is refused when the project moved on since.
+   */
+  resume(projectId: string, etag: string | null): void {
+    if (etag) this.etags.set(projectId, etag);
+    else this.etags.delete(projectId);
+  }
+
   /** Forgets the etag, so the next save is unconditional (after the user chose to overwrite). */
   forgetEtag(projectId: string): void {
     this.etags.delete(projectId);

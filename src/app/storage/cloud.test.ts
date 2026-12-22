@@ -9,8 +9,13 @@ import { CLOUD_FILE_MAX_BYTES, CloudConflictError, CloudProjects, cloudLimitNoti
 import { FakeSite } from './fakeSite';
 import { bytesToBase64, externalizeAssets, internalizeAssets } from './cloudAssets';
 import { CONFLICT_MESSAGE, DocumentSession, type DiskApi, type DocumentStorage } from './session';
-import { MemoryWorkingCopy, cloudRecordId } from './workingCopy';
+import { MemoryWorkingCopy, cloudRecordId, type WorkingCopyRecord } from './workingCopy';
 import { runAutoExport, shouldAutoExport, type AutoExportStatus } from './autoExport';
+
+/** Keeps `record` as one written before records counted their revisions. */
+function keep(store: MemoryWorkingCopy, record: WorkingCopyRecord): void {
+  store.records.set(record.id, record);
+}
 
 const ids = seededIds(21);
 const name = () => 'quiet-ratchet';
@@ -420,7 +425,7 @@ describe('what a window opens at boot', () => {
 
     const workingCopy = new MemoryWorkingCopy();
     const text = new Editor(plateWithFile()).save();
-    await workingCopy.put({
+    keep(workingCopy, {
       id: cloudRecordId('proj_missing'),
       name: 'Plate',
       text,

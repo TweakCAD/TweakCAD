@@ -72,7 +72,7 @@ export async function session(kernel: Kernel, name: string, seed: number, open?:
     localId: null,
     ids,
     name: () => name,
-    boot: { doc, localId: null, storage: { kind: 'unsaved' }, session: { kind: 'unsaved' } },
+    boot: { doc, localId: null, revision: null, storage: { kind: 'unsaved' }, session: { kind: 'unsaved' } },
   });
   const ctx = createAiContext({ services: s, solver: () => Promise.resolve(kernel.gcs) });
   const run: ToolRun = { ctx, transactions: storeTransactions(ctx) };

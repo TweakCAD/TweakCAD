@@ -77,6 +77,7 @@ import { exportDrawing, importDrawingSketch } from './modeling/sketchFiles';
 import { placeImported } from './modeling/placeBodies';
 import { clearSelection, select, type SelectionItem } from './selection';
 import { shellAction } from './shellKeys';
+import { ConflictBanner } from './storage/ConflictBanner';
 import { PreviewBanner } from './storage/PreviewBanner';
 import { readOnlyTools, usePreview, VIEW_FEATURE_ACTIONS } from './storage/preview';
 import type { AppServices } from './services';
@@ -673,6 +674,31 @@ export function AppShell(props: AppShellProps) {
           onClose={() => services.session.closePreview()}
         />
       )}
+      <ConflictBanner
+        autosave={services.autosave}
+        session={services.session}
+        mayReplace={(elsewhere) =>
+          confirm(
+            elsewhere === 'tab'
+              ? {
+                  title: 'Open the other version?',
+                  message:
+                    'The changes made in this tab since it last saved are dropped. Keep this as a copy instead to keep them.',
+                  confirmLabel: 'Open the other version',
+                  cancelLabel: 'Back',
+                  tone: 'danger',
+                }
+              : {
+                  title: 'Open the current version?',
+                  message:
+                    'The changes the cloud refused from this tab are dropped. Keep this as a copy instead to keep them.',
+                  confirmLabel: 'Open the current version',
+                  cancelLabel: 'Back',
+                  tone: 'danger',
+                },
+          )
+        }
+      />
       <div style={styles.main}>
         <div
           style={{ ...styles.leftPanel, width: sidebarCollapsed ? 8 : 240, minWidth: sidebarCollapsed ? 8 : 180 }}

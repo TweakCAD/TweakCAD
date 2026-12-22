@@ -6,12 +6,24 @@
  * (`?local=`), which is what brings a reload back to this document. A cloud
  * project's record is named by the project, and its address by `?project=`.
  *
+ * Each write names the record's revision it was based on, and the store
+ * refuses it when another tab wrote the record since. The tab then stops
+ * saving (`conflict`, from `tab`) until the user chooses between the two
+ * versions; it hears of such a write at once where it can (`observe`, or
+ * `check` when the tab comes back into view), before more work is done.
+ *
  * What it writes is always the live document: while another is shown
  * read-only (a revision's preview), showing it or the live one again is no
  * change to write, and a write still pending writes the live document held.
  */
 import { saveDocument, type Doc, type Editor } from '@tweakcad/editor';
-import type { StorageSnapshot, WorkingCopyStore } from './workingCopy';
+import {
+  revisionOf,
+  type CloudMark,
+  type StorageSnapshot,
+  type WorkingCopyRecord,
+  type WorkingCopyStore,
+} from './workingCopy';
 
 export type AutosaveStatus =
   | { kind: 'idle' }
@@ -24,15 +36,19 @@ export type AutosaveStatus =
    */
   | { kind: 'offline'; queued: number }
   /**
-   * The cloud refused the write: another tab or device moved the project.
-   * Not retried, since retrying would replace that work with this tab's.
+   * Another tab wrote the working-copy record since this one last did
+   * (`tab`), or the cloud refused the write because another tab or device
+   * moved the project (`cloud`). Not retried, since retrying would replace
+   * that work with this tab's.
    */
-  | { kind: 'conflict'; message: string }
+  | { kind: 'conflict'; elsewhere: 'tab' | 'cloud'; message: string }
   | { kind: 'error'; message: string };
 
 /** Where a cloud project's live document is written. */
 export interface CloudWriter {
-  save(projectId: string, doc: Doc): Promise<unknown>;
+  save(projectId: string, doc: Doc): Promise<{ etag: string }>;
+  /** The etag of the project's live document as this tab last read or wrote it: what its next save says it replaces. */
+  etagOf(projectId: string): string | null;
 }
 
 export interface AutosaveOptions {
@@ -46,7 +62,13 @@ export interface AutosaveOptions {
   cloud?: CloudWriter | null;
   /** Whether a cloud error is a conflict (`CloudConflictError`). */
   isConflict?: (err: unknown) => boolean;
+  /** Told each revision this tab writes, so other tabs on the record hear of it. */
+  onWritten?: (id: string, revision: number) => void;
 }
+
+/** What the status says when another tab wrote the record. */
+export const TAB_CONFLICT_STATUS =
+  'Another tab saved this document after this one last did. This tab stopped saving, so neither replaces the other.';
 
 export class Autosave {
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -69,6 +91,12 @@ export class Autosave {
   private unsaved: () => boolean = () => true;
   /** Where the document is kept and whether it was edited, as this session last wrote them to the record. */
   private recorded: string | null = null;
+  /** Whether another tab wrote the record since this one: nothing is written until the document is replaced (`reset`). */
+  private stale = false;
+  /** Where the record stands against the cloud, as this session last wrote it. */
+  private mark: CloudMark | null = null;
+  /** The text last written to the record, and the document it is of. */
+  private written: { doc: Doc; text: string } | null = null;
 
   constructor(
     private readonly editor: Editor,
@@ -78,6 +106,8 @@ export class Autosave {
     private readonly options: AutosaveOptions,
     /** The cloud project the document is written to, or null. */
     private cloudProject: string | null = null,
+    /** The record's revision as this tab read it, or null for no record yet. */
+    private base: number | null = null,
   ) {
     this.debounceMs = options.debounceMs ?? 2_000;
     this.retryMs = options.retryMs ?? 5_000;
@@ -119,11 +149,19 @@ export class Autosave {
 
   /**
    * Another document: it gets a record of its own on its first write (or
-   * the record `localId` names). With `keep` false, its loading is not
-   * written; its first edit is.
+   * the record `localId` names, read at `revision`). With `keep` false, its
+   * loading is not written; its first edit is.
    */
-  reset(localId: string | null, storage: StorageSnapshot, keep = true, cloudProject: string | null = null): void {
+  reset(
+    localId: string | null,
+    storage: StorageSnapshot,
+    keep = true,
+    cloudProject: string | null = null,
+    revision: number | null = null,
+  ): void {
     this.clearTimers();
+    this.base = revision;
+    this.stale = false;
     this.dirty = false;
     this.moved = false;
     this.localId = localId;
@@ -133,6 +171,7 @@ export class Autosave {
     this.sent = 0;
     this.edited = false;
     this.recorded = null;
+    this.mark = null;
     this.skipReplace = !keep;
     this.setStatus({ kind: 'idle' });
   }
@@ -195,10 +234,126 @@ export class Autosave {
     await this.flush();
   }
 
+  /**
+   * Another tab wrote revision `revision` of record `id`: when it is this
+   * tab's record and newer than what this tab read or wrote, this tab stops
+   * saving and says so.
+   */
+  observe(id: string, revision: number): void {
+    if (id !== this.localId || this.stale || (this.base !== null && revision <= this.base)) return;
+    this.stop();
+  }
+
+  /** Reads the record's revision and stops saving when another tab wrote it since; one step with the writes, so none of this tab's own is mistaken for another's. */
+  async check(): Promise<void> {
+    while (this.writing) await this.writing;
+    const id = this.localId;
+    if (id === null || this.stale) return;
+    this.writing = this.store
+      .get(id)
+      .then((record) => {
+        const at = revisionOf(record);
+        if (id === this.localId && at !== null && at !== this.base) this.stop();
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        this.writing = null;
+      });
+    await this.writing;
+  }
+
+  /** The record as it is stored now, whoever wrote it last. */
+  storedRecord(): Promise<WorkingCopyRecord | undefined> {
+    return this.localId === null ? Promise.resolve(undefined) : this.store.get(this.localId);
+  }
+
+  /** Whether the live document holds changes this tab has not written to the record. */
+  get unwritten(): boolean {
+    return this.dirty;
+  }
+
+  /** Whether an edit is not yet in the record: waiting for the delay, being written, or refused because another tab wrote the record. */
+  get pending(): boolean {
+    return this.dirty || this.writing !== null;
+  }
+
+  /** The record's revision as this tab last read or wrote it, or null for no record yet. */
+  get revision(): number | null {
+    return this.base;
+  }
+
+  /**
+   * Writes record `id`, still at revision `base`, as cloud project
+   * `storage`'s document `doc` at version `etag`, which the cloud holds: so
+   * the record no longer says it holds work the cloud lacks once the user
+   * chose the cloud's version over it, or kept that work elsewhere. Leaves
+   * the record as it is when another tab wrote it since; this tab's own
+   * record so written stops this tab. Whether it was written.
+   */
+  async writeHeld(
+    id: string,
+    base: number | null,
+    doc: Doc,
+    storage: StorageSnapshot,
+    etag: string | null,
+  ): Promise<boolean> {
+    while (this.writing) await this.writing;
+    const own = id === this.localId;
+    if (own && (this.stale || this.base !== base)) return false;
+    const name = (doc.metadata as { name?: unknown } | undefined)?.name;
+    const text = saveDocument(doc);
+    const mark: CloudMark = { etag, holds: true };
+    let written = false;
+    this.writing = this.store
+      .write(
+        {
+          id,
+          name: typeof name === 'string' ? name : '',
+          text,
+          updatedAt: new Date().toISOString(),
+          storage,
+          edited: own ? this.unsaved() : false,
+          cloud: mark,
+        },
+        base,
+      )
+      .then((outcome) => {
+        if (!outcome.ok) {
+          if (own) this.stop();
+          return;
+        }
+        written = true;
+        this.options.onWritten?.(id, outcome.revision);
+        if (!own) return;
+        this.base = outcome.revision;
+        this.mark = mark;
+        this.written = { doc, text };
+        this.recorded = this.recordKey();
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        this.writing = null;
+      });
+    await this.writing;
+    return written;
+  }
+
+  /** Whether another tab wrote the record since this one did, so this one writes nothing. */
+  get stopped(): boolean {
+    return this.stale;
+  }
+
+  private stop(): void {
+    this.stale = true;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    this.setStatus({ kind: 'conflict', elsewhere: 'tab', message: TAB_CONFLICT_STATUS });
+  }
+
   private async flush(): Promise<void> {
     // One write at a time; a change during a write is written after it.
     while (this.writing) await this.writing;
-    if (!this.dirty && !this.moved) return;
+    if (this.stale || (!this.dirty && !this.moved)) return;
     const edited = this.dirty;
     this.dirty = false;
     this.moved = false;
@@ -220,14 +375,21 @@ export class Autosave {
     }
     const doc = this.editor.store.liveDocument;
     const edits = this.edits;
-    if (!(await this.writeRecord())) return;
     const project = this.cloudProject;
-    if (project !== null && this.options.cloud) {
+    const cloud = project !== null ? this.options.cloud : null;
+    // Until the cloud takes it, the record says it holds work the cloud lacks, and which version that work builds on.
+    if (
+      !(await this.writeRecord(cloud && project !== null ? { etag: cloud.etagOf(project), holds: false } : undefined))
+    )
+      return;
+    if (cloud && project !== null) {
       try {
-        await this.options.cloud.save(project, doc);
+        const { etag } = await cloud.save(project, doc);
+        if (!this.dirty && this.editor.store.liveDocument === doc && !(await this.writeRecord({ etag, holds: true })))
+          return;
       } catch (e) {
         if (this.options.isConflict?.(e)) {
-          this.setStatus({ kind: 'conflict', message: e instanceof Error ? e.message : String(e) });
+          this.setStatus({ kind: 'conflict', elsewhere: 'cloud', message: e instanceof Error ? e.message : String(e) });
           return;
         }
         console.warn('[autosave] cloud save failed', e);
@@ -249,22 +411,46 @@ export class Autosave {
     return JSON.stringify([this.storage, this.unsaved()]);
   }
 
-  /** Writes the live document and its storage to the working-copy record; false, with the error shown, when that fails. */
-  private async writeRecord(): Promise<boolean> {
-    if (this.localId === null) return false;
+  /**
+   * Writes the live document and its storage to the working-copy record;
+   * false, with the error shown, when that fails, and with this tab stopped
+   * when another tab wrote the record since this one read or wrote it.
+   */
+  private async writeRecord(mark?: CloudMark): Promise<boolean> {
+    const id = this.localId;
+    if (id === null) return false;
     const doc = this.editor.store.liveDocument;
     const name = (doc.metadata as { name?: unknown } | undefined)?.name;
     const key = this.recordKey();
+    const project = this.cloudProject;
+    const cloud =
+      project === null || !this.options.cloud
+        ? undefined
+        : (mark ?? this.mark ?? { etag: this.options.cloud.etagOf(project), holds: false });
+    const text = this.written?.doc === doc ? this.written.text : saveDocument(doc);
     try {
-      await this.store.put({
-        id: this.localId,
-        name: typeof name === 'string' ? name : '',
-        text: saveDocument(doc),
-        updatedAt: new Date().toISOString(),
-        storage: this.storage,
-        edited: this.unsaved(),
-      });
+      const outcome = await this.store.write(
+        {
+          id,
+          name: typeof name === 'string' ? name : '',
+          text,
+          updatedAt: new Date().toISOString(),
+          storage: this.storage,
+          edited: this.unsaved(),
+          ...(cloud ? { cloud } : {}),
+        },
+        this.base,
+      );
+      if (!outcome.ok) {
+        this.dirty = true;
+        this.stop();
+        return false;
+      }
+      this.base = outcome.revision;
       this.recorded = key;
+      this.mark = cloud ?? null;
+      this.written = { doc, text };
+      this.options.onWritten?.(id, outcome.revision);
       return true;
     } catch (e) {
       this.setStatus({ kind: 'error', message: e instanceof Error ? e.message : String(e) });

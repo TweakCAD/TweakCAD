@@ -16,7 +16,14 @@ import type { OpenedFile, SavedFile } from './disk';
 import { safeFileName } from './disk';
 import type { Autosave } from './autosave';
 import type { CloudProjects, CloudRevision } from './cloud';
-import { cloudRecordId, isCloudRecord, type StorageSnapshot, type WorkingCopyStore } from './workingCopy';
+import {
+  aheadOfCloud,
+  cloudRecordId,
+  isCloudRecord,
+  revisionOf,
+  type StorageSnapshot,
+  type WorkingCopyStore,
+} from './workingCopy';
 
 /**
  * Where Save writes: nowhere yet, a file on disk (its handle, where the
@@ -64,6 +71,10 @@ export function asksBeforeReplacing(o: {
 export const CONFLICT_MESSAGE =
   'This project changed somewhere else since you opened it. Reload to get the current version before saving again.';
 
+/** The plain message for a write to this browser's copy another tab got in before. */
+export const TAB_CONFLICT_MESSAGE =
+  'Another tab saved this document after this one last did. Open that version, or keep this one as a separate copy, before saving again.';
+
 /** The notice for files of a cloud document that could not be fetched. */
 export function missingFilesNotice(missing: readonly string[]): { title: string; message: string } {
   return {
@@ -87,12 +98,16 @@ export interface BootResult {
   doc: Doc;
   /** The working-copy record the document is written to, or null for one made on its first write. */
   localId: string | null;
+  /** That record's revision as boot read it, or null when there was none (`WorkingCopyRecord.revision`). */
+  revision: number | null;
   /** What that record says about where the document came from. */
   storage: StorageSnapshot;
   /** Where Save writes. */
   session: DocumentStorage;
   /** Whether the document holds changes Save has not written: a restored record that says so, or says nothing. */
   edited?: boolean;
+  /** The document is this browser's copy of a cloud project, holding work the cloud has not got: autosave sends it straight away. */
+  unsent?: boolean;
   /** Something to tell the user about what boot opened. */
   /** `reopen`: the notice offers to open the original file again. */
   notice?: { title?: string; message: string; reopen?: boolean };
@@ -108,6 +123,7 @@ export function freshBoot(o: Pick<BootOptions, 'ids' | 'name'>, notice?: BootRes
   return {
     doc: newDocument({ ids: o.ids, name: o.name() }),
     localId: null,
+    revision: null,
     storage: { kind: 'unsaved' },
     session: { kind: 'unsaved' },
     ...(notice ? { notice } : {}),
@@ -156,6 +172,7 @@ export async function bootDocument(o: BootOptions): Promise<BootResult> {
   return {
     doc: loaded.document,
     localId: record.id,
+    revision: revisionOf(record),
     storage: record.storage,
     session: sessionOf(record.storage),
     edited: record.edited !== false,
@@ -180,6 +197,7 @@ export async function cloudCopy(
   return {
     doc: loaded.document,
     localId: record.id,
+    revision: revisionOf(record),
     storage: record.storage,
     session: { kind: 'unsaved' },
     notice: { message: `${why} Showing the copy saved in this browser; changes stay in this browser.` },
@@ -354,7 +372,7 @@ export class DocumentSession {
   /** What the last cloud write left to tell the user, or null when it went through. */
   private cloudProblem(): string | null {
     const status = this.autosave?.getStatus();
-    if (status?.kind === 'conflict') return CONFLICT_MESSAGE;
+    if (status?.kind === 'conflict') return status.elsewhere === 'tab' ? TAB_CONFLICT_MESSAGE : CONFLICT_MESSAGE;
     if (status?.kind === 'offline')
       return 'The cloud could not be reached. Your work is kept in this browser and is sent when the connection is back.';
     if (status?.kind === 'error') return status.message;
@@ -529,12 +547,106 @@ export class DocumentSession {
     return { snapshotVersionId, missing: opened.missing };
   }
 
-  /** At the end of a session (the tab hidden): writes what is pending and keeps a revision. */
-  async endOfSession(): Promise<void> {
+  /**
+   * After a conflict, the version the other tab or device wrote replaces
+   * this tab's, which then saves again on top of it: a cloud project as the
+   * cloud has it now, otherwise the working-copy record as the other tab
+   * left it. Another tab's work on a cloud project that the cloud has not
+   * got is in the record only, so that is what opens, and is then sent to
+   * the cloud as a change to the version it builds on. A preview ends with
+   * it.
+   */
+  async openOtherVersion(): Promise<FileOutcome> {
+    const autosave = this.autosave;
+    if (!autosave) return { ok: false, message: 'There is no other version here.' };
+    if (this.editor.store.inTransaction) return { ok: false, message: 'An edit is still running. Finish it first.' };
+    const localId = autosave.recordId;
     const project = this.cloudProject;
-    if (!project || !this.cloud || !this.autosave) return;
+    // Read once, first: the text and the revision are of one record, and a write landing after this is another tab's.
+    const record = localId === null ? undefined : await autosave.storedRecord();
+    const revision = revisionOf(record);
+    const resume = project !== null && autosave.stopped && aheadOfCloud(record) ? record.cloud.etag : undefined;
+    let doc: Doc;
+    let storage = this.storage;
+    let edited = false;
+    if (project !== null && this.cloud && resume === undefined) {
+      let opened;
+      try {
+        opened = await this.cloud.open(project);
+      } catch (e) {
+        return { ok: false, message: e instanceof Error ? e.message : String(e) };
+      }
+      if (!opened.doc) return { ok: false, message: 'The project has no document to open.' };
+      doc = opened.doc;
+    } else {
+      if (!record) return { ok: false, message: "The other tab's version is no longer in this browser." };
+      const loaded = loadDocument(record.text);
+      if (!loaded.ok) return { ok: false, message: `The other tab's version could not be opened. ${loaded.message}` };
+      doc = loaded.document;
+      edited = resume === undefined && record.edited !== false;
+      // The file this tab has open stays attached when the other tab's version is kept for the same file.
+      const same =
+        record.storage.kind === 'disk' && storage.kind === 'disk' && storage.filename === record.storage.filename;
+      if (!same && resume === undefined) storage = sessionOf(record.storage);
+    }
+    if (this.autosave !== autosave || autosave.recordId !== localId) return { ok: 'cancelled' };
+    this.previewTurn++;
+    autosave.reset(localId, snapshotOf(storage), true, project, revision);
+    if (resume === undefined) autosave.skipNextReplace();
+    else if (project !== null) this.cloud?.resume(project, resume);
+    this.editor.store.replace(doc);
+    this.saved = edited ? null : this.editor.store.liveDocument;
+    this.state.setState({ preview: null });
+    this.setStorage(storage);
+    // The refused work the record holds was dropped for the cloud's version: the record says so, and a reopen opens that version.
+    if (resume === undefined && project !== null && localId !== null && this.cloud && aheadOfCloud(record))
+      await autosave.writeHeld(localId, revision, doc, snapshotOf(storage), this.cloud.etagOf(project));
+    return { ok: true };
+  }
+
+  /**
+   * After a conflict, this tab's version is kept as a separate document: a
+   * working-copy record of its own, kept in this browser and saved nowhere
+   * else, so it can write over neither the other tab's record nor its file
+   * or project. After a cloud conflict the project's record held the work
+   * the cloud refused; once the copy is written, the record takes the
+   * cloud's version, so a reopen of the project opens that.
+   */
+  async keepAsCopy(): Promise<FileOutcome> {
+    const autosave = this.autosave;
+    if (!autosave) return { ok: false, message: 'There is nothing to keep here.' };
+    const before = autosave.getStatus();
+    const refused = before.kind === 'conflict' && before.elsewhere === 'cloud';
+    const left = { id: autosave.recordId, revision: autosave.revision, project: this.cloudProject };
+    const leftStorage = snapshotOf(this.storage);
+    const storage: DocumentStorage = { kind: 'unsaved' };
+    autosave.reset(null, snapshotOf(storage), true);
+    this.saved = null;
+    this.state.setState({ storage });
+    this.onStorage(storage, null);
+    autosave.changed();
+    await autosave.flushNow();
+    const status = autosave.getStatus();
+    if (status.kind === 'error') return { ok: false, message: status.message };
+    if (refused && left.id !== null && left.project !== null && this.cloud && autosave.recordId !== null) {
+      // Not reached or no document: the record keeps the refused work, which a reopen offers again.
+      const opened = await this.cloud.open(left.project).catch(() => null);
+      if (opened?.doc)
+        await autosave.writeHeld(left.id, left.revision, opened.doc, leftStorage, this.cloud.etagOf(left.project));
+    }
+    return { ok: true };
+  }
+
+  /**
+   * At the end of a session (the tab hidden or closing): writes what is
+   * pending at once rather than after the delay, through the same revision
+   * check as every write, and keeps a revision of a cloud project.
+   */
+  async endOfSession(): Promise<void> {
+    if (!this.autosave) return;
     await this.autosave.flushNow();
-    if (this.cloudProblem()) return;
+    const project = this.cloudProject;
+    if (!project || !this.cloud || this.cloudProblem()) return;
     await this.keepVersion(project, 'Session end');
   }
 }

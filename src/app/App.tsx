@@ -146,6 +146,7 @@ export function App() {
         boot,
         ids,
         cloud: siteUp ? cloud : null,
+        watchOtherTabs: true,
       });
       if (cancelled) {
         s.dispose();
@@ -225,19 +226,34 @@ export function App() {
   }, [services]);
 
   /**
-   * A revision when the tab goes away. Autosave keeps the newest bytes but
-   * writes no history, and most sessions end by closing the tab. The server
-   * keeps one revision per distinct document, so switching tabs often costs
-   * nothing.
+   * When the tab is hidden, the edits still waiting for autosave's delay
+   * are written at once, and a cloud project gets a revision: autosave
+   * keeps the newest bytes but writes no history, and most sessions end by
+   * closing the tab. The server keeps one revision per distinct document,
+   * so switching tabs often costs nothing.
+   *
+   * Leaving the page with an edit not yet written starts the write before
+   * the page unloads and asks first, as the browser words it: the browser
+   * does not wait for a write begun while it closes the page, and drops
+   * one begun once the page is unloading. Staying lets the write finish.
    */
   useEffect(() => {
-    if (!services || !cloudProject) return;
+    if (!services) return;
     const onHidden = () => {
       if (document.visibilityState === 'hidden') void services.session.endOfSession().catch(() => undefined);
     };
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!services.autosave.pending) return;
+      void services.autosave.flushNow().catch(() => undefined);
+      e.preventDefault();
+    };
     document.addEventListener('visibilitychange', onHidden);
-    return () => document.removeEventListener('visibilitychange', onHidden);
-  }, [services, cloudProject]);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [services]);
 
   // `?autoExport=1`: once, when a cloud project is open.
   const autoExportStarted = useRef(false);
@@ -654,6 +670,7 @@ export function App() {
       await startRef.current?.({
         doc: loaded.document,
         localId: null,
+        revision: null,
         storage: { kind: 'disk', filename: file.filename },
         session: { kind: 'disk', handle: file.handle, filename: file.filename },
       });
