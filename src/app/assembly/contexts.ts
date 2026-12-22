@@ -141,6 +141,41 @@ function within(path: unknown, at: unknown): boolean {
 }
 
 /**
+ * Where a pick lands while a part is edited in an assembly's context: on
+ * the part's own instance, on another instance (with its path), or on
+ * nothing the part can reference (an instance under its own, or one not
+ * shown). Undefined outside in-context editing, or for a pick in no
+ * instance of that assembly.
+ */
+function landing(
+  services: AppServices,
+  item: SelectionItem,
+):
+  | { on: 'own' }
+  | { on: 'none' }
+  | { on: 'other'; ctx: NonNullable<ReturnType<typeof inContextOf>>; path: unknown }
+  | undefined {
+  const ctx = inContextOf(services.editor.document, services.app.getState().focus);
+  if (!ctx || !('key' in item) || !item.instance || item.instance.assembly !== ctx.assembly) return undefined;
+  const shown = assemblyDisplay(services.display.getState().display, ctx.assembly);
+  const inst = shown?.instances[item.instance.index];
+  if (!inst) return { on: 'none' };
+  if (item.instance.index === instanceIndex(shown, ctx.at)) return { on: 'own' };
+  if (within(inst.path, ctx.at)) return { on: 'none' };
+  return { on: 'other', ctx, path: inst.path };
+}
+
+/**
+ * The instance path of the part edited in an assembly's context when a pick
+ * lies on another instance there: the frame its geometry is read in (9.7).
+ * Undefined for any other pick.
+ */
+export function neighbourFrame(services: AppServices, item: SelectionItem): unknown {
+  const landed = landing(services, item);
+  return landed?.on === 'other' ? landed.ctx.at : undefined;
+}
+
+/**
  * What a pick becomes while a part is edited in an assembly's context: on
  * the part's own instance, a reference in the part; on another instance,
  * an in-context reference through the part's context (9.1), its snapshot
@@ -152,25 +187,22 @@ export async function inContextPick(
   item: SelectionItem,
   options: { before?: string; merged?: boolean } = {},
 ): Promise<PickResult | null> {
-  const { editor, app } = services;
-  const ctx = inContextOf(editor.document, app.getState().focus);
-  if (!ctx || !('key' in item) || !item.instance || item.instance.assembly !== ctx.assembly)
-    return pickReference(services.client, item, options);
-  const shown = assemblyDisplay(services.display.getState().display, ctx.assembly);
-  const inst = shown?.instances[item.instance.index];
-  if (!inst) return null;
-  if (item.instance.index === instanceIndex(shown, ctx.at))
-    return pickReference(services.client, { key: item.key }, options);
-  if (within(inst.path, ctx.at)) return null;
+  const { editor } = services;
+  const landed = landing(services, item);
+  if (!landed || !('key' in item)) return pickReference(services.client, item, options);
+  if (landed.on === 'none') return null;
+  if (landed.on === 'own') return pickReference(services.client, { key: item.key }, options);
+  const { ctx } = landed;
+  const path = landed.path as Json;
   const picked = await pickReference(services.client, item, { frameOf: ctx.at });
   if (!picked || 'region' in picked) return null;
   const asm = assemblyOf(editor.document, ctx.assembly);
-  const id = instanceOfPath(inst.path);
+  const id = instanceOfPath(path);
   const label = `Capture ${asm && id ? instanceLabel(editor.document, asm, id) : 'instance'}`;
   try {
-    const context = await ensureCaptured(services, ctx.part, ctx.assembly, ctx.at, inst.path as Json, label);
+    const context = await ensureCaptured(services, ctx.part, ctx.assembly, ctx.at, path, label);
     return {
-      reference: { inContext: { context: { id: context }, instance: inst.path as Json, ref: picked.reference } },
+      reference: { inContext: { context: { id: context }, instance: path, ref: picked.reference } },
       names: picked.names,
     };
   } catch (e) {

@@ -371,11 +371,12 @@ export class ServiceClient {
   }
 
   externalCurves(
-    key: Key,
+    target: Key | PickTarget,
     mode: 'project' | 'intersect',
     frame: FrameDisplay,
+    options: Pick<PickOptions, 'frameOf'> = {},
   ): ReturnType<ServiceWorkerApi['externalCurves']> {
-    return this.#api.externalCurves(key, mode, frame);
+    return this.#api.externalCurves(target, mode, frame, options);
   }
 
   entities(keys: Key[]): Promise<EntityInfo[]> {

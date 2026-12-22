@@ -25,11 +25,10 @@ import {
 } from '../../sketcher';
 import type { SketchSlotProps } from '../AppShell';
 import { consoleLog } from '../console';
-import { isPickedRegion } from '../picking';
-import type { PickedRegion } from '@tweakcad/worker/src/v2/service/types';
 import type { RebuildScheduler } from '../display/scheduler';
 import type { AppServices } from '../services';
 import { settled, startExtrude } from './commands';
+import { externalPick } from './externalPick';
 import { regionKeysAt } from './profiles';
 import { takePendingDrawing } from './sketchFiles';
 import { sketchScene } from '../viewport/look';
@@ -210,23 +209,10 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
         busy = true;
         void (async () => {
           try {
-            const shapes = await services.client.externalCurves(item.key, tool, frame);
-            if (!live || session.tool !== tool) return;
-            if ('pause' in shapes) return void session.refuseWith(capitalise(shapes.pause));
-            // A face projected comes as the edges of its boundary: each row names its own edge.
-            const sources = shapes.edges ?? [item.key];
-            const picks = await Promise.all(sources.map((key) => services.pick({ ...item, key }, { before: feature })));
-            if (!live || session.tool !== tool) return;
-            const models = picks.filter((p): p is Exclude<typeof p, null | PickedRegion> => !!p && !isPickedRegion(p));
-            if (models.length !== picks.length)
-              return void session.refuseWith('That is not in the model before this sketch');
-            if (shapes.edges) {
-              const edges = shapes.shapes.map((s) => [s]);
-              session.addExternals(
-                models.map((picked, i) => ({ picked, shapes: edges[i] ?? [] })),
-                tool,
-              );
-            } else if (models[0]) session.addExternal(models[0], tool, shapes);
+            const found = await externalPick(services, item, tool, frame, feature, () => live && session.tool === tool);
+            if (!found) return;
+            if ('refused' in found) return void session.refuseWith(found.refused);
+            session.addExternals(found.picks, tool);
           } catch (e: unknown) {
             if (live) session.refuseWith(e instanceof Error ? e.message : String(e));
           } finally {
@@ -368,5 +354,3 @@ export function forwardWheel(e: WheelEvent, canvas: EventTarget): void {
     }),
   );
 }
-
-const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

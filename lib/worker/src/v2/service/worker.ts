@@ -201,8 +201,13 @@ const api = {
     return (await service()).bodyMeasures(key);
   },
 
-  async externalCurves(key: Key, mode: 'project' | 'intersect', frame: FrameDisplay) {
-    return (await service()).externalCurves(key, mode, frame);
+  async externalCurves(
+    target: Key | PickTarget,
+    mode: 'project' | 'intersect',
+    frame: FrameDisplay,
+    options: Pick<PickOptions, 'frameOf'> = {},
+  ) {
+    return (await service()).externalCurves(target, mode, frame, options);
   },
 
   async entities(keys: Key[]) {

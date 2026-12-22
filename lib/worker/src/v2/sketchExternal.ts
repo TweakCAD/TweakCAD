@@ -44,6 +44,7 @@ import {
   type V3,
 } from './context';
 import { entityOf } from './places';
+import { inContextOf } from './references';
 import { segment } from './curveEdges';
 
 /**
@@ -348,17 +349,24 @@ function silhouetteOf(ctx: BuildContext, face: NamedEntity, n: V3): Sourced[] {
   throw new FeaturePause(`the silhouette of a ${s.kind} face is not built yet`);
 }
 
-/** The part curves an external row's mode makes from its source, with the source. */
+/**
+ * The part curves an external row's mode makes from its source, with the
+ * source and the state it lies in: the part, or for an `inContext` source
+ * the context's captured geometry, already placed in the part's frame (12.4).
+ */
 function sourceCurves(
   ctx: BuildContext,
   row: Json,
   mode: string,
   frame: Frame,
-): { source: NamedEntity; curves: Sourced[] } {
+): { source: NamedEntity; state: NamedState; curves: Sourced[] } {
   const { kernel: k, adapter } = ctx.ev;
-  const ref = row.source as Json;
+  const opened = inContextOf(ctx, row.source as Json);
+  const where = opened?.w ?? ctx;
+  const ref = opened?.ref ?? (row.source as Json);
   if (!('entity' in ref)) throw new FeaturePause('an external curve takes a model entity as its source');
-  const source = entityOf(ctx, ref, 'the source');
+  const source = entityOf(where, ref, 'the source');
+  const state = where.part.state;
   switch (mode) {
     case 'project': {
       if (source.kind !== 'edge')
@@ -366,12 +374,12 @@ function sourceCurves(
           'a projected curve takes one edge; a face is projected as one row per edge of its boundary',
         );
       const edge = adapter.handleOf(source.key);
-      return { source, curves: [{ curve: edgeCurve(k, edge), edge }] };
+      return { source, state, curves: [{ curve: edgeCurve(k, edge), edge }] };
     }
     case 'intersect':
-      return { source, curves: sectionOf(k, adapter.handleOf(source.key), source.kind, frame) };
+      return { source, state, curves: sectionOf(k, adapter.handleOf(source.key), source.kind, frame) };
     case 'silhouette':
-      return { source, curves: silhouetteOf(ctx, source, frame.normal) };
+      return { source, state, curves: silhouetteOf(ctx, source, frame.normal) };
     default:
       throw new FeaturePause(`the external mode ${mode} is not built yet`);
   }
@@ -598,11 +606,11 @@ export function buildExternals(ctx: BuildContext, frame: Frame): { built: Extern
       const several = mode !== 'project';
       if (!several && (row.index !== undefined || row.along !== undefined))
         throw new FeaturePause('a projected curve carries no along, index, count or near');
-      const { source, curves } = sourceCurves(ctx, row, mode, frame);
+      const { source, state, curves } = sourceCurves(ctx, row, mode, frame);
       const shapes = curves.map((c) => project(frame, c.curve));
       let shape = shapes[0] as CurveShape;
       if (several && row.along !== undefined) {
-        const place = placer(ctx.ev.kernel, ctx.ev.adapter, ctx.part.state, source);
+        const place = placer(ctx.ev.kernel, ctx.ev.adapter, state, source);
         const placed = curves.map((c, i) => ({ shape: shapes[i] as CurveShape, lies: place(c.edge) }));
         shape = followed(row.along as Json, placed);
       } else if (several) shape = selected(row, shapes);
