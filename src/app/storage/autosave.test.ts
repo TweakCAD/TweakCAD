@@ -1,0 +1,322 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Editor, seededIds } from '@tweakcad/editor';
+import { newDocument } from '../document';
+import { Autosave, TAB_CONFLICT_STATUS } from './autosave';
+import { resolveBoot } from './boot';
+import { CloudConflictError, CloudProjects } from './cloud';
+import { FakeSite } from './fakeSite';
+import { bootDocument, DocumentSession, TAB_CONFLICT_MESSAGE, type BootResult, type DiskApi } from './session';
+import { MemoryWorkingCopy, cloudRecordId, nextRevision, type WorkingCopyRecord } from './workingCopy';
+
+const ids = seededIds(63);
+const name = () => 'Untitled';
+
+/** A disk of named files; handles stand for paths. */
+class FakeDisk implements DiskApi {
+  readonly files = new Map<string, string>();
+  openFileFromDisk() {
+    return Promise.resolve(null);
+  }
+  writeToHandle(handle: FileSystemFileHandle, text: string) {
+    this.files.set(handle.name, text);
+    return Promise.resolve({ handle, filename: handle.name });
+  }
+  saveFileAs(text: string, suggested: string) {
+    this.files.set(suggested, text);
+    return Promise.resolve({ handle: { kind: 'file', name: suggested } as FileSystemFileHandle, filename: suggested });
+  }
+}
+
+const nameOf = (editor: Editor) => (editor.document.metadata as { name: string }).name;
+const nameIn = (record: WorkingCopyRecord | undefined) => record?.name;
+
+/** A tab: what boot opens, and the editor, autosave and session on it, wired as `bootApp` wires them. */
+function tabOn(store: MemoryWorkingCopy, boot: BootResult, o: { cloud?: CloudProjects; mints?: string[] } = {}) {
+  const editor = new Editor(boot.doc);
+  const mints = [...(o.mints ?? [])];
+  const written: [string, number][] = [];
+  const autosave = new Autosave(
+    editor,
+    store,
+    boot.localId,
+    boot.storage,
+    {
+      debounceMs: 10,
+      mintId: () => mints.shift() ?? 'doc_minted',
+      onWritten: (id, revision) => written.push([id, revision]),
+      cloud: o.cloud ?? null,
+      isConflict: (e) => e instanceof CloudConflictError,
+    },
+    boot.session.kind === 'cloud' ? boot.session.projectId : null,
+    boot.revision,
+  );
+  const stop = autosave.attach();
+  const disk = new FakeDisk();
+  const session = new DocumentSession({
+    editor,
+    disk,
+    autosave,
+    ids,
+    newName: name,
+    storage: boot.session,
+    ...(boot.edited ? { edited: true } : {}),
+    cloud: o.cloud ?? null,
+  });
+  return { editor, autosave, session, disk, written, stop };
+}
+
+/** A tab opened on the address `?local=<id>`, or with no address. */
+async function tab(store: MemoryWorkingCopy, localId: string | null, mint?: string) {
+  const boot = await bootDocument({ workingCopy: store, localId, reset: false, ids, name });
+  return tabOn(store, boot, mint ? { mints: [mint] } : {});
+}
+
+describe('nextRevision', () => {
+  const record = (revision?: number): WorkingCopyRecord => ({
+    id: 'doc_a',
+    name: 'a',
+    text: '',
+    updatedAt: '',
+    storage: { kind: 'unsaved' },
+    ...(revision === undefined ? {} : { revision }),
+  });
+
+  it('advances the revision the write was based on, and refuses one another tab moved on from', () => {
+    expect(nextRevision(undefined, null)).toBe(1);
+    expect(nextRevision(record(3), 3)).toBe(4);
+    expect(nextRevision(record(4), 3)).toBeNull();
+    // A record the writer knew nothing of is another tab's.
+    expect(nextRevision(record(1), null)).toBeNull();
+    // A record written before revisions were kept is at revision 0.
+    expect(nextRevision(record(), 0)).toBe(1);
+    expect(nextRevision(record(), null)).toBeNull();
+    // With the record gone there is nothing to write over.
+    expect(nextRevision(undefined, 5)).toBe(6);
+  });
+});
+
+describe('two tabs on one browser document', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  /** Tab A makes a document and saves it; tab B opens its address. Both are at revision 1. */
+  async function twoTabs() {
+    const store = new MemoryWorkingCopy();
+    const a = await tab(store, null, 'doc_1');
+    a.editor.dispatch({ type: 'renameDocument', name: 'Box' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(store.records.get('doc_1')?.revision).toBe(1);
+    const b = await tab(store, 'doc_1', 'doc_2');
+    expect(nameOf(b.editor)).toBe('Box');
+    return { store, a, b };
+  }
+
+  it("refuses the later tab's write: it stops saving and says so, and the record keeps the other tab's work", async () => {
+    const { store, a, b } = await twoTabs();
+    b.editor.dispatch({ type: 'renameDocument', name: 'Box + Fillet' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(store.records.get('doc_1')).toMatchObject({ name: 'Box + Fillet', revision: 2 });
+    expect(b.written).toEqual([['doc_1', 2]]);
+
+    a.editor.dispatch({ type: 'renameDocument', name: 'Box + Chamfer' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(a.autosave.getStatus()).toEqual({ kind: 'conflict', elsewhere: 'tab', message: TAB_CONFLICT_STATUS });
+    expect(nameIn(store.records.get('doc_1'))).toBe('Box + Fillet');
+    // Later edits and flushes write nothing until the user chooses.
+    a.editor.dispatch({ type: 'renameDocument', name: 'Box + Chamfer 2' });
+    await vi.advanceTimersByTimeAsync(20);
+    await a.autosave.flushNow();
+    expect(store.records.get('doc_1')).toMatchObject({ name: 'Box + Fillet', revision: 2 });
+    expect(a.written).toEqual([['doc_1', 1]]);
+    // A reload opens the work that was kept.
+    const reopened = await tab(store, 'doc_1');
+    expect(nameOf(reopened.editor)).toBe('Box + Fillet');
+  });
+
+  it("hears the other tab's write on the channel before its user edits", async () => {
+    const { a, b } = await twoTabs();
+    b.editor.dispatch({ type: 'renameDocument', name: 'Box + Fillet' });
+    await vi.advanceTimersByTimeAsync(20);
+    // Its own revision, an older one or another record's are no news.
+    a.autosave.observe('doc_1', 1);
+    a.autosave.observe('doc_9', 7);
+    expect(a.autosave.stopped).toBe(false);
+    a.autosave.observe('doc_1', 2);
+    expect(a.autosave.getStatus()).toMatchObject({ kind: 'conflict', elsewhere: 'tab' });
+    // Nothing of this tab's is waiting: opening the other version loses nothing.
+    expect(a.autosave.unwritten).toBe(false);
+  });
+
+  it('checks the record when the tab shows again, and finds nothing when this tab wrote last', async () => {
+    const { a, b } = await twoTabs();
+    await a.autosave.check();
+    expect(a.autosave.stopped).toBe(false);
+    b.editor.dispatch({ type: 'renameDocument', name: 'Box + Fillet' });
+    await vi.advanceTimersByTimeAsync(20);
+    await b.autosave.check();
+    expect(b.autosave.getStatus().kind).toBe('saved');
+    await a.autosave.check();
+    expect(a.autosave.stopped).toBe(true);
+    expect(a.autosave.getStatus()).toMatchObject({ kind: 'conflict', elsewhere: 'tab' });
+  });
+
+  it("opens the other tab's version in place of this one, which then saves on top of it", async () => {
+    const { store, a, b } = await twoTabs();
+    b.editor.dispatch({ type: 'renameDocument', name: 'Box + Fillet' });
+    await vi.advanceTimersByTimeAsync(20);
+    a.editor.dispatch({ type: 'renameDocument', name: 'Box + Chamfer' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(a.autosave.stopped).toBe(true);
+    // The chamfer was never written: opening the other version drops it, which the banner asks about first.
+    expect(a.autosave.unwritten).toBe(true);
+
+    expect(await a.session.openOtherVersion()).toEqual({ ok: true });
+    expect(a.autosave.unwritten).toBe(false);
+    expect(nameOf(a.editor)).toBe('Box + Fillet');
+    expect(a.autosave.getStatus().kind).toBe('idle');
+    expect(a.autosave.recordId).toBe('doc_1');
+    // Opening it wrote nothing; the next edit is written over the other tab's revision.
+    expect(store.records.get('doc_1')?.revision).toBe(2);
+    a.editor.dispatch({ type: 'renameDocument', name: 'Box + Fillet + Chamfer' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(store.records.get('doc_1')).toMatchObject({ name: 'Box + Fillet + Chamfer', revision: 3 });
+    // And now the other tab is the one behind.
+    b.editor.dispatch({ type: 'renameDocument', name: 'late' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(b.autosave.getStatus()).toMatchObject({ kind: 'conflict', elsewhere: 'tab' });
+    expect(nameIn(store.records.get('doc_1'))).toBe('Box + Fillet + Chamfer');
+  });
+
+  it("keeps this tab's version as a separate document, leaving the other tab's record as it was", async () => {
+    const { store, a, b } = await twoTabs();
+    b.editor.dispatch({ type: 'renameDocument', name: 'Box + Fillet' });
+    await vi.advanceTimersByTimeAsync(20);
+    a.editor.dispatch({ type: 'renameDocument', name: 'Box + Chamfer' });
+    await vi.advanceTimersByTimeAsync(20);
+
+    expect(await a.session.keepAsCopy()).toEqual({ ok: true });
+    // The copy's record is the one minted for it.
+    const copyId = a.autosave.recordId;
+    expect(copyId).toBe('doc_minted');
+    expect(store.records.get('doc_minted')).toMatchObject({
+      name: 'Box + Chamfer',
+      revision: 1,
+      storage: { kind: 'unsaved' },
+    });
+    expect(store.records.get('doc_1')).toMatchObject({ name: 'Box + Fillet', revision: 2 });
+    expect(a.session.storage).toEqual({ kind: 'unsaved' });
+    expect(a.autosave.getStatus().kind).toBe('saved');
+    // Both tabs go on saving, each to its own record.
+    b.editor.dispatch({ type: 'renameDocument', name: 'Box + Fillet 2' });
+    a.editor.dispatch({ type: 'renameDocument', name: 'Box + Chamfer 2' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(nameIn(store.records.get('doc_1'))).toBe('Box + Fillet 2');
+    expect(nameIn(store.records.get('doc_minted'))).toBe('Box + Chamfer 2');
+  });
+
+  it("writes Save to a file from the tab behind, and still leaves the record to the other tab's work", async () => {
+    const { store, a, b } = await twoTabs();
+    b.editor.dispatch({ type: 'renameDocument', name: 'Box + Fillet' });
+    await vi.advanceTimersByTimeAsync(20);
+    a.editor.dispatch({ type: 'renameDocument', name: 'Box + Chamfer' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(await a.session.save()).toEqual({ ok: true });
+    expect([...a.disk.files.values()]).toEqual([a.editor.save()]);
+    await a.autosave.flushNow();
+    expect(store.records.get('doc_1')).toMatchObject({
+      name: 'Box + Fillet',
+      revision: 2,
+      storage: { kind: 'unsaved' },
+    });
+    expect(a.autosave.getStatus()).toMatchObject({ kind: 'conflict', elsewhere: 'tab' });
+  });
+
+  it('opens and saves a record written before revisions were kept, and two tabs on it still cannot both write', async () => {
+    const store = new MemoryWorkingCopy();
+    store.records.set('doc_old', {
+      id: 'doc_old',
+      name: 'Old',
+      text: new Editor(newDocument({ ids, name: 'Old' })).save(),
+      updatedAt: '2026-11-06T10:00:00.000Z',
+      storage: { kind: 'unsaved' },
+    });
+    const a = await tab(store, 'doc_old');
+    const b = await tab(store, 'doc_old');
+    expect(nameOf(a.editor)).toBe('Old');
+    a.editor.dispatch({ type: 'renameDocument', name: 'Old, edited in A' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(store.records.get('doc_old')).toMatchObject({ name: 'Old, edited in A', revision: 1 });
+    b.editor.dispatch({ type: 'renameDocument', name: 'Old, edited in B' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(b.autosave.getStatus()).toMatchObject({ kind: 'conflict', elsewhere: 'tab' });
+    expect(nameIn(store.records.get('doc_old'))).toBe('Old, edited in A');
+  });
+
+  it('reopens the record a closed tab left, with no address, and saves on from it', async () => {
+    const { store, a } = await twoTabs();
+    a.stop();
+    const c = await tab(store, null);
+    expect(c.autosave.recordId).toBe('doc_1');
+    c.editor.dispatch({ type: 'renameDocument', name: 'Recovered' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(c.autosave.getStatus().kind).toBe('saved');
+    expect(store.records.get('doc_1')).toMatchObject({ name: 'Recovered', revision: 2 });
+  });
+});
+
+describe('two tabs on one cloud project', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  async function cloudTab(api: FakeSite, store: MemoryWorkingCopy, projectId: string) {
+    const cloud = new CloudProjects(api);
+    const outcome = await resolveBoot({
+      workingCopy: store,
+      localId: null,
+      projectId,
+      reset: false,
+      ids,
+      name,
+      saas: { reachable: true, signedIn: true },
+      offlineChosen: false,
+      cloud,
+    });
+    if (outcome.kind !== 'document') throw new Error(outcome.kind);
+    return { ...tabOn(store, outcome.boot, { cloud }), cloud };
+  }
+
+  it("stops the tab behind at this browser's copy, before the cloud, and opens the cloud's version on request", async () => {
+    const api = new FakeSite();
+    const store = new MemoryWorkingCopy();
+    const { id } = await new CloudProjects(api).create('Plate');
+    const a = await cloudTab(api, store, id);
+    a.editor.dispatch({ type: 'renameDocument', name: 'Plate A' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(store.records.get(cloudRecordId(id))?.revision).toBe(1);
+
+    const b = await cloudTab(api, store, id);
+    expect(nameOf(b.editor)).toBe('Plate A');
+    b.editor.dispatch({ type: 'renameDocument', name: 'Plate B' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(b.autosave.getStatus().kind).toBe('saved');
+
+    const sent = vi.spyOn(a.cloud, 'save');
+    a.editor.dispatch({ type: 'renameDocument', name: 'Plate A2' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(a.autosave.getStatus()).toMatchObject({ kind: 'conflict', elsewhere: 'tab' });
+    expect(sent).not.toHaveBeenCalled();
+    expect(await a.session.save()).toEqual({ ok: false, message: TAB_CONFLICT_MESSAGE });
+
+    expect(await a.session.openOtherVersion()).toEqual({ ok: true });
+    expect(nameOf(a.editor)).toBe('Plate B');
+    a.editor.dispatch({ type: 'renameDocument', name: 'Plate B + A' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(a.autosave.getStatus().kind).toBe('saved');
+    expect(loadName(api.projects.get(id)!.text)).toBe('Plate B + A');
+  });
+});
+
+function loadName(text: string | null | undefined): string | undefined {
+  if (!text) return undefined;
+  return (JSON.parse(text) as { metadata?: { name?: string } }).metadata?.name;
+}

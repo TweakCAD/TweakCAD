@@ -52,6 +52,7 @@ import {
 import { Autosave } from './storage/autosave';
 import { CloudConflictError, type CloudProjects } from './storage/cloud';
 import * as disk from './storage/disk';
+import { otherTabs } from './storage/otherTabs';
 import { followPreview } from './storage/preview';
 import { bootDocument, DocumentSession, type BootResult, type DiskApi } from './storage/session';
 import type { WorkingCopyStore } from './storage/workingCopy';
@@ -201,6 +202,8 @@ export interface BootAppOptions {
   boot?: BootResult;
   /** Cloud projects, when the site is there. */
   cloud?: CloudProjects | null;
+  /** Whether autosave hears other tabs' writes to its record (`otherTabs`), in a browser window. */
+  watchOtherTabs?: boolean;
 }
 
 export interface BootedApp {
@@ -234,6 +237,7 @@ export async function bootApp(o: BootAppOptions): Promise<BootedApp> {
   cleanups.push(scheduler.attach(editor.store));
   cleanups.push(followGeneration(selection, display));
 
+  const tabs = o.watchOtherTabs ? otherTabs() : null;
   const autosave = new Autosave(
     editor,
     o.workingCopy,
@@ -244,11 +248,14 @@ export async function bootApp(o: BootAppOptions): Promise<BootedApp> {
       onMinted: rememberLocalIdInUrl,
       cloud,
       isConflict: (e) => e instanceof CloudConflictError,
+      ...(tabs ? { onWritten: (id: string, revision: number) => tabs.tell(id, revision) } : {}),
       ...(o.autosaveMs !== undefined ? { debounceMs: o.autosaveMs } : {}),
     },
     boot.session.kind === 'cloud' ? boot.session.projectId : null,
+    boot.revision,
   );
   cleanups.push(autosave.attach());
+  if (tabs) cleanups.push(tabs.attach(autosave));
 
   const session = new DocumentSession({
     editor,

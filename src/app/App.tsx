@@ -146,6 +146,7 @@ export function App() {
         boot,
         ids,
         cloud: siteUp ? cloud : null,
+        watchOtherTabs: true,
       });
       if (cancelled) {
         s.dispose();
@@ -654,6 +655,7 @@ export function App() {
       await startRef.current?.({
         doc: loaded.document,
         localId: null,
+        revision: null,
         storage: { kind: 'disk', filename: file.filename },
         session: { kind: 'disk', handle: file.handle, filename: file.filename },
       });

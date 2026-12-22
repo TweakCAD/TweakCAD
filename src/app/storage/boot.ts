@@ -21,7 +21,7 @@ import { decideBoot } from '../../storage/bootIntent.ts';
 import { newDocument } from '../document';
 import { CloudDocumentError, plainMessage, type CloudProjects } from './cloud';
 import { bootDocument, cloudCopy, freshBoot, missingFilesNotice, type BootResult } from './session';
-import { cloudRecordId, type WorkingCopyStore } from './workingCopy';
+import { cloudRecordId, revisionOf, type WorkingCopyStore } from './workingCopy';
 
 export type BootOutcome =
   | { kind: 'document'; boot: BootResult }
@@ -89,11 +89,14 @@ export async function resolveBoot(o: ResolveBootOptions): Promise<BootOutcome> {
 
   try {
     const opened = await o.cloud.open(projectId);
+    // This browser's copy is written next to the project: a write checks it against the revision read here.
+    const kept = await o.workingCopy.get(cloudRecordId(projectId)).catch(() => undefined);
     return {
       kind: 'document',
       boot: {
         doc: opened.doc ?? newDocument({ ids: o.ids, name: opened.name }),
         localId: cloudRecordId(projectId),
+        revision: revisionOf(kept),
         storage: { kind: 'cloud', projectId, name: opened.name },
         session: { kind: 'cloud', projectId, name: opened.name },
         ...(opened.missing.length > 0 ? { notice: missingFilesNotice(opened.missing) } : {}),

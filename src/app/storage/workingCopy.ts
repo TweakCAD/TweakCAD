@@ -40,10 +40,40 @@ export interface WorkingCopyRecord {
    * changed.
    */
   edited?: boolean;
+  /**
+   * How many times the record was written, so a tab can tell another wrote
+   * it since. Absent in records written before it was kept: taken as 0.
+   */
+  revision?: number;
 }
 
+/** The revision of `record` as a write is checked against it, or null for no record. */
+export function revisionOf(record: WorkingCopyRecord | undefined): number | null {
+  return record ? (record.revision ?? 0) : null;
+}
+
+/**
+ * The revision a write based on revision `base` (null: the writer knows of no
+ * record) gives the record, or null when the stored record moved on from
+ * `base`: another tab wrote it, and this write would replace that work. With
+ * no record stored there is nothing to replace.
+ */
+export function nextRevision(stored: WorkingCopyRecord | undefined, base: number | null): number | null {
+  if (!stored) return (base ?? 0) + 1;
+  const at = revisionOf(stored);
+  return base !== null && at === base ? base + 1 : null;
+}
+
+/** A write's outcome: the record's new revision, or the record another tab wrote since the base. */
+export type WriteOutcome = { ok: true; revision: number } | { ok: false; current: WorkingCopyRecord };
+
 export interface WorkingCopyStore {
-  put(record: WorkingCopyRecord): Promise<void>;
+  /**
+   * Writes `record` when the stored one is still at revision `base`
+   * (`nextRevision`), checked and written in one step, so two tabs cannot
+   * both write over the same revision.
+   */
+  write(record: Omit<WorkingCopyRecord, 'revision'>, base: number | null): Promise<WriteOutcome>;
   get(id: string): Promise<WorkingCopyRecord | undefined>;
   mostRecent(): Promise<WorkingCopyRecord | undefined>;
   clearAll(): Promise<void>;
@@ -58,9 +88,12 @@ export function newest(records: readonly WorkingCopyRecord[]): WorkingCopyRecord
 export class MemoryWorkingCopy implements WorkingCopyStore {
   readonly records = new Map<string, WorkingCopyRecord>();
 
-  put(record: WorkingCopyRecord): Promise<void> {
-    this.records.set(record.id, structuredClone(record));
-    return Promise.resolve();
+  write(record: Omit<WorkingCopyRecord, 'revision'>, base: number | null): Promise<WriteOutcome> {
+    const stored = this.records.get(record.id);
+    const revision = nextRevision(stored, base);
+    if (revision === null) return Promise.resolve({ ok: false, current: structuredClone(stored as WorkingCopyRecord) });
+    this.records.set(record.id, structuredClone({ ...record, revision }));
+    return Promise.resolve({ ok: true, revision });
   }
 
   get(id: string): Promise<WorkingCopyRecord | undefined> {
@@ -109,8 +142,27 @@ export class IndexedDbWorkingCopy implements WorkingCopyStore {
     return (await this.open()).transaction(STORE, mode).objectStore(STORE);
   }
 
-  async put(record: WorkingCopyRecord): Promise<void> {
-    await request((await this.store('readwrite')).put(record));
+  /** The read and the write share one transaction, which no other tab's write can come between; it reports once committed. */
+  async write(record: Omit<WorkingCopyRecord, 'revision'>, base: number | null): Promise<WriteOutcome> {
+    const tx = (await this.open()).transaction(STORE, 'readwrite');
+    const store = tx.objectStore(STORE);
+    return new Promise<WriteOutcome>((resolve, reject) => {
+      let outcome: WriteOutcome | null = null;
+      const read = store.get(record.id);
+      read.onsuccess = () => {
+        const stored = read.result as WorkingCopyRecord | undefined;
+        const revision = nextRevision(stored, base);
+        if (revision === null) {
+          outcome = { ok: false, current: stored as WorkingCopyRecord };
+          return;
+        }
+        outcome = { ok: true, revision };
+        store.put({ ...record, revision });
+      };
+      tx.oncomplete = () => resolve(outcome as WriteOutcome);
+      tx.onerror = () => reject(tx.error ?? new Error('IndexedDB write failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('IndexedDB write aborted'));
+    });
   }
 
   async get(id: string): Promise<WorkingCopyRecord | undefined> {

@@ -84,8 +84,8 @@ export function describe(status: AutosaveStatus, storage: DocumentStorage): stri
     case 'offline':
       return `offline (${status.queued} queued)`;
     case 'conflict':
-      // The work is safe in the working copy; what is needed is a decision, not a retry.
-      return 'changed elsewhere, reload before saving';
+      // The work is kept in this tab; what is needed is a decision, not a retry.
+      return status.elsewhere === 'tab' ? 'saved in another tab, not saving here' : 'changed elsewhere, not saving';
     case 'error':
       return `error: ${status.message}`;
   }

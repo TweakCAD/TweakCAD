@@ -6,7 +6,12 @@ import { newDocument } from '../document';
 import { Autosave } from './autosave';
 import { safeFileName } from './disk';
 import { bootDocument, DocumentSession, type DiskApi } from './session';
-import { MemoryWorkingCopy, newest } from './workingCopy';
+import { MemoryWorkingCopy, newest, type WorkingCopyRecord } from './workingCopy';
+
+/** Keeps `record` as one written before records counted their revisions. */
+function keep(store: MemoryWorkingCopy, record: WorkingCopyRecord): void {
+  store.records.set(record.id, record);
+}
 
 /** A disk of named files, each holding text; handles stand for paths. */
 class FakeDisk implements DiskApi {
@@ -59,14 +64,14 @@ describe('the working copy at boot', () => {
   it('restores the record the address names, byte for byte', async () => {
     const store = new MemoryWorkingCopy();
     const text = plateText();
-    await store.put({
+    keep(store, {
       id: 'doc_a',
       name: 'a',
       text,
       updatedAt: '2026-11-06T10:00:00.000Z',
       storage: { kind: 'unsaved' },
     });
-    await store.put({
+    keep(store, {
       id: 'doc_b',
       name: 'b',
       text: new Editor(newDocument({ ids, name: 'b' })).save(),
@@ -80,14 +85,14 @@ describe('the working copy at boot', () => {
 
   it('restores the most recent record without an address, and says when it came from a file', async () => {
     const store = new MemoryWorkingCopy();
-    await store.put({
+    keep(store, {
       id: 'doc_a',
       name: 'a',
       text: plateText(),
       updatedAt: '2026-11-06T10:00:00.000Z',
       storage: { kind: 'unsaved' },
     });
-    await store.put({
+    keep(store, {
       id: 'doc_b',
       name: 'b',
       text: plateText(),
@@ -103,7 +108,7 @@ describe('the working copy at boot', () => {
 
   it('starts fresh with a notice when the named record is missing, and wipes everything on reset', async () => {
     const store = new MemoryWorkingCopy();
-    await store.put({
+    keep(store, {
       id: 'doc_a',
       name: 'a',
       text: plateText(),
@@ -253,7 +258,7 @@ describe('DocumentSession and the working copy', () => {
     expect(boot.storage).toEqual({ kind: 'disk', filename: 'second.cadjson' });
     expect(boot.notice?.message).toContain('"second.cadjson"');
     // Saving again under the same name rewrites nothing.
-    const writes = vi.spyOn(store, 'put');
+    const writes = vi.spyOn(store, 'write');
     expect(await session.save()).toEqual({ ok: true });
     await autosave.flushNow();
     expect(writes).not.toHaveBeenCalled();
@@ -272,7 +277,15 @@ describe('DocumentSession and the working copy', () => {
     await vi.advanceTimersByTimeAsync(20);
     const boot = await bootDocument({ workingCopy: store, localId: null, reset: false, ids, name });
     const editor = new Editor(boot.doc);
-    const again = new Autosave(editor, store, boot.localId, boot.storage, { debounceMs: 10, mintId: () => 'doc_2' });
+    const again = new Autosave(
+      editor,
+      store,
+      boot.localId,
+      boot.storage,
+      { debounceMs: 10, mintId: () => 'doc_2' },
+      null,
+      boot.revision,
+    );
     again.attach();
     const reopened = new DocumentSession({
       editor,

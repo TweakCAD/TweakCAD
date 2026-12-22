@@ -17,7 +17,12 @@ import { consoleLog, consoleStore } from './console';
 import { resolveBoot } from './storage/boot';
 import { CloudProjects } from './storage/cloud';
 import { FakeSite } from './storage/fakeSite';
-import { MemoryWorkingCopy, cloudRecordId } from './storage/workingCopy';
+import { MemoryWorkingCopy, cloudRecordId, type WorkingCopyRecord } from './storage/workingCopy';
+
+/** Keeps `record` as one written before records counted their revisions. */
+function keep(store: MemoryWorkingCopy, record: WorkingCopyRecord): void {
+  store.records.set(record.id, record);
+}
 
 const display = (generation: number): Display => ({
   generation,
@@ -229,7 +234,7 @@ describe('bootApp', () => {
     const s = d.sketch('xy', (x) => x.rect(0, 0, 10, 10));
     d.extrude({ sketch: s.feature, profiles: [s.region([1, 1])] });
     const text = new Editor(d.document()).save();
-    await workingCopy.put({
+    keep(workingCopy, {
       id: 'doc_w',
       name: 'w',
       text,

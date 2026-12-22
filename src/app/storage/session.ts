@@ -16,7 +16,7 @@ import type { OpenedFile, SavedFile } from './disk';
 import { safeFileName } from './disk';
 import type { Autosave } from './autosave';
 import type { CloudProjects, CloudRevision } from './cloud';
-import { cloudRecordId, isCloudRecord, type StorageSnapshot, type WorkingCopyStore } from './workingCopy';
+import { cloudRecordId, isCloudRecord, revisionOf, type StorageSnapshot, type WorkingCopyStore } from './workingCopy';
 
 /**
  * Where Save writes: nowhere yet, a file on disk (its handle, where the
@@ -64,6 +64,10 @@ export function asksBeforeReplacing(o: {
 export const CONFLICT_MESSAGE =
   'This project changed somewhere else since you opened it. Reload to get the current version before saving again.';
 
+/** The plain message for a write to this browser's copy another tab got in before. */
+export const TAB_CONFLICT_MESSAGE =
+  'Another tab saved this document after this one last did. Open that version, or keep this one as a separate copy, before saving again.';
+
 /** The notice for files of a cloud document that could not be fetched. */
 export function missingFilesNotice(missing: readonly string[]): { title: string; message: string } {
   return {
@@ -87,6 +91,8 @@ export interface BootResult {
   doc: Doc;
   /** The working-copy record the document is written to, or null for one made on its first write. */
   localId: string | null;
+  /** That record's revision as boot read it, or null when there was none (`WorkingCopyRecord.revision`). */
+  revision: number | null;
   /** What that record says about where the document came from. */
   storage: StorageSnapshot;
   /** Where Save writes. */
@@ -108,6 +114,7 @@ export function freshBoot(o: Pick<BootOptions, 'ids' | 'name'>, notice?: BootRes
   return {
     doc: newDocument({ ids: o.ids, name: o.name() }),
     localId: null,
+    revision: null,
     storage: { kind: 'unsaved' },
     session: { kind: 'unsaved' },
     ...(notice ? { notice } : {}),
@@ -156,6 +163,7 @@ export async function bootDocument(o: BootOptions): Promise<BootResult> {
   return {
     doc: loaded.document,
     localId: record.id,
+    revision: revisionOf(record),
     storage: record.storage,
     session: sessionOf(record.storage),
     edited: record.edited !== false,
@@ -180,6 +188,7 @@ export async function cloudCopy(
   return {
     doc: loaded.document,
     localId: record.id,
+    revision: revisionOf(record),
     storage: record.storage,
     session: { kind: 'unsaved' },
     notice: { message: `${why} Showing the copy saved in this browser; changes stay in this browser.` },
@@ -354,7 +363,7 @@ export class DocumentSession {
   /** What the last cloud write left to tell the user, or null when it went through. */
   private cloudProblem(): string | null {
     const status = this.autosave?.getStatus();
-    if (status?.kind === 'conflict') return CONFLICT_MESSAGE;
+    if (status?.kind === 'conflict') return status.elsewhere === 'tab' ? TAB_CONFLICT_MESSAGE : CONFLICT_MESSAGE;
     if (status?.kind === 'offline')
       return 'The cloud could not be reached. Your work is kept in this browser and is sent when the connection is back.';
     if (status?.kind === 'error') return status.message;
@@ -527,6 +536,74 @@ export class DocumentSession {
     }
     if (this.preview) this.state.setState({ preview: null });
     return { snapshotVersionId, missing: opened.missing };
+  }
+
+  /**
+   * After a conflict, the version the other tab or device wrote replaces
+   * this tab's, which then saves again on top of it: a cloud project as the
+   * cloud has it now, otherwise the working-copy record as the other tab
+   * left it. A preview ends with it.
+   */
+  async openOtherVersion(): Promise<FileOutcome> {
+    const autosave = this.autosave;
+    if (!autosave) return { ok: false, message: 'There is no other version here.' };
+    if (this.editor.store.inTransaction) return { ok: false, message: 'An edit is still running. Finish it first.' };
+    const localId = autosave.recordId;
+    const project = this.cloudProject;
+    let doc: Doc;
+    let storage = this.storage;
+    let edited = false;
+    if (project !== null && this.cloud) {
+      let opened;
+      try {
+        opened = await this.cloud.open(project);
+      } catch (e) {
+        return { ok: false, message: e instanceof Error ? e.message : String(e) };
+      }
+      if (!opened.doc) return { ok: false, message: 'The project has no document to open.' };
+      doc = opened.doc;
+    } else {
+      const record = localId === null ? undefined : await autosave.storedRecord();
+      if (!record) return { ok: false, message: "The other tab's version is no longer in this browser." };
+      const loaded = loadDocument(record.text);
+      if (!loaded.ok) return { ok: false, message: `The other tab's version could not be opened. ${loaded.message}` };
+      doc = loaded.document;
+      edited = record.edited !== false;
+      // The file this tab has open stays attached when the other tab's version is kept for the same file.
+      const same =
+        record.storage.kind === 'disk' && storage.kind === 'disk' && storage.filename === record.storage.filename;
+      if (!same) storage = sessionOf(record.storage);
+    }
+    if (this.autosave !== autosave || autosave.recordId !== localId) return { ok: 'cancelled' };
+    const revision = localId === null ? null : revisionOf(await autosave.storedRecord());
+    this.previewTurn++;
+    autosave.reset(localId, snapshotOf(storage), true, project, revision);
+    autosave.skipNextReplace();
+    this.editor.store.replace(doc);
+    this.saved = edited ? null : this.editor.store.liveDocument;
+    this.state.setState({ preview: null });
+    this.setStorage(storage);
+    return { ok: true };
+  }
+
+  /**
+   * After a conflict, this tab's version is kept as a separate document: a
+   * working-copy record of its own, kept in this browser and saved nowhere
+   * else, so it can write over neither the other tab's record nor its file
+   * or project.
+   */
+  async keepAsCopy(): Promise<FileOutcome> {
+    const autosave = this.autosave;
+    if (!autosave) return { ok: false, message: 'There is nothing to keep here.' };
+    const storage: DocumentStorage = { kind: 'unsaved' };
+    autosave.reset(null, snapshotOf(storage), true);
+    this.saved = null;
+    this.state.setState({ storage });
+    this.onStorage(storage, null);
+    autosave.changed();
+    await autosave.flushNow();
+    const status = autosave.getStatus();
+    return status.kind === 'error' ? { ok: false, message: status.message } : { ok: true };
   }
 
   /** At the end of a session (the tab hidden): writes what is pending and keeps a revision. */
