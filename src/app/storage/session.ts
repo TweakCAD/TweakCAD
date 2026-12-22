@@ -598,6 +598,9 @@ export class DocumentSession {
     this.saved = edited ? null : this.editor.store.liveDocument;
     this.state.setState({ preview: null });
     this.setStorage(storage);
+    // The refused work the record holds was dropped for the cloud's version: the record says so, and a reopen opens that version.
+    if (resume === undefined && project !== null && localId !== null && this.cloud && aheadOfCloud(record))
+      await autosave.writeHeld(localId, revision, doc, snapshotOf(storage), this.cloud.etagOf(project));
     return { ok: true };
   }
 
@@ -605,11 +608,17 @@ export class DocumentSession {
    * After a conflict, this tab's version is kept as a separate document: a
    * working-copy record of its own, kept in this browser and saved nowhere
    * else, so it can write over neither the other tab's record nor its file
-   * or project.
+   * or project. After a cloud conflict the project's record held the work
+   * the cloud refused; once the copy is written, the record takes the
+   * cloud's version, so a reopen of the project opens that.
    */
   async keepAsCopy(): Promise<FileOutcome> {
     const autosave = this.autosave;
     if (!autosave) return { ok: false, message: 'There is nothing to keep here.' };
+    const before = autosave.getStatus();
+    const refused = before.kind === 'conflict' && before.elsewhere === 'cloud';
+    const left = { id: autosave.recordId, revision: autosave.revision, project: this.cloudProject };
+    const leftStorage = snapshotOf(this.storage);
     const storage: DocumentStorage = { kind: 'unsaved' };
     autosave.reset(null, snapshotOf(storage), true);
     this.saved = null;
@@ -618,7 +627,14 @@ export class DocumentSession {
     autosave.changed();
     await autosave.flushNow();
     const status = autosave.getStatus();
-    return status.kind === 'error' ? { ok: false, message: status.message } : { ok: true };
+    if (status.kind === 'error') return { ok: false, message: status.message };
+    if (refused && left.id !== null && left.project !== null && this.cloud && autosave.recordId !== null) {
+      // Not reached or no document: the record keeps the refused work, which a reopen offers again.
+      const opened = await this.cloud.open(left.project).catch(() => null);
+      if (opened?.doc)
+        await autosave.writeHeld(left.id, left.revision, opened.doc, leftStorage, this.cloud.etagOf(left.project));
+    }
+    return { ok: true };
   }
 
   /**

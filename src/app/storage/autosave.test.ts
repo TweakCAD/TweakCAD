@@ -433,6 +433,74 @@ describe('two tabs on one cloud project', () => {
     expect(store.records.get(cloudRecordId(id))).toMatchObject({ cloud: { holds: true } });
   });
 
+  /** Tab A on a project; another device saves "Plate elsewhere", so the cloud refuses tab A's "Plate A2", which only the record holds. */
+  async function cloudRefused() {
+    const api = new FakeSite();
+    const store = new MemoryWorkingCopy();
+    const { id } = await new CloudProjects(api).create('Plate');
+    const a = await cloudTab(api, store, id);
+    a.editor.dispatch({ type: 'renameDocument', name: 'Plate A' });
+    await vi.advanceTimersByTimeAsync(20);
+    const device = new CloudProjects(api);
+    const there = await device.open(id);
+    await device.save(id, { ...there.doc!, metadata: { ...there.doc!.metadata, name: 'Plate elsewhere' } });
+    a.editor.dispatch({ type: 'renameDocument', name: 'Plate A2' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(a.autosave.getStatus()).toMatchObject({ kind: 'conflict', elsewhere: 'cloud' });
+    expect(store.records.get(cloudRecordId(id))).toMatchObject({ name: 'Plate A2', cloud: { holds: false } });
+    return { api, store, id, a };
+  }
+
+  /** The project opened again in a new tab: the cloud's version, which saves with no conflict. */
+  async function reopensOnTheCloud(api: FakeSite, store: MemoryWorkingCopy, id: string) {
+    const c = await cloudTab(api, store, id);
+    expect(nameOf(c.editor)).toBe('Plate elsewhere');
+    c.editor.dispatch({ type: 'renameDocument', name: 'Plate elsewhere + C' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(c.autosave.getStatus().kind).toBe('saved');
+    expect(loadName(api.projects.get(id)!.text)).toBe('Plate elsewhere + C');
+  }
+
+  it("writes the cloud's version to the record once it is opened over the refused work, so a reopen opens it too", async () => {
+    const { api, store, id, a } = await cloudRefused();
+    expect(await a.session.openOtherVersion()).toEqual({ ok: true });
+    expect(nameOf(a.editor)).toBe('Plate elsewhere');
+    expect(store.records.get(cloudRecordId(id))).toMatchObject({
+      name: 'Plate elsewhere',
+      cloud: { etag: 'e2', holds: true },
+    });
+    expect(a.autosave.stopped).toBe(false);
+    a.stop();
+    await reopensOnTheCloud(api, store, id);
+  });
+
+  it("writes the cloud's version to the record once the refused work is kept as a copy, so a reopen opens it", async () => {
+    const { api, store, id, a } = await cloudRefused();
+    expect(await a.session.keepAsCopy()).toEqual({ ok: true });
+    expect(store.records.get('doc_minted')).toMatchObject({ name: 'Plate A2', storage: { kind: 'unsaved' } });
+    expect(store.records.get('doc_minted')?.cloud).toBeUndefined();
+    expect(store.records.get(cloudRecordId(id))).toMatchObject({
+      name: 'Plate elsewhere',
+      cloud: { etag: 'e2', holds: true },
+    });
+    a.stop();
+    await reopensOnTheCloud(api, store, id);
+  });
+
+  it('leaves the record to another tab that wrote it while the choice was made', async () => {
+    const { store, id, a } = await cloudRefused();
+    const open = a.cloud.open.bind(a.cloud);
+    vi.spyOn(a.cloud, 'open').mockImplementationOnce(async (projectId) => {
+      const opened = await open(projectId);
+      const record = store.records.get(cloudRecordId(id))!;
+      store.records.set(record.id, { ...record, name: 'Plate B', revision: record.revision! + 1 });
+      return opened;
+    });
+    expect(await a.session.openOtherVersion()).toEqual({ ok: true });
+    expect(store.records.get(cloudRecordId(id))).toMatchObject({ name: 'Plate B', cloud: { holds: false } });
+    expect(a.autosave.getStatus()).toMatchObject({ kind: 'conflict', elsewhere: 'tab' });
+  });
+
   it("reads the record's revision before the project, so a write landing while the project opens is refused, not replaced", async () => {
     const api = new FakeSite();
     const store = new MemoryWorkingCopy();

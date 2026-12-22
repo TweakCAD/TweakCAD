@@ -277,6 +277,67 @@ export class Autosave {
     return this.dirty || this.writing !== null;
   }
 
+  /** The record's revision as this tab last read or wrote it, or null for no record yet. */
+  get revision(): number | null {
+    return this.base;
+  }
+
+  /**
+   * Writes record `id`, still at revision `base`, as cloud project
+   * `storage`'s document `doc` at version `etag`, which the cloud holds: so
+   * the record no longer says it holds work the cloud lacks once the user
+   * chose the cloud's version over it, or kept that work elsewhere. Leaves
+   * the record as it is when another tab wrote it since; this tab's own
+   * record so written stops this tab. Whether it was written.
+   */
+  async writeHeld(
+    id: string,
+    base: number | null,
+    doc: Doc,
+    storage: StorageSnapshot,
+    etag: string | null,
+  ): Promise<boolean> {
+    while (this.writing) await this.writing;
+    const own = id === this.localId;
+    if (own && (this.stale || this.base !== base)) return false;
+    const name = (doc.metadata as { name?: unknown } | undefined)?.name;
+    const text = saveDocument(doc);
+    const mark: CloudMark = { etag, holds: true };
+    let written = false;
+    this.writing = this.store
+      .write(
+        {
+          id,
+          name: typeof name === 'string' ? name : '',
+          text,
+          updatedAt: new Date().toISOString(),
+          storage,
+          edited: own ? this.unsaved() : false,
+          cloud: mark,
+        },
+        base,
+      )
+      .then((outcome) => {
+        if (!outcome.ok) {
+          if (own) this.stop();
+          return;
+        }
+        written = true;
+        this.options.onWritten?.(id, outcome.revision);
+        if (!own) return;
+        this.base = outcome.revision;
+        this.mark = mark;
+        this.written = { doc, text };
+        this.recorded = this.recordKey();
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        this.writing = null;
+      });
+    await this.writing;
+    return written;
+  }
+
   /** Whether another tab wrote the record since this one did, so this one writes nothing. */
   get stopped(): boolean {
     return this.stale;
