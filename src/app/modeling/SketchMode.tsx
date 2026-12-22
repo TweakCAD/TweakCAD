@@ -32,6 +32,7 @@ import { externalPick } from './externalPick';
 import { regionKeysAt } from './profiles';
 import { takePendingDrawing } from './sketchFiles';
 import { sketchScene } from '../viewport/look';
+import { MODEL_GEOMETRY_PICKING, sketchToolPicking } from './sketchPicking';
 
 /** The open sketch session, for what sits outside the viewport (the ribbon). */
 export type SessionStore = StoreApi<{ session: SketchSession | null }>;
@@ -188,6 +189,22 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
       }
     });
   }, [session, services, part, feature]);
+
+  // While Project or Intersect picks, only model faces and edges are candidates (`sketchToolPicking`).
+  useEffect(() => {
+    if (!session) return;
+    const { app } = services;
+    const apply = () => {
+      const wanted = sketchToolPicking(session.tool);
+      if (app.getState().picking !== wanted) app.setState({ picking: wanted });
+    };
+    apply();
+    const off = session.subscribe(apply);
+    return () => {
+      off();
+      if (app.getState().picking === MODEL_GEOMETRY_PICKING) app.setState({ picking: null });
+    };
+  }, [session, services]);
 
   // Pointer events on the sketch plane go to the session first; the project and intersect tools pick the model.
   useEffect(() => {

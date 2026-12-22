@@ -28,13 +28,13 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import type { Display, PickedEntity } from '@tweakcad/worker/src/v2/service/types';
+import type { Display } from '@tweakcad/worker/src/v2/service/types';
 import { ExtrudeIcon } from '../../icons/cadIcons.tsx';
 import type { PanelProps } from '../AppShell';
 import { bodiesOf, findFeature, partOf, partOfFeature } from '../features';
 import { useDocument, useSlice } from '../hooks';
 import { standsBefore } from './BodyPanels';
-import { leaveHiddenOut, useHiddenBodies } from './hiddenBodies';
+import { leaveHiddenOut, useHiddenBodies, type LeftOut } from './hiddenBodies';
 import { keysOf, pausedLine, useBeforeState, useTreeClicks, warningLine } from './usePanel';
 import { isPickedRegion } from '../picking';
 import type { SelectionItem } from '../selection';
@@ -255,7 +255,8 @@ export function ExtrudePanel({ services, request, viewport, close }: PanelProps)
     latest.current = { form, profiles, armed };
   });
   useBeforeState(services, setup?.target ?? null, setup?.form ?? null, setForm);
-  const { hidden, names: leftOut, settled } = useHiddenBodies(services, setup?.target ?? null);
+  const { leftOut: hidden, names, hiddenNow, settled } = useHiddenBodies(services, setup?.target ?? null);
+  const leftOut = useMemo(() => ({ names, hidden: hiddenNow }), [names, hiddenNow]);
   const part = setup?.target.part ?? null;
   // The sketch a new extrude starts from: the one it was started on, or the one guessed once the model is shown.
   const [from, setFrom] = useState(request.from);
@@ -420,6 +421,7 @@ export function ExtrudePanel({ services, request, viewport, close }: PanelProps)
     if (!setup) return;
     const built = leaveHiddenOut(
       editor.document,
+      setup.target,
       buildExtrude(editor.document, setup.target, form, profiles, values),
       hidden,
     );
@@ -460,10 +462,11 @@ export function ExtrudePanel({ services, request, viewport, close }: PanelProps)
   }, []);
   const confirm = useCallback(() => {
     if (!setup) return;
-    const write = (hidden: readonly PickedEntity[]) => {
+    const write = (hidden: LeftOut) => {
       if (!open.current) return;
       const built = leaveHiddenOut(
         editor.document,
+        setup.target,
         buildExtrude(editor.document, setup.target, form, profiles, values),
         hidden,
       );

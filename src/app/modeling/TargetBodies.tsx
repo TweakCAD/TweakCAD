@@ -1,6 +1,6 @@
 /**
  * The bodies a join, cut or intersect acts on: all bodies until some are
- * picked, but those hidden, which the list names; clicking the list arms it,
+ * picked, but those left out (`hiddenBodies.ts`), which the list names; clicking the list arms it,
  * and then a click on any face or edge of a body adds that body, or drops it
  * when it is there already.
  */
@@ -30,22 +30,33 @@ export async function toggleTarget(
   return { toggle: (now) => (add ? added(now, picked) : toggled(now, picked)) };
 }
 
-/** What the list says with no bodies picked: all bodies, but the hidden ones it leaves out. */
-export function allBodiesText(armed: boolean, leftOut: readonly string[]): string {
-  const all = leftOut.length === 0 ? 'All bodies' : `All bodies except ${leftOut.join(', ')} (hidden)`;
+/** The bodies an operation on all bodies leaves out, by name. */
+export interface LeftOutNames {
+  names: readonly string[];
+  /** Whether they are the bodies hidden now; false for those an edited feature stores. */
+  hidden: boolean;
+}
+
+/** What the list says with no bodies picked: all bodies, but those it leaves out. */
+export function allBodiesText(armed: boolean, leftOut: LeftOutNames): string {
+  const { names } = leftOut;
+  const all =
+    names.length === 0 ? 'All bodies' : `All bodies except ${names.join(', ')}${leftOut.hidden ? ' (hidden)' : ''}`;
   return armed ? `${all}; click the bodies to act on` : all;
 }
 
+const NONE_LEFT_OUT: LeftOutNames = { names: [], hidden: true };
+
 export function TargetBodies({
   targets,
-  leftOut = [],
+  leftOut = NONE_LEFT_OUT,
   armed,
   onArm,
   onChange,
 }: {
   targets: readonly PickedRef[];
-  /** The bodies hidden just before the feature, by name, which an operation on all bodies leaves out. */
-  leftOut?: readonly string[];
+  /** The bodies an operation on all bodies leaves out: those hidden just before the feature, or an edited feature's stored ones. */
+  leftOut?: LeftOutNames;
   armed: boolean;
   onArm: () => void;
   onChange: (targets: PickedRef[]) => void;

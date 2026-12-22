@@ -16,6 +16,7 @@ import { fixedFrame } from '@tweakcad/worker/src/v2/primitivesDocs';
 import { EvaluationService } from '@tweakcad/worker/src/v2/service/service';
 import type { Display, PickTarget } from '@tweakcad/worker/src/v2/service/types';
 import { pickReference } from '../picking';
+import { sketchToolPicking } from '../modeling/sketchPicking';
 import { ALL_PICKS, ModelScene } from './ModelScene';
 import { diffuseMatcap, isMetal, type BodyMaterial } from './bodyMaterial';
 import { HOUSE_LOOK, type SceneLook } from './look';
@@ -463,6 +464,33 @@ describe('ModelScene framing a part with no bodies', { timeout: 60_000 }, () => 
     scene.setPickFilter(new Set(['sketchCurve', 'edge', 'constructionAxis']));
     expect(kind(15, 5)).toBe('axis');
     expect(kind(15, 15)).toBe(null);
+  });
+
+  it("takes the model's face behind a construction plane while a sketch's Project or Intersect picks", () => {
+    const d = new DocBuilder();
+    const base = d.sketch('xy', (x) => x.rect(0, 0, 20, 20));
+    d.extrude({ sketch: base.feature, profiles: [base.region([1, 1])], sides: [{ distance: '10 mm' }] });
+    // The sketch's plane, 30 up: in front of the box seen from above.
+    d.feature('core.constructionPlane', { frame: fixedFrame(d, [0, 0, 30]) });
+    const sketch = d.sketch('xy', (x) => x.rect(40, 0, 5, 5), 30);
+    const shown = service.evaluate(d.document());
+    expect(shown.pauses).toEqual([]);
+    const scene = new ModelScene();
+    scene.setDisplay(shown, { part: d.partId });
+    scene.setMode({ ghost: true, hiddenSketch: sketch.feature });
+    const kind = () => {
+      const item = scene.pick(ray([10, 10, 100], [0, 0, -1]), 0.2);
+      return item && 'key' in item ? shown.entities[item.key]?.kind : null;
+    };
+    // Every kind pickable: the plane in front takes the click, which Project refuses.
+    scene.setPickFilter(ALL_PICKS);
+    expect(kind()).toBe('plane');
+    for (const tool of ['project', 'intersect'] as const) {
+      scene.setPickFilter(new Set(sketchToolPicking(tool)!.kinds));
+      expect(kind()).toBe('face');
+    }
+    expect(sketchToolPicking('line')).toBeNull();
+    expect(sketchToolPicking(null)).toBeNull();
   });
 
   it('draws construction and standard planes over a face they lie in, never fighting it for depth', () => {
