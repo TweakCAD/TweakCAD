@@ -55,6 +55,7 @@ import {
   jointCommands,
   jointEnd,
   newJointForm,
+  originSide,
   type JointEnd,
 } from '../app/assembly/joints';
 import { writeMultiHole } from '../app/assembly/multiHole';
@@ -79,7 +80,7 @@ import { quaternionFromAngles } from '../app/assembly/placement';
 import type { AxisChoice } from '../app/modeling/revolve';
 import { literal } from '../app/modeling/common';
 import { writeFeature } from '../app/modeling/feature';
-import { hiddenBodiesBefore, leaveHiddenOut } from '../app/modeling/hiddenBodies';
+import { leftOutNow, leaveHiddenOut } from '../app/modeling/hiddenBodies';
 import {
   added,
   check,
@@ -320,10 +321,12 @@ async function instanceItem(
   };
 }
 
-/** `{instance}`: a whole component, for a rigid joint made as built. */
+/** `{instance}`: a whole component, for a joint made as built. */
 async function componentArg(ctx: AiContext, assembly: string, v: unknown, field: string): Promise<JointEnd> {
   if (!isPlainObject(v) || v.at !== undefined || v.standard !== undefined)
-    throw invalid(`\`${field}\` of a rigid joint made as built is {instance}: the component, with no geometry`);
+    throw invalid(
+      `\`${field}\` of a joint made as built is {instance}: the component, with no geometry; the joint origin is \`origin\``,
+    );
   const instance = rowArg(ctx, assembly, 'instances', v.instance, `${field}.instance`);
   const display = await settledDisplay(ctx);
   const index = indicesOf(display, assembly, instance.id as string)[0];
@@ -345,9 +348,20 @@ export async function assemblyJoint(ctx: AiContext, args: Args): Promise<Json> {
   const asBuilt = optBool(args, 'asBuilt') ?? false;
   if (asBuilt && ['faceToFace', 'offsetX', 'offsetY', 'offset', 'angle'].some((f) => args[f] !== undefined))
     throw invalid('As built, the parts stay where they stand: give no faceToFace, offsets or angle');
-  const whole = asBuilt && kind === 'rigid';
-  const a = whole ? await componentArg(ctx, assembly, args.a, 'a') : await endArg(ctx, assembly, args.a, 'a');
-  const b = whole ? await componentArg(ctx, assembly, args.b, 'b') : await endArg(ctx, assembly, args.b, 'b');
+  // As built, `a` and `b` are the components; every kind but rigid takes the joint origin on either of them.
+  const withOrigin = asBuilt && kind !== 'rigid';
+  if (withOrigin && args.origin === undefined)
+    throw invalid(`a ${kind} joint made as built takes \`origin\`: {instance, at} on \`a\`'s or \`b\`'s instance`);
+  if (!withOrigin && args.origin !== undefined)
+    throw invalid('only a joint made as built, of any kind but rigid, takes `origin`');
+  const a = asBuilt ? await componentArg(ctx, assembly, args.a, 'a') : await endArg(ctx, assembly, args.a, 'a');
+  const b = asBuilt ? await componentArg(ctx, assembly, args.b, 'b') : await endArg(ctx, assembly, args.b, 'b');
+  const origin = withOrigin ? await endArg(ctx, assembly, args.origin, 'origin') : null;
+  if (
+    origin &&
+    !originSide(ctx.services.editor.document, await settledDisplay(ctx), assembly, { first: b, second: a, origin })
+  )
+    throw invalid("`origin` lies on neither `a`'s nor `b`'s instance");
   const limits: Record<string, { min: string; max: string }> = {};
   if (args.limits !== undefined) {
     if (!isPlainObject(args.limits)) throw invalid('`limits` maps a degree of freedom to [min, max]');
@@ -372,9 +386,9 @@ export async function assemblyJoint(ctx: AiContext, args: Args): Promise<Json> {
     limits,
   };
   if (asBuilt) {
-    const worked = await asBuiltOffset(ctx.services, assembly, b, a);
+    const worked = await asBuiltOffset(ctx.services, assembly, { first: b, second: a, origin });
     if (!worked.ok) throw invalid(worked.message);
-    Object.assign(form, { asBuilt: true, built: { first: b, second: a, offset: worked.offset } });
+    Object.assign(form, { asBuilt: true, origin, built: worked.built });
   }
   const built = jointCommands(ctx.services.editor, assembly, form);
   if (!built.ok) throw invalid(built.message);
@@ -629,7 +643,7 @@ export async function featureDerive(ctx: AiContext, args: Args): Promise<Json> {
   const target = newTarget(editor, part, 'Derive');
   const built = buildDerive(editor.document, target, form, new ValueSlots(() => editor.newId('val')));
   if (!built.ok) throw invalid(built.message);
-  const written = leaveHiddenOut(editor.document, built, await hiddenBodiesBefore(ctx.services, target));
+  const written = leaveHiddenOut(editor.document, target, built, await leftOutNow(ctx.services, target));
   check(writeFeature(editor, target, 'core.derive', written, 'Derive'));
   return added(ctx, target.feature, { name: target.name });
 }

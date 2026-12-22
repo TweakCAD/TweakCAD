@@ -477,6 +477,41 @@ describe('what pauses', () => {
     pausedWith(d, /meets no target/);
   });
 
+  it('a copy of a pattern with an instance that meets no body, judged instance by instance as a pattern of the feature is', () => {
+    const patterned = (spacing: string) => {
+      const d = new DocBuilder();
+      plate(d);
+      const s = d.sketch('xy', (y) => y.rect(8, 18, 4, 4), 5);
+      const boss = d.extrude({
+        sketch: s.feature,
+        profiles: [s.region([9, 19])],
+        sides: [{ distance: '3 mm' }],
+        op: 'join',
+      });
+      // Bosses at x 8, 23 and 38, all on the 80 mm plate.
+      const row3 = pattern(d, [boss], linear(row(d, 'x', 3, '15 mm')));
+      pattern(d, [row3], linear(row(d, 'x', 2, spacing)));
+      return d;
+    };
+    // The pattern's tool is its two copies; copied 45 along, at x 68 on the plate and at 83 off it.
+    pausedWith(patterned('45 mm'), /meets no target/);
+    // Copied 10 along y, both of the copy's bosses on the plate.
+    const d = new DocBuilder();
+    plate(d);
+    const s = d.sketch('xy', (y) => y.rect(8, 18, 4, 4), 5);
+    const boss = d.extrude({
+      sketch: s.feature,
+      profiles: [s.region([9, 19])],
+      sides: [{ distance: '3 mm' }],
+      op: 'join',
+    });
+    const row3 = pattern(d, [boss], linear(row(d, 'x', 3, '15 mm')));
+    pattern(d, [row3], linear(row(d, 'y', 2, '10 mm')));
+    const ev = build(d);
+    expect(bodies(ev, d)).toHaveLength(1);
+    expect(volume(ev, d)).toBeCloseTo(80 * 40 * 5 + 5 * 16 * 3, 6);
+  });
+
   it('features with different operations', () => {
     const d = new DocBuilder();
     plate(d);

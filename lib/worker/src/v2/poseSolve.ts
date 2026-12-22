@@ -102,9 +102,10 @@ export interface SolveOutput {
   /**
    * Held degrees of freedom whose start was out of reach: each stopped at the
    * limit of the joint `by`, carried over by a motion link, or met in a loop
-   * on the way there.
+   * on the way there; or, with no `by`, where the loop could go on only by a
+   * jump onto another branch.
    */
-  stops: { joint: string; dof: string; by: string }[];
+  stops: { joint: string; dof: string; by?: string }[];
 }
 
 const DEG = Math.PI / 180;
@@ -116,6 +117,17 @@ const STEP = 1e-7;
 const DRIVE_STEP = { r: 5, t: 2 };
 /** How far a loop is nudged along its free direction out of a dead centre: degrees, or mm, at its largest. */
 const NUDGE = 1;
+/**
+ * The most a value the closing moves may change in one step of a drive
+ * before the step is cut in halves: degrees, and mm. It only asks for
+ * smaller steps, which a loop moving fast near a dead point needs to be
+ * followed; a step that still moves one further after `SPLITS` cuts has
+ * left the pose it started from (onto another branch of the loop).
+ */
+const JUMP = { r: 30, t: 20 };
+const SPLITS = 16;
+/** How many times a stop or a dead point is closed in on by halving the step. */
+const HALVINGS = 40;
 /** A free direction is one the closing's Jacobian cannot see: its eigenvalue under this share of the largest. */
 const SINGULAR = 1e-10;
 
@@ -568,6 +580,18 @@ export function solvePose(input: SolveInput): SolveOutput {
         }),
       ),
     );
+  const kindOf = (joint: number, dof: number) =>
+    ((joints[joint] as SolveJoint).dofs[dof] as string).startsWith('t') ? 't' : 'r';
+  /** How many of the `steps` steps along `path` make one drive step (`DRIVE_STEP`) of the value that moves furthest. */
+  const driveStepOf = (path: Path, steps: number) =>
+    Math.min(
+      ...path.flatMap(({ joint, from, to }) =>
+        from.flatMap((f, k) => {
+          const span = Math.abs((to[k] as number) - f);
+          return heldAt(joint, k) && span > 0 ? [(DRIVE_STEP[kindOf(joint, k)] * steps) / span] : [];
+        }),
+      ),
+    );
   /**
    * The loop's free direction at `q` (closed there): the motion of the joints
    * not held that the closing's Jacobian cannot see, as at a dead centre,
@@ -596,24 +620,74 @@ export function solvePose(input: SolveInput): SolveOutput {
   };
   const restore = (seed: readonly number[][]) =>
     q.forEach((row, i) => row.splice(0, row.length, ...(seed[i] as number[])));
-  /** Held degrees of freedom a loop joint's limit stopped short of where they were driven, as the last walk found. */
-  let loopStops: SolveOutput['stops'] = [];
-  /**
-   * Where a step along `path` that does not close from `last` (closed at
-   * step `step − 1`) stops, when only limits keep it from closing: closed
-   * with every limit set aside, some joint is past its own. The drive then
-   * goes as far as the loop's limits let it, found by halving the step, and
-   * each held value it moved stops where that joint reaches its limit. Null
-   * where the step fails for another reason, which fails the drive.
-   */
-  const limitStop = (path: Path, steps: number, step: number, last: number[][]): number[][] | null => {
-    limited = false;
+  /** Whether the pose in `q` continues `last`: no value the closing moves has jumped further than `JUMP`. */
+  const continues = (last: readonly number[][]) =>
+    vars.every(
+      ({ joint, dof }) =>
+        Math.abs(((q[joint] as number[])[dof] as number) - ((last[joint] as number[])[dof] as number)) <=
+        JUMP[kindOf(joint, dof)],
+    );
+  /** The pose closed at step `at` along `path` from `last`, when it closes and continues `last`; else null. */
+  const closedFrom = (path: Path, steps: number, last: readonly number[][], at: number): number[][] | null => {
     restore(last);
-    setDriven(path, steps, step);
+    setDriven(path, steps, at);
     current = residuals(q);
     close();
+    return norm(current.r) <= TOLERANCE && continues(last) ? q.map((row) => [...row]) : null;
+  };
+  /**
+   * The pose closed at step `to` along `path` from `last` (closed at step
+   * `from`) through steps cut in halves, each continuing the one before; null
+   * where a half does not close, or still jumps after `SPLITS` cuts.
+   */
+  const split = (
+    path: Path,
+    steps: number,
+    last: readonly number[][],
+    from: number,
+    to: number,
+    splits = 0,
+  ): number[][] | null => {
+    if (splits >= SPLITS) return null;
+    const mid = (from + to) / 2;
+    const half = closedFrom(path, steps, last, mid) ?? split(path, steps, last, from, mid, splits + 1);
+    if (!half) return null;
+    return closedFrom(path, steps, half, to) ?? split(path, steps, half, mid, to, splits + 1);
+  };
+  /**
+   * Held degrees of freedom the last walk stopped short of where they were
+   * driven: at a loop joint's limit (`by`), or before a jump no limit
+   * explains (no `by`).
+   */
+  let loopStops: SolveOutput['stops'] = [];
+  /** Halves the step between `reached` and `beyond` from `pose` (closed at `reached`): the furthest pose closed. */
+  const furthest = (path: Path, steps: number, pose: number[][], reached: number, beyond: number) => {
+    for (let halving = 0; halving < HALVINGS; halving++) {
+      const mid = (reached + beyond) / 2;
+      const next = closedFrom(path, steps, pose, mid);
+      if (next) [reached, pose] = [mid, next];
+      else beyond = mid;
+    }
+    restore(pose);
+    current = residuals(q);
+    return pose;
+  };
+  /**
+   * Where a step along `path` from `last` (closed at step `reached`) to step
+   * `step` that does not close, or closes only by a jump (`jumped`), stops.
+   * When only limits keep it from closing (closed with every limit set
+   * aside, some joint is past its own), the drive goes as far as the loop's
+   * limits let it, found by halving the step, and each held value it moved
+   * stops where that joint reaches its limit. A jump no limit explains stops
+   * the drive as far as the loop goes without it, naming no joint. Null
+   * where the step fails for another reason, which fails the drive. Every
+   * closing it counts continues the pose before it, as the walk's do.
+   */
+  const limitStop = (path: Path, steps: number, reached: number, step: number, last: number[][], jumped: boolean) => {
+    limited = false;
+    const free = closedFrom(path, steps, last, step) ?? split(path, steps, last, reached, step);
     const past = new Set<string>();
-    if (norm(current.r) <= TOLERANCE)
+    if (free)
       joints.forEach((j, joint) =>
         j.dofs.forEach((_, k) => {
           const v = (q[joint] as number[])[k] as number;
@@ -624,33 +698,56 @@ export function solvePose(input: SolveInput): SolveOutput {
       );
     limited = true;
     const by = [...past][0];
-    if (by === undefined) return null;
-    let [reached, beyond] = [step - 1, step];
-    let pose = last;
-    for (let halving = 0; halving < 50; halving++) {
-      const mid = (reached + beyond) / 2;
-      restore(pose);
-      setDriven(path, steps, mid);
-      current = residuals(q);
-      close();
-      if (norm(current.r) <= TOLERANCE) [reached, pose] = [mid, q.map((row) => [...row])];
-      else beyond = mid;
-    }
-    restore(pose);
-    current = residuals(q);
+    if (by === undefined && !jumped) return null;
+    const pose = furthest(path, steps, last, reached, step);
     loopStops = path.flatMap(({ joint, from, to }) =>
       from.flatMap((f, k) =>
         heldAt(joint, k) && Math.abs((to[k] as number) - f) > TOLERANCE
-          ? [{ joint: (joints[joint] as SolveJoint).id, dof: (joints[joint] as SolveJoint).dofs[k] as string, by }]
+          ? [
+              {
+                joint: (joints[joint] as SolveJoint).id,
+                dof: (joints[joint] as SolveJoint).dofs[k] as string,
+                ...(by === undefined ? {} : { by }),
+              },
+            ]
           : [],
       ),
     );
     return pose;
   };
   /**
+   * Step `step` along `path` closed in on from `last` (closed at step
+   * `step − 1`), where the step itself does not close but the poses short
+   * of it do, each continuing the one before: a dead point the loop reaches
+   * exactly, as a fold of equal arms, whose own closing the tolerance does
+   * not meet. The pose as near the step as halving gets. Where a pose short
+   * of it does not close, the drive stops there if, with limits set aside,
+   * the loop goes on a drive step past it and only a loop joint's limit
+   * keeps it from doing so (`limitStop`); otherwise the approach fails:
+   * null.
+   */
+  const approach = (path: Path, steps: number, step: number, last: number[][]): number[][] | null => {
+    let [reached, pose] = [step - 1, last];
+    for (let halving = 0; halving < HALVINGS; halving++) {
+      const mid = (reached + step) / 2;
+      if (mid === reached || mid === step) break;
+      const next = closedFrom(path, steps, pose, mid);
+      if (!next) return limitStop(path, steps, reached, step + driveStepOf(path, steps), pose, false);
+      [reached, pose] = [mid, next];
+    }
+    restore(pose);
+    current = residuals(q);
+    return pose;
+  };
+  /**
    * Steps along `path` from the pose before the drive, closing at each step;
-   * the last pose closed, or null. A step that only a loop joint's limit
-   * keeps from closing ends the walk where the drive stops (`loopStops`).
+   * the last pose closed, or null. A step counts only where it continues the
+   * pose before it: one that moves a value too far, or does not close, is
+   * cut in halves (`split`), so a loop moving fast is followed. One that
+   * still jumps there stops the drive (`limitStop`). One that still does not
+   * close is nudged out of a dead centre, stopped where a loop joint's limit
+   * stops it, or closed in on where it is a dead point the loop reaches
+   * exactly (`approach`); otherwise the walk fails there.
    */
   const walk = (path: Path): number[][] | null => {
     loopStops = [];
@@ -661,26 +758,28 @@ export function solvePose(input: SolveInput): SolveOutput {
       setDriven(path, steps, step);
       current = residuals(q);
       close();
-      if (norm(current.r) <= TOLERANCE) {
+      const closes = norm(current.r) <= TOLERANCE;
+      if (closes && (!closed || continues(closed))) {
         closed = q.map((row) => [...row]);
         continue;
       }
-      // A step the closing cannot make from a dead centre: nudged along the free direction, the positive way first.
-      // With no free direction to nudge along, the step cannot be made: the drive fails there, it does not stop short.
       const last = closed;
       if (!last) break;
-      const failed = current;
-      q.forEach((row, i) => row.splice(0, row.length, ...(last[i] as number[])));
+      let failed = current;
+      const halves = split(path, steps, last, step - 1, step);
+      if (halves) {
+        closed = halves;
+        continue;
+      }
+      if (closes) return limitStop(path, steps, step - 1, step, last, true);
+      // A step the closing cannot make from a dead centre: nudged along the free direction, the positive way first.
+      // With no free direction to nudge along, the step cannot be made: the drive fails there, it does not stop short.
+      restore(last);
       current = residuals(q);
       const free = freeDirection();
-      if (!free) {
-        const stop = limitStop(path, steps, step, last);
-        if (stop) return stop;
-        current = failed;
-        break;
-      }
-      for (const sign of [1, -1]) {
-        q.forEach((row, i) => row.splice(0, row.length, ...(last[i] as number[])));
+      let nudged: number[][] | null = null;
+      for (const sign of free ? [1, -1] : []) {
+        restore(last);
         vars.forEach(({ joint, dof }, k) => {
           const row = q[joint] as number[];
           row[dof] = within(joint, dof, (row[dof] as number) + sign * ((free as number[])[k] as number));
@@ -688,33 +787,45 @@ export function solvePose(input: SolveInput): SolveOutput {
         setDriven(path, steps, step);
         current = residuals(q);
         close();
-        if (norm(current.r) <= TOLERANCE) break;
+        if (norm(current.r) > TOLERANCE) failed = current;
+        else if (continues(last)) {
+          nudged = q.map((row) => [...row]);
+          break;
+        }
       }
-      if (norm(current.r) > TOLERANCE) {
-        const failedNudged = current;
-        const stop = limitStop(path, steps, step, last);
-        if (stop) return stop;
-        current = failedNudged;
-        break;
+      if (nudged) {
+        closed = nudged;
+        continue;
       }
-      closed = q.map((row) => [...row]);
+      const stop = limitStop(path, steps, step - 1, step, last, false);
+      if (stop) return stop;
+      const near = approach(path, steps, step, last);
+      if (near && loopStops.length > 0) return near;
+      if (near) {
+        closed = near;
+        continue;
+      }
+      current = failed;
+      break;
     }
     return closed;
   };
   const closedAlong = walk(driven);
   // A path that crosses poses the loop cannot close (a crank's dead zone, or a start inside it) does not decide the
   // drive: a free turn goes the other way round, keeping the branch, and is written as typed; else the pose driven
-  // to is solved directly, from the pose before the drive, then from the last one the path reached. A path a loop
-  // joint's limit stops short goes the other way round too, where a free turn reaches the value typed that way.
+  // to is solved directly, from the pose before the drive, then from the last one the path reached. A path stopped
+  // short (at a loop joint's limit, or before a jump) goes the other way round too, where a free turn reaches the
+  // value typed that way; otherwise it stays where the walk stopped, and is not solved directly, which could land
+  // on another branch.
   const stoppedAlong = loopStops;
   if (driven.length > 0 && (norm(current.r) > TOLERANCE || stoppedAlong.length > 0)) {
-    const kept = norm(current.r) <= TOLERANCE ? { q: q.map((row) => [...row]), r: current } : null;
+    const walked = { q: q.map((row) => [...row]), r: current };
     const turnsRound = roundabout.some((p, i) => p.to.some((t, k) => t !== driven[i]?.to[k]));
     if (turnsRound && walk(roundabout) && norm(current.r) <= TOLERANCE && loopStops.length === 0)
       for (const { joint, to } of driven) to.forEach((t, k) => heldAt(joint, k) && ((q[joint] as number[])[k] = t));
-    else if (kept) {
-      restore(kept.q);
-      current = kept.r;
+    else {
+      restore(walked.q);
+      current = walked.r;
       loopStops = stoppedAlong;
     }
     for (const seed of [initial, closedAlong]) {

@@ -40,6 +40,7 @@ export {
   tableParameterOf,
   type ParameterHolder,
   COIL_SECTIONS,
+  builtFrom,
 } from './model';
 export * from './expr';
 export * from './sketch';

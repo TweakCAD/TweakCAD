@@ -4,6 +4,7 @@
  * with that feature's own operation. The copies carry the tool's names with
  * the copy step in `chain` (9.5), and a copied tapped hole its cosmetic thread.
  */
+import type { ShapeHandle } from 'occt-wasm';
 import {
   canonicalize,
   finest,
@@ -143,21 +144,28 @@ function copiedThreads(ctx: BuildContext, copies: readonly FeatureCopy[]): Cosme
 }
 
 /**
- * Whether every copy reaches a target: it meets one, or meets a copy that
- * does, as copies applied one after another would each join what the ones
- * before them joined. Copies meet each other only when one meets no target.
+ * Whether every piece of every copy reaches a target: it meets one, or meets
+ * a piece that does, as copies applied one after another would each join
+ * what the ones before them joined. A piece is a separate solid of a copy (a
+ * copy of a pattern holds one per instance), judged on its own, since the
+ * join keeps a piece that meets nothing as a body of its own. Pieces meet
+ * each other only when one meets no target.
  */
 function copiesReachTargets(ctx: BuildContext, copies: readonly FeatureCopy[], targets: readonly Live[]): boolean {
-  const joined: FeatureCopy[] = [];
-  let apart: FeatureCopy[] = [];
-  for (const copy of copies) {
-    if (targets.some((t) => meets(ctx, copy.live.handle, t.handle))) joined.push(copy);
-    else apart.push(copy);
+  const { adapter } = ctx.ev;
+  const pieces = copies.flatMap((copy) =>
+    adapter.topology(copy.live.shape).solids.map((s) => adapter.handleOf(s.solid)),
+  );
+  const joined: ShapeHandle[] = [];
+  let apart: ShapeHandle[] = [];
+  for (const piece of pieces) {
+    if (targets.some((t) => meets(ctx, piece, t.handle))) joined.push(piece);
+    else apart.push(piece);
   }
   let reached = joined;
   while (apart.length > 0 && reached.length > 0) {
-    const next = apart.filter((copy) => reached.some((r) => meets(ctx, copy.live.handle, r.live.handle)));
-    apart = apart.filter((copy) => !next.includes(copy));
+    const next = apart.filter((piece) => reached.some((r) => meets(ctx, piece, r)));
+    apart = apart.filter((piece) => !next.includes(piece));
     reached = next;
   }
   return apart.length === 0;

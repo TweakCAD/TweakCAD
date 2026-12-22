@@ -102,6 +102,29 @@ function uses(doc: Json): Map<string, string[]> {
   return out;
 }
 
+/** Every definition reachable from `id` in `graph`, at any depth, `id` itself only through a cycle. */
+function reach(graph: Map<string, string[]>, id: string): Set<string> {
+  const seen = new Set<string>();
+  const stack = [...(graph.get(id) ?? [])];
+  while (stack.length > 0) {
+    const at = stack.pop() as string;
+    if (seen.has(at)) continue;
+    seen.add(at);
+    stack.push(...(graph.get(at) ?? []));
+  }
+  return seen;
+}
+
+/**
+ * The parts and assemblies `id` builds from, at any depth (10): those its
+ * derives take or its instances place, and what they build from in turn. A
+ * part that derives from one of them, or from `id` when it is among them,
+ * derives from itself (20).
+ */
+export function builtFrom(doc: Json, id: string): Set<string> {
+  return reach(uses(doc), id);
+}
+
 /**
  * No cycle among derives (20): a part that derives, directly or through
  * assemblies and other parts, from itself. Cycles of assemblies alone are
@@ -110,18 +133,7 @@ function uses(doc: Json): Map<string, string[]> {
 export function checkDeriveCycles(r: Reader, doc: Json): void {
   const graph = uses(doc);
   for (const start of graph.keys()) {
-    if (!start.startsWith('part_')) continue;
-    const seen = new Set<string>();
-    const stack = [...(graph.get(start) ?? [])];
-    while (stack.length > 0) {
-      const at = stack.pop() as string;
-      if (at === start) {
-        r.diagnostics.refuse('cycle', '/parts', `part ${start} derives from itself`);
-        break;
-      }
-      if (seen.has(at)) continue;
-      seen.add(at);
-      stack.push(...(graph.get(at) ?? []));
-    }
+    if (start.startsWith('part_') && reach(graph, start).has(start))
+      r.diagnostics.refuse('cycle', '/parts', `part ${start} derives from itself`);
   }
 }

@@ -11,11 +11,20 @@ import {
   ValuePause,
   type ValueEvaluator,
 } from '@tweakcad/format';
-import { FLAG, FeaturePause, registerBuilder, type Json, type SketchResult } from './context';
+import {
+  FLAG,
+  FeaturePause,
+  SketchPause,
+  registerBuilder,
+  type BuildContext,
+  type Frame,
+  type Json,
+  type SketchResult,
+} from './context';
 import { frameOf } from './places';
 import { curveGeometry, curveReader } from './sketchCurves';
 import { buildExternals, type ExternalCurve } from './sketchExternal';
-import { solveSketchPositions, type SolvedPositions } from './sketchSolve';
+import { SketchSolvePause, solveSketchPositions, type SolvedPositions } from './sketchSolve';
 import { buildText } from './sketchText';
 
 /** A curve row's root: the first ancestor through `origin.from`, live or retired. */
@@ -135,10 +144,35 @@ export function liveDof(inputs: Json, dof: number): number {
   return Math.max(0, dof - 2 * unused);
 }
 
+/**
+ * A sketch pauses when its plane does not resolve; past that, a pause keeps
+ * the frame, the external curves that built and the external rows that did
+ * not (`SketchPause`), so an editor can still open the sketch to repair it.
+ * An external row that cannot be built pauses the sketch, named as the
+ * sketch browser names it.
+ */
 registerBuilder('core.sketch', (ctx) => {
-  const { values, solver } = ctx.ev;
   const frame = frameOf(ctx, ctx.inputs.frame as Json);
-  const externals = buildExternals(ctx, frame);
+  const { built, broken } = buildExternals(ctx, frame);
+  const paused = (message: string) =>
+    new SketchPause(message, {
+      frame,
+      externals: built.map(({ id, shape, bounds }) => ({ id, shape, bounds })),
+      broken: broken.map(({ id, message: why }) => ({ id, message: why })),
+    });
+  if (broken.length > 0) throw paused(broken.map((b) => `${b.name}: ${b.message}`).join('; '));
+  try {
+    buildSketch(ctx, frame, built);
+  } catch (e) {
+    if (e instanceof SketchPause) throw e;
+    if (e instanceof FeaturePause || e instanceof ValuePause || e instanceof SketchSolvePause) throw paused(e.message);
+    throw e;
+  }
+});
+
+/** Solves the sketch, detects its regions and matches them to the stored table. */
+function buildSketch(ctx: BuildContext, frame: Frame, externals: ExternalCurve[]): void {
+  const { values, solver } = ctx.ev;
   const glyphs = buildText(ctx);
   const positions = solver ? solveSketchPositions(ctx.inputs, values, solver, externals) : null;
   const dof = solver ? liveDof(ctx.inputs, solver.gcs.dof()) : undefined;
@@ -161,4 +195,4 @@ registerBuilder('core.sketch', (ctx) => {
     ...(dof !== undefined ? { dof } : {}),
   };
   ctx.part.sketches.set(ctx.id, result);
-});
+}

@@ -24,6 +24,7 @@ import type {
   MeasureKind,
   Measured,
   PickOutline,
+  PickOptions,
   PickTarget,
   Placement,
   ResolveScope,
@@ -96,8 +97,16 @@ export interface AppServiceClient extends Evaluator, PickClient {
   tangentChainBefore?(scope: BeforeScope, record: EntityRecord): Promise<PickedEntity[]>;
   /** Where stored records lie in a part just before a feature, drawn; absent where the client cannot draw them. */
   outlinesBefore?(scope: BeforeScope, records: EntityRecord[]): Promise<(PickOutline | null)[]>;
-  /** The curves an external sketch row would take from a model entity, in a sketch's frame (8.1). */
-  externalCurves(key: Key, mode: 'project' | 'intersect', frame: FrameDisplay): Promise<ExternalCandidates>;
+  /**
+   * The curves an external sketch row would take from a model entity, in a sketch's frame (8.1); through an
+   * instance, where the assembly places it, in the frame of the part at `frameOf` (12.4).
+   */
+  externalCurves(
+    target: Key | PickTarget,
+    mode: 'project' | 'intersect',
+    frame: FrameDisplay,
+    options?: Pick<PickOptions, 'frameOf'>,
+  ): Promise<ExternalCandidates>;
   /** The faces an edge or vertex of the shown evaluation lies on. */
   neighbours?(key: Key): Promise<Key[]>;
   /** The modelled thread a shown face or edge lies on: a face of it, its axis and its reach; absent where the client cannot find one. */

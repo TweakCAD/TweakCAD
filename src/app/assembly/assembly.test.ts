@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Json } from '@tweakcad/editor';
-import { subInstances } from './assembly';
+import type { Display } from '@tweakcad/worker/src/v2/service/types';
+import { driveOutcome, subInstances } from './assembly';
 
 const component = (id: string) => ({
   component: { value: { def: { expr: { text: 'component', grammar: 1, refs: { component: { library: { id } } } } } } },
@@ -70,5 +71,41 @@ describe('what an instance places', () => {
     const doc = host();
     ((doc.assemblies as Json[])[0] as Json).instances = [{ id: 'inst_self', of: { assembly: { id: 'asm_top' } } }];
     expect(JSON.stringify(subInstances(doc, { assembly: { id: 'asm_top' } })).length).toBeLessThan(2000);
+  });
+});
+
+describe('what a drive says', () => {
+  /** A drive of a revolute joint typed to `typed`, shown at `reached` with `stops`. */
+  const said = (typed: number, reached: number, stops: { dof: string; by?: string }[]) => {
+    const doc: Json = {
+      assemblies: [
+        {
+          id: 'asm_a',
+          name: 'A',
+          instances: [{ id: 'inst_a' }, { id: 'inst_b' }],
+          joints: [
+            { id: 'jnt_slot', kind: 'pinSlot', a: {}, b: {} },
+            { id: 'jnt_pin', kind: 'revolute', a: {}, b: {}, state: { rz: typed } },
+          ],
+        },
+      ],
+    };
+    const display = {
+      assemblies: [
+        { id: 'asm_a', joints: { jnt_pin: { rz: reached } }, drive: { joint: 'jnt_pin', closed: true, stops } },
+      ],
+      pauses: [],
+    } as unknown as Display;
+    return driveOutcome(doc, display, { assembly: 'asm_a', joint: 'jnt_pin' });
+  };
+
+  it('names the joint whose limit stops a drive, or none where the loop cannot follow on, and nothing where it got there', () => {
+    expect(said(-45, -39.99999996, [{ dof: 'rz', by: 'jnt_slot' }]).note).toBe(
+      'Revolute 1 stops at -40°, where Pin-slot 1 reaches its limit',
+    );
+    expect(said(-45, -12.5, [{ dof: 'rz' }]).note).toBe(
+      'Revolute 1 stops at -12.5°, where the joints it moves cannot follow on',
+    );
+    expect(said(-40, -39.99999996, [{ dof: 'rz', by: 'jnt_slot' }])).toEqual({ refusal: null, note: null });
   });
 });

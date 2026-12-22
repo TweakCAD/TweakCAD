@@ -49,6 +49,19 @@ export class FeaturePause extends Error {
   }
 }
 
+/**
+ * A sketch's pause after its plane resolved, with what an editor needs to
+ * open it there and repair it (`PausedSketch`).
+ */
+export class SketchPause extends FeaturePause {
+  constructor(
+    message: string,
+    readonly paused: PausedSketch,
+  ) {
+    super(message);
+  }
+}
+
 /** A frame in its part: origin and unit axes, `normal` = x × y. */
 export interface Frame {
   origin: V3;
@@ -73,6 +86,16 @@ export interface SketchResult {
   dof?: number;
 }
 
+/**
+ * A sketch that paused after its plane resolved: its frame, the external
+ * curves that built, and the external rows that did not, with why.
+ */
+export interface PausedSketch {
+  frame: Frame;
+  externals: readonly { id: string; shape: CurveShape; bounds: boolean }[];
+  broken: readonly { id: string; message: string }[];
+}
+
 /** A construction feature's output (chapter 15), named at levels 0 and 1 under its feature. */
 export interface ConstructionOutput {
   kind: 'plane' | 'axis' | 'point' | 'frame';
@@ -86,6 +109,8 @@ export interface PartResult {
   /** Live body shapes by their naming ref. */
   shapes: Map<ShapeRef, ShapeHandle>;
   sketches: Map<string, SketchResult>;
+  /** Sketches that paused after their plane resolved, by feature id, so an editor can open them to repair. */
+  pausedSketches: Map<string, PausedSketch>;
   /** Construction outputs by their feature's id. */
   construction: Map<string, ConstructionOutput>;
   /** The tool each feature with an operation applied, by the feature's id, for feature patterns. */
@@ -154,8 +179,8 @@ export interface Drive {
 export interface DriveOutcome {
   joint: string;
   closed: boolean;
-  /** Each stopped degree of freedom, with the joint whose limit stopped it. */
-  stops: { dof: string; by: string }[];
+  /** Each stopped degree of freedom, with the joint whose limit stopped it; none where the loop stopped before a jump. */
+  stops: { dof: string; by?: string }[];
 }
 
 export interface Evaluation {

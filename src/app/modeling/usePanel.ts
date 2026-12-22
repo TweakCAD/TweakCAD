@@ -20,7 +20,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type * as THREE from 'three';
 import type { Doc, Json } from '@tweakcad/editor';
 import type { EntityRecord } from '@tweakcad/format';
-import type { PickedEntity } from '@tweakcad/worker/src/v2/service/types';
 import type { PanelProps } from '../AppShell';
 import type { Picking } from '../appState';
 import type { SelectionItem } from '../selection';
@@ -41,7 +40,8 @@ import {
   type Built,
   type FeatureTarget,
 } from './feature';
-import { leaveHiddenOut, useHiddenBodies } from './hiddenBodies';
+import { leaveHiddenOut, useHiddenBodies, type LeftOut } from './hiddenBodies';
+import type { LeftOutNames } from './TargetBodies';
 import { disposeOutlines, outlineHit, outlineObjects, rayThrough } from './pickOutlines';
 import { takeClicks } from './viewportClicks';
 
@@ -57,8 +57,8 @@ export interface PanelSpec<F> {
   create(services: AppServices, part: string, request: PanelProps['request']): F;
   /** The form an existing feature reads back as, or null when this panel cannot show it. */
   read(doc: Doc, part: string, inputs: Json): F | null;
-  /** The inputs the form makes; `hidden`, the bodies hidden just before the feature when the panel opened. */
-  build(doc: Doc, target: FeatureTarget, form: F, values: ValueSlots, hidden?: readonly PickedEntity[]): Built;
+  /** The inputs the form makes; `leftOut`, what an operation on all bodies leaves out (`hiddenBodies.ts`). */
+  build(doc: Doc, target: FeatureTarget, form: F, values: ValueSlots, leftOut?: LeftOut): Built;
 }
 
 export interface FeaturePanel<F> {
@@ -77,8 +77,8 @@ export interface FeaturePanel<F> {
   blocked: string | null;
   confirm(): void;
   values: ValueSlots;
-  /** The bodies hidden just before the feature, by name: a join, cut or intersect on all bodies leaves them out. */
-  leftOut: readonly string[];
+  /** The bodies a join, cut or intersect on all bodies leaves out, by name. */
+  leftOut: LeftOutNames;
 }
 
 /** The panel's target, form, preview and commit; null when it cannot open (no part, or a feature it cannot edit). */
@@ -134,7 +134,8 @@ export function useFeaturePanel<F>(
   });
   const relabel = useCallback((next: (f: F) => F) => setForm((f) => (f === null ? f : next(f))), []);
   useBeforeState(services, setup?.target ?? null, setup?.form ?? null, relabel);
-  const { hidden, names: leftOut, settled } = useHiddenBodies(services, setup?.target ?? null);
+  const { leftOut: hidden, names, hiddenNow, settled } = useHiddenBodies(services, setup?.target ?? null);
+  const leftOut = useMemo(() => ({ names, hidden: hiddenNow }), [names, hiddenNow]);
 
   // The preview follows the form, and the document, a moment after they change. A form that
   // cannot build shows the state before the feature at once, never the last preview it built.
@@ -143,6 +144,7 @@ export function useFeaturePanel<F>(
     if (!setup || form === null) return;
     const built = leaveHiddenOut(
       editor.document,
+      setup.target,
       spec.build(editor.document, setup.target, form, values, hidden),
       hidden,
     );
@@ -186,10 +188,11 @@ export function useFeaturePanel<F>(
   }, []);
   const confirm = useCallback(() => {
     if (!setup) return;
-    const write = (hidden: readonly PickedEntity[]) => {
+    const write = (hidden: LeftOut) => {
       if (!open.current) return;
       const built = leaveHiddenOut(
         editor.document,
+        setup.target,
         spec.build(editor.document, setup.target, latest.current, values, hidden),
         hidden,
       );

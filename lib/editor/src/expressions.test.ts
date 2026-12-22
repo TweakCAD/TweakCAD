@@ -105,6 +105,22 @@ describe('bindExpression', () => {
       expect(written(bindExpression(doc, scope, 'tilt + 15', ANGLE))).toEqual(['tilt + 15 deg', 45]);
     });
 
+    it('gives an operand with no unit made with bare numbers the unit as a whole expression takes it', () => {
+      const { doc, scope } = setup();
+      const at = (b: ReturnType<typeof bindExpression>) => (b.ok ? [(b.def.expr as Json).text, b.stored] : b.message);
+      // A hex key's hole: a product of bare numbers beside a length.
+      const [text, stored] = at(bindExpression(doc, scope, '4*1.155+2*width', LENGTH)) as [string, number];
+      expect(text).toBe('4 mm * 1.155 + 2 * width');
+      expect(stored).toBeCloseTo(4 * 1.155 + 80, 12);
+      expect(at(bindExpression(doc, scope, 'width - 10/4', LENGTH))).toEqual(['width - 10 mm / 4', 37.5]);
+      expect(at(bindExpression(doc, scope, 'cols*2 + width', LENGTH))).toEqual(['cols * 2 mm + width', 48]);
+      expect(at(bindExpression(doc, scope, 'tilt + 90/2', ANGLE))).toEqual(['tilt + 90 deg / 2', 75]);
+      // A unitless operand with no number to carry the unit is not guessed at.
+      expect(at(bindExpression(doc, scope, 'cols + width', LENGTH))).toBe(
+        '+ needs one type and quantity, not scalar of ratio and scalar of length',
+      );
+    });
+
     it('leaves factors, exponents, ratios and written units as they are', () => {
       const { doc, scope } = setup();
       expect(written(bindExpression(doc, scope, 'width * 2 / 4', LENGTH))).toEqual(['width * 2 / 4', 20]);

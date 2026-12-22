@@ -633,7 +633,9 @@ function buildAssembly(ev: Evaluation, asm: Json): AssemblyResult {
     result.drive = {
       joint: driven.id,
       closed: solved.unsatisfied.length === 0,
-      stops: solved.stops.filter((s) => s.joint === driven.id).map(({ dof, by }) => ({ dof, by })),
+      stops: solved.stops
+        .filter((s) => s.joint === driven.id)
+        .map(({ dof, by }) => ({ dof, ...(by === undefined ? {} : { by }) })),
     };
   ordered.forEach((n, ordinal) => {
     try {

@@ -17,6 +17,7 @@
 import {
   ValuePause,
   finest,
+  nameHash,
   namesAlias,
   namesDirectly,
   resolve,
@@ -114,6 +115,8 @@ export class PartStyles {
   /** By sub-shape key: the indices of its aliases an attribute hides. */
   private readonly hiddenAliases = new Map<ShapeKey, Set<number>>();
   private visibleFalse = { part: false };
+  /** The part's Split Body features, whose negative pieces are copies of the bodies they divide. */
+  private readonly splits: string[];
 
   constructor(
     private readonly ev: Evaluation,
@@ -123,6 +126,7 @@ export class PartStyles {
     private readonly inherited: (body: NamedEntity) => Properties | undefined = () => undefined,
   ) {
     const ordinals = new Map(((row.timeline as Json[]) ?? []).map((f, i) => [f.id as string, i]));
+    this.splits = ((row.timeline as Json[]) ?? []).filter((f) => f.type === 'core.split').map((f) => f.id as string);
     const sets = new Map(
       ((row.sets as Json[]) ?? []).map((s) => [s.id as string, ((s.members as Json)?.set as Json[]) ?? []]),
     );
@@ -159,6 +163,12 @@ export class PartStyles {
     }
     const record = target.entity as EntityRecord | undefined;
     if (!record) return;
+    // A Split Body's negative piece is a copy of what it divides (9.5): a piece, as in 16.1.
+    for (const copy of this.splitCopies(record)) {
+      const found = resolve(copy, this.state, this.ev.adapter);
+      const pieces = found.outcome === 'same' ? found.entities : this.targetsOf(copy).entities;
+      for (const e of pieces) this.divided.set(e.key, { ...this.divided.get(e.key), ...props });
+    }
     const hash = finest(record.id);
     const { entities, divided } = this.targetsOf(record);
     for (const e of entities) {
@@ -183,6 +193,45 @@ export class PartStyles {
       list.sort((a, b) => a.rank[0] - b.rank[0] || (a.rank[1] < b.rank[1] ? -1 : a.rank[1] > b.rank[1] ? 1 : 0));
       this.aliased.set(e.key, list);
     }
+  }
+
+  /**
+   * The record as each Split Body's negative piece names its entity: every
+   * name, its neighbours' too, chained with that split's copy step, as a copy
+   * in place names what it copies (9.5), through any split of a split. Only
+   * names the build holds: a split that copied nothing the record names gives
+   * none.
+   */
+  private splitCopies(record: EntityRecord): EntityRecord[] {
+    const { names } = this.ev;
+    const chained = (hash: string, split: string): string | null => {
+      const level = names.get(hash);
+      if (level === null || typeof level !== 'object' || Array.isArray(level)) return null;
+      const chain = Array.isArray(level.chain) ? level.chain : [];
+      const copied = nameHash({ ...level, chain: [...chain, { op: { id: split }, key: { split: {} } }] });
+      return names.has(copied) ? copied : null;
+    };
+    const out: EntityRecord[] = [];
+    let wave: EntityRecord[] = [record];
+    while (wave.length > 0) {
+      const next: EntityRecord[] = [];
+      for (const r of wave)
+        for (const split of this.splits) {
+          const id = r.id.map((h) => chained(h, split));
+          if (id.length === 0 || id.some((h) => h === null)) continue;
+          // Its neighbours were copied with it; one that was not keeps its name.
+          const near = (h: string) => chained(h, split) ?? h;
+          next.push({
+            ...r,
+            id: id as string[],
+            nb: { set: r.nb.set.map(near) },
+            side: r.side.map((e) => ({ ...e, of: near(e.of) })),
+          });
+        }
+      out.push(...next);
+      wave = next;
+    }
+    return out;
   }
 
   /**
