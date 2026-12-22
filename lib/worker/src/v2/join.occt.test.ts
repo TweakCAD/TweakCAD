@@ -99,3 +99,37 @@ describe('the check that a join lost no body', () => {
     expect(lost.pauses).toEqual(['the kernel lost a body joining these']);
   });
 });
+
+describe('a join whose merged faces leave an invalid solid', () => {
+  it('pauses, and fuses only once', () => {
+    const d = new DocBuilder();
+    const big = d.sketch('xy', (s) => s.rect(0, 0, 40, 40));
+    d.extrude({ sketch: big.feature, profiles: [big.region([1, 1])], sides: [{ distance: '10 mm' }] });
+    const small = d.sketch('xy', (s) => s.rect(35, 15, 10, 10));
+    d.extrude({
+      sketch: small.feature,
+      profiles: [small.region([36, 16])],
+      sides: [{ distance: '10 mm' }],
+      op: 'join',
+    });
+    // The kernel's merged union reads as invalid, as a merge over a sphere's seam once did.
+    const own = { booleanOp: k.booleanOp.bind(k), isValid: k.isValid.bind(k) };
+    const merged = new Set<ShapeHandle>();
+    let fuses = 0;
+    k.booleanOp = (op, args, tools, options) => {
+      const out = own.booleanOp(op, args, tools, options);
+      if (op === BooleanOp.Fuse) fuses++;
+      if (options?.simplifyAngularTolerance !== undefined) merged.add(out.result);
+      return out;
+    };
+    k.isValid = (h) => !merged.has(h) && own.isValid(h);
+    try {
+      const ev = evaluateDocument(d.document(), k, { solver: gcs });
+      ev.adapter.dispose();
+      expect(ev.pauses.map((p) => p.message)).toEqual(['the kernel built an invalid solid joining these']);
+      expect(fuses).toBe(1);
+    } finally {
+      Object.assign(k, own);
+    }
+  });
+});

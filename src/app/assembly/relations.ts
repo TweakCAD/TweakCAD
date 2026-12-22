@@ -8,7 +8,7 @@
  * ratio, and turning it over negates the ratio's expression.
  */
 import { bindExpression, visibleNames, type Doc, type Editor, type EditorCommand, type Json } from '@tweakcad/editor';
-import { negateExpression } from '@tweakcad/format';
+import { ExprError, negateExpression } from '@tweakcad/format';
 import { linkConflicts, type LinkTie } from '@tweakcad/worker/src/v2/linkChains';
 import { exprText } from '../modeling/feature';
 import { flagReader } from '../features';
@@ -158,8 +158,9 @@ export function reversed(doc: Doc, assembly: string, form: RelationForm): boolea
 export function negatedRatio(doc: Doc, assembly: string, ratio: string): string | null {
   try {
     return negateExpression(ratio, visibleNames(doc, { part: assembly, feature: '' }).keys());
-  } catch {
-    return null;
+  } catch (e) {
+    if (e instanceof ExprError) return null;
+    throw e;
   }
 }
 

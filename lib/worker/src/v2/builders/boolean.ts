@@ -9,14 +9,14 @@
 import { startFeature } from '@tweakcad/format';
 import { FLAG, FeaturePause, TEXT, registerBuilder, type BuildContext, type Json } from '../context';
 import { copyInPlace, keptToolStep, liveBodies, namedBoolean, namedJoin } from '../operation';
-import { entitiesOf } from '../references';
+import { ReferenceGone, entitiesOf } from '../references';
 
 /** True when `ref` names nothing in the part as it stands: a body a feature before no longer makes. */
 function gone(ctx: BuildContext, ref: Json): boolean {
   try {
     return entitiesOf(ctx, ref, 'a body').length === 0;
   } catch (e) {
-    if (e instanceof FeaturePause && / is gone$/.test(e.message)) return true;
+    if (e instanceof ReferenceGone) return true;
     throw e;
   }
 }

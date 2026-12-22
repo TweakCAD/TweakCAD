@@ -11,6 +11,9 @@ import type { Rigid } from './rigid';
 
 type Where = Pick<BuildContext, 'ev' | 'part'>;
 
+/** The pause of a reference that resolves to nothing (a `gone` resolution) in the state it is read in. */
+export class ReferenceGone extends FeaturePause {}
+
 /** An `inContext` reference, opened: where its inner reference is read, and its instance's placement. */
 export interface InContext {
   w: Where;
@@ -57,6 +60,7 @@ export function entitiesOf(w: Where, ref: Json, what: string, state?: NamedState
   const record = (ref.entity ?? null) as EntityRecord | null;
   if (!record) throw new FeaturePause(`only entity references are built yet as ${what}`);
   const found = resolve(record, state ?? w.part.state, w.ev.adapter);
-  if (found.outcome !== 'same') throw new FeaturePause(`${what} is ${found.outcome === 'ask' ? 'ambiguous' : 'gone'}`);
+  if (found.outcome === 'gone') throw new ReferenceGone(`${what} is gone`);
+  if (found.outcome === 'ask') throw new FeaturePause(`${what} is ambiguous`);
   return [...found.entities];
 }

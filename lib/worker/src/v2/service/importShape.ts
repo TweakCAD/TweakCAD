@@ -10,7 +10,7 @@
  * the map is derived: it stores no entries, only the fingerprint of the
  * shape's numbering, and replay names the shape again.
  */
-import type { OcctKernel, ShapeHandle } from 'occt-wasm';
+import { OcctError, type OcctKernel, type ShapeHandle } from 'occt-wasm';
 import { contentHash, shapeFingerprint } from '@tweakcad/format';
 import { NamingAdapter } from '@tweakcad/kernel/src/namingAdapter.ts';
 
@@ -106,7 +106,8 @@ function closedSolid(k: OcctKernel, shell: ShapeHandle, made: ShapeHandle[]): Sh
   let solid: ShapeHandle;
   try {
     solid = k.makeSolid(shell);
-  } catch {
+  } catch (e) {
+    if (!(e instanceof OcctError)) throw e;
     return null;
   }
   made.push(solid);

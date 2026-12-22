@@ -122,6 +122,15 @@ export function expressionNames(compiled: CompiledExpression): string[] {
 }
 
 /**
+ * Every name expression text uses, each once, in order of first use, bound
+ * or not: what an editor binds before it writes the text as a value. Text
+ * that does not parse throws its syntax error.
+ */
+export function textNames(text: string): string[] {
+  return expressionNames({ ast: parseExpression(text), refs: new Map() });
+}
+
+/**
  * Renames a name in an expression: the text is rewritten at every use of the
  * name and nowhere else, and the name's reference is kept under the new name.
  */

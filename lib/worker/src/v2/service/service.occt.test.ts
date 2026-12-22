@@ -996,6 +996,28 @@ describe('measures', { timeout: 60_000 }, () => {
     }
   });
 
+  it('leaves out the edges of a face that project to points, and pauses on an edge it cannot project', () => {
+    const { d, doc } = plate();
+    const display = service.evaluate(doc);
+    // The plate's side at y = 0, seen from above: its two upright edges project to points.
+    const side = raycast(display, display.parts[d.partId]!, [5, -50, 5], [0, 1, 0])!.key;
+    const frame = { origin: [0, 0, 30], x: [1, 0, 0], y: [0, 1, 0], normal: [0, 0, 1] };
+    const projected = service.externalCurves(side, 'project', frame);
+    if (!('shapes' in projected)) throw new Error(projected.pause);
+    expect(projected.shapes.map((s) => s.kind)).toEqual(['line', 'line']);
+    // The top's hole circle, read as a curve kind with no exact data, pauses the face rather than leaving a gap.
+    const top = raycast(display, display.parts[d.partId]!, [5, 5, 50], [0, 0, -1])!.key;
+    const curveType = k.curveType.bind(k);
+    k.curveType = (edge) => (curveType(edge) === 'circle' ? 'offset' : curveType(edge));
+    try {
+      expect(service.externalCurves(top, 'project', frame)).toEqual({
+        pause: 'an edge of that face cannot be projected: the kernel gives no exact data for a offset edge',
+      });
+    } finally {
+      k.curveType = curveType;
+    }
+  });
+
   it("reads a body's volume, surface area, centre of mass and bounding box", () => {
     const { d, doc } = plate();
     const display = service.evaluate(doc);

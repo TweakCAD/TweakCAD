@@ -19,6 +19,7 @@ import {
   printTreeOf,
   quantityOf,
   sharedNameMessage,
+  textNames,
   toStored,
   type CompiledExpression,
   type ExprRef,
@@ -133,27 +134,22 @@ export function bindExpression(doc: Doc, scope: ExpressionScope, text: string, t
   if (trimmed === '') return { ok: false, message: 'Type a value' };
   const visible = visibleNames(doc, scope);
   const refs: Record<string, ExprRef> = {};
-  // Each pass binds the first unbound name the compiler reports.
-  for (let pass = 0; ; pass++) {
-    try {
-      compileExpression({ text: trimmed, grammar: GRAMMAR, refs });
-      break;
-    } catch (e) {
-      if (!(e instanceof ExprError)) throw e;
-      const unbound = e.kind === 'name' ? /^([A-Za-z_][A-Za-z0-9_]*) is not in refs$/.exec(e.detail)?.[1] : undefined;
-      const ref = unbound === undefined ? undefined : visible.get(unbound);
-      if (unbound === undefined || pass > 1000) return { ok: false, message: e.detail };
+  try {
+    for (const name of textNames(trimmed)) {
+      const ref = visible.get(name);
       if (!ref) {
         // A name several parts or assemblies have is said to be shared, not unknown (6.4).
-        const holders = scope.everyParameter ? parameterHolders(doc, unbound, scope.part) : [];
+        const holders = scope.everyParameter ? parameterHolders(doc, name, scope.part) : [];
         const message =
-          holders.length > 1
-            ? sharedNameMessage(unbound, holders)
-            : `${unbound} is not a parameter or named value here`;
+          holders.length > 1 ? sharedNameMessage(name, holders) : `${name} is not a parameter or named value here`;
         return { ok: false, message };
       }
-      refs[unbound] = ref;
+      refs[name] = ref;
     }
+    compileExpression({ text: trimmed, grammar: GRAMMAR, refs });
+  } catch (e) {
+    if (!(e instanceof ExprError)) throw e;
+    return { ok: false, message: e.detail };
   }
   const evaluator = new ValueEvaluator(doc);
   const written = withOperandUnits(trimmed, refs, evaluator, target);

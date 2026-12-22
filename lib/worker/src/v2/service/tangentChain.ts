@@ -6,7 +6,7 @@
  * is reached that way from one edge or face, as fillet and chamfer picking
  * (edges) and shell picking (faces) take them.
  */
-import type { OcctKernel } from 'occt-wasm';
+import { OcctError, type OcctKernel } from 'occt-wasm';
 import type { NamingAdapter } from '@tweakcad/kernel/src/namingAdapter.ts';
 import type { ShapeKey, ShapeRef } from '@tweakcad/format';
 
@@ -109,8 +109,10 @@ export function tangentFaceChain(k: OcctKernel, adapter: NamingAdapter, body: Sh
       const n = k.surfaceNormal(handle, u, v);
       const l = Math.hypot(n.x, n.y, n.z);
       return l === 0 ? null : [n.x / l, n.y / l, n.z / l];
-    } catch {
-      return null;
+    } catch (e) {
+      // No normal there (a pole, or a point off the face): the faces are not known to meet smoothly.
+      if (e instanceof OcctError) return null;
+      throw e;
     }
   };
   /** Whether `a` and `b` meet smoothly all along `edge`. Either orientation counts: a face's normal may be read reversed. */

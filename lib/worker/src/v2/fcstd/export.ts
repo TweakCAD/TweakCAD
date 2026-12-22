@@ -21,6 +21,7 @@ import {
 import {
   ANGLE,
   FLAG,
+  FeaturePause,
   INTEGER,
   LENGTH,
   LENGTH_VECTOR,
@@ -897,8 +898,10 @@ class PartWriter {
       let found: NamedEntity[];
       try {
         found = entitiesOf(w, ref, 'an element');
-      } catch {
-        return undefined;
+      } catch (e) {
+        // A reference that does not resolve has no element name: the feature is stored as its solid, with a note.
+        if (e instanceof FeaturePause) return undefined;
+        throw e;
       }
       for (const entity of found) {
         const index = subs.findIndex((s) => s.key === entity.key);

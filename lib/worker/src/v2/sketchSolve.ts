@@ -30,7 +30,7 @@
  * with ellipses starts from one that holds their turns and minor radii.
  */
 import { Algorithm, SolveStatus, type GcsWrapper, type SketchPrimitive } from '@salusoft89/planegcs';
-import { prepareCurve, type CurveShape, type ValueEvaluator } from '@tweakcad/format';
+import { ValuePause, prepareCurve, type CurveShape, type ValueEvaluator } from '@tweakcad/format';
 import { curveGeometry, curveReader, definingPoints, polesOf } from './sketchCurves';
 import type { ExternalCurve } from './sketchExternal';
 import { arrangementKept, arrangementOf } from './sketchArrangement';
@@ -199,8 +199,9 @@ class MirrorTies {
     const read = (v: unknown): Operand | null => {
       try {
         return operand(v);
-      } catch {
-        return null;
+      } catch (e) {
+        if (e instanceof SketchSolvePause) return null;
+        throw e;
       }
     };
     for (const c of active) {
@@ -373,8 +374,9 @@ function heldSquare(
   const read = (v: unknown): Operand | null => {
     try {
       return operand(v);
-    } catch {
-      return null;
+    } catch (e) {
+      if (e instanceof SketchSolvePause) return null;
+      throw e;
     }
   };
   const level = new Set<string>();
@@ -431,8 +433,9 @@ function heldDirections(
     try {
       const o = operand(v);
       return o.kind === 'curve' ? o.id : null;
-    } catch {
-      return null;
+    } catch (e) {
+      if (e instanceof SketchSolvePause) return null;
+      throw e;
     }
   };
   // Each relation: two lines, square (1) or parallel (0), and where it stands among the constraints.
@@ -494,8 +497,9 @@ function movedDimensions(inputs: Json, values: ValueEvaluator): Moved[] | null {
     try {
       if (values.literal(c.active, FLAG) !== true) continue;
       to = values.number(c.value, c.kind === 'angle' ? ANGLE : LENGTH);
-    } catch {
-      return null;
+    } catch (e) {
+      if (e instanceof ValuePause) return null;
+      throw e;
     }
     const from = c.solved;
     if (Math.abs(to - from) <= 1e-9 * Math.max(1, Math.abs(to))) continue;

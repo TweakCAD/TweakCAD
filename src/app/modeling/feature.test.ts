@@ -13,6 +13,14 @@ describe('namesBound', () => {
     expect(namesBound(doc, { part: ids.part, feature: ids.sketch }, 'nothing - 2')).toEqual({
       expr: { text: 'nothing - 2', grammar: 1, refs: {} },
     });
+    // Each name the scope has is bound, whichever the text names first; units stay units.
+    expect(namesBound(doc, { part: ids.part, feature: ids.sketch }, 'nothing + width + 2 mm')).toEqual({
+      expr: { text: 'nothing + width + 2 mm', grammar: 1, refs: { width: { parameter: { id: ids.width } } } },
+    });
+    // Text that does not parse binds nothing, for the write to refuse.
+    expect(namesBound(doc, { part: ids.part, feature: ids.sketch }, 'width +')).toEqual({
+      expr: { text: 'width +', grammar: 1, refs: {} },
+    });
   });
 });
 

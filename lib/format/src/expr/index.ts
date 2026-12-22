@@ -2,6 +2,7 @@ export { ExprError, type ExprErrorKind } from './errors';
 export {
   compileExpression,
   expressionNames,
+  textNames,
   renameInExpression,
   isReservedWord,
   RESERVED_WORDS,

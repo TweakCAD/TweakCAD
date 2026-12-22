@@ -5,7 +5,7 @@
  * on a profile curve (`side`), offset into the region (`inner`) or out of it
  * (`outer`).
  */
-import { JoinType, type ShapeHandle } from 'occt-wasm';
+import { JoinType, OcctError, type ShapeHandle } from 'occt-wasm';
 import { FeaturePause, LENGTH, TEXT, dot, sub, type BuildContext, type Json, type V3 } from './context';
 import { sketchTolerance, type Profile } from './profiles';
 
@@ -31,36 +31,42 @@ export interface SweptFace {
   outer: number;
 }
 
-const area = (ctx: BuildContext, wire: ShapeHandle) => ctx.ev.kernel.getSurfaceArea(ctx.ev.kernel.makeFace(wire));
+/** Whether a closed loop is small enough to vanish when offset `inward` into the area it bounds. */
+function canShrinkAway(ctx: BuildContext, wire: ShapeHandle, inward: number): boolean {
+  const k = ctx.ev.kernel;
+  return k.getSurfaceArea(k.makeFace(wire)) <= k.getLength(wire) * inward;
+}
 
 /**
  * The region grown by `delta` (shrunk when negative): every loop offset by
  * |delta| with sharp corners, the outer loop outwards and the holes inwards
  * for a positive `delta`. Undefined when nothing is left.
+ *
+ * The kernel offsets a closed planar wire out of the area it bounds for a
+ * positive distance and into it for a negative one, whichever way the wire
+ * runs (it orients the wire against the face it bounds first), so the sign
+ * follows from the loop alone. An inward offset the loop cannot hold leaves
+ * no wire: that loop shrinks away. A loop can shrink away only if every point
+ * of it lies within |delta| of its boundary, so its area is at most its length
+ * times |delta|; a larger loop the kernel returns no wire for pauses.
  */
 function grown(ctx: BuildContext, region: ShapeHandle, delta: number): ShapeHandle | undefined {
   const k = ctx.ev.kernel;
   const outer = k.outerWire(region);
   const faces = (wire: ShapeHandle, isOuter: boolean): ShapeHandle[] => {
-    const before = area(ctx, wire);
-    // The sign the kernel takes depends on the wire's orientation; keep the one that moves the loop the right way.
-    const wanted = (isOuter ? 1 : -1) * Math.sign(delta);
-    // A loop can shrink away only if every point of it is within |delta| of its boundary.
-    const vanishes = wanted < 0 && before <= k.getLength(wire) * Math.abs(delta);
-    for (const signed of [Math.abs(delta), -Math.abs(delta)]) {
-      let offset: ShapeHandle;
-      try {
-        offset = k.offsetWire2D(wire, signed, JoinType.Intersection);
-      } catch {
-        continue;
-      }
-      const wires = k.getShapeType(offset) === 'wire' ? [offset] : k.getSubShapes(offset, 'wire');
-      if (wires.length === 0) continue;
-      const total = wires.reduce((s, w) => s + area(ctx, w), 0);
-      if (Math.sign(total - before) === wanted) return wires.map((w) => k.makeFace(w));
+    const signed = (isOuter ? 1 : -1) * delta;
+    let offset: ShapeHandle;
+    try {
+      offset = k.offsetWire2D(wire, signed, JoinType.Intersection);
+    } catch (e) {
+      if (e instanceof OcctError)
+        throw new FeaturePause(`the kernel could not offset a profile loop for the thin wall: ${e.message}`);
+      throw e;
     }
-    if (vanishes) return [];
-    throw new FeaturePause('the kernel could not offset a profile loop for the thin wall');
+    const wires = k.getShapeType(offset) === 'wire' ? [offset] : k.getSubShapes(offset, 'wire');
+    if (wires.length === 0 && (signed > 0 || !canShrinkAway(ctx, wire, -signed)))
+      throw new FeaturePause('the kernel could not offset a profile loop for the thin wall');
+    return wires.map((w) => k.makeFace(w));
   };
   const outside = faces(outer, true);
   if (outside.length === 0) return undefined;

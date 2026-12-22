@@ -10,9 +10,9 @@ import {
   ExprError,
   GRAMMAR,
   ValueEvaluator,
-  compileExpression,
   isPlainObject,
   makeSet,
+  textNames,
   type ExprRef,
   type ExprValue,
   type ValueTarget,
@@ -368,17 +368,16 @@ export function writtenFields(
 export function namesBound(doc: Doc, scope: ExpressionScope, text: string): Json {
   const visible = visibleNames(doc, scope);
   const refs: Record<string, ExprRef> = {};
-  for (let pass = 0; pass < 1000; pass++) {
-    try {
-      compileExpression({ text, grammar: GRAMMAR, refs });
-      break;
-    } catch (e) {
-      if (!(e instanceof ExprError)) throw e;
-      const name = e.kind === 'name' ? /^([A-Za-z_][A-Za-z0-9_]*) is not in refs$/.exec(e.detail)?.[1] : undefined;
-      const ref = name === undefined ? undefined : visible.get(name);
-      if (name === undefined || !ref) break;
-      refs[name] = ref;
-    }
+  let used: string[] = [];
+  try {
+    used = textNames(text);
+  } catch (e) {
+    // Text that does not parse binds nothing; the write refuses it with the parse error.
+    if (!(e instanceof ExprError)) throw e;
+  }
+  for (const name of used) {
+    const ref = visible.get(name);
+    if (ref) refs[name] = ref;
   }
   const evaluator = evaluatorOf(doc);
   const written = evaluator ? withOperandUnits(text, refs, evaluator) : null;

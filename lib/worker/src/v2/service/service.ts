@@ -20,7 +20,7 @@
  * evaluation started is released when an evaluation starts afresh.
  */
 import type { GcsWrapper } from '@salusoft89/planegcs';
-import type { OcctKernel, ShapeHandle } from 'occt-wasm';
+import { OcctError, type OcctKernel, type ShapeHandle } from 'occt-wasm';
 import { onSurface, unheldConstraints, type SurfaceSpec } from './onSurfaces';
 import {
   canonicalize,
@@ -75,7 +75,7 @@ import { deriveSourceOf } from '../deriveRecords';
 import { tangentChain, tangentFaceChain } from './tangentChain';
 import { frameOf, threadAround } from '../places';
 import { lift } from '../profiles';
-import { externalIntersections, externalProjection } from '../sketchExternal';
+import { NoProjectedCurve, externalIntersections, externalProjection } from '../sketchExternal';
 import { QUANTITY, measureOperands, type Operand } from '../builders/measure';
 import { compose, IDENTITY, inverse, matrixOf, type Rigid } from '../rigid';
 import { motionOf } from '../contexts';
@@ -1483,8 +1483,9 @@ export class EvaluationService {
           indices: new Uint32Array(m.indices),
           segments: new Float32Array(segments),
         });
-      } catch {
+      } catch (e) {
         // A body the kernel cannot mesh shows once the document's display does.
+        if (!(e instanceof OcctError)) throw e;
       }
     }
     return out;
@@ -1633,8 +1634,9 @@ export class EvaluationService {
       const face = remap('face');
       const edge = remap('edge');
       if (face && edge) return { shape, byHash: { face, edge } };
-    } catch {
+    } catch (e) {
       // A source the kernel no longer holds is meshed afresh.
+      if (!(e instanceof OcctError)) throw e;
     }
     if (shape !== undefined) k.release(shape);
     return undefined;
@@ -2133,12 +2135,7 @@ export class EvaluationService {
         typeof level?.kind === 'string' && ENTITY_KINDS.has(level.kind as EntityKind)
           ? (level.kind as EntityKind)
           : null;
-      let found: Resolved;
-      try {
-        found = this.resolve(record, before === undefined ? { part: scope.part } : { part: scope.part, before });
-      } catch {
-        found = { outcome: 'gone' };
-      }
+      const found = this.resolve(record, before === undefined ? { part: scope.part } : { part: scope.part, before });
       const entry = found.outcome === 'same' ? this.entries[found.keys[0] as Key] : undefined;
       if (!entry) return { found: false, kind: named, body: null };
       const entity = entry.type === 'model' ? state.get(entry.key) : undefined;
@@ -2200,12 +2197,7 @@ export class EvaluationService {
     const before = ((def.row.timeline as Json[]) ?? []).some((f) => f.id === scope.feature) ? scope.feature : undefined;
     const state = this.stateOf(def, before).state;
     return records.map((record): PickOutline | null => {
-      let found;
-      try {
-        found = resolve(record, state, adapter);
-      } catch {
-        return null;
-      }
+      const found = resolve(record, state, adapter);
       const entity = found.outcome === 'same' && found.entities.length === 1 ? found.entities[0] : undefined;
       if (!entity) return null;
       const handle = adapter.handleOf(entity.key);
@@ -2242,12 +2234,7 @@ export class EvaluationService {
     const def = this.definitionOfPart(scope.part);
     const before = ((def.row.timeline as Json[]) ?? []).some((f) => f.id === scope.feature) ? scope.feature : undefined;
     const state = this.stateOf(def, before).state;
-    let found;
-    try {
-      found = resolve(record, state, adapter);
-    } catch {
-      return [];
-    }
+    const found = resolve(record, state, adapter);
     const start = found.outcome === 'same' && found.entities.length === 1 ? found.entities[0] : undefined;
     if (!start || (start.kind !== 'edge' && start.kind !== 'face')) return [];
     const walk = start.kind === 'edge' ? tangentChain : tangentFaceChain;
@@ -2495,7 +2482,8 @@ export class EvaluationService {
    * A face projected: each edge of its boundary (outer loop and holes, seams
    * left out) projected along the sketch normal, with that edge's key. Edges
    * that project to a point or edge-on to the plane give no curve; a face
-   * none of whose edges gives one pauses.
+   * none of whose edges gives one pauses, and so does a face with an edge
+   * that cannot be projected for any other reason, naming it.
    */
   private projectedFace(entry: Entry & { type: 'model' }, frame: FrameDisplay): ExternalCandidates {
     const { kernel: k, adapter } = this.ev;
@@ -2518,7 +2506,10 @@ export class EvaluationService {
           shapes.push(shape);
           edges.push(this.modelKey(entry.info.scope, edge, state, true));
         } catch (err) {
-          if (!(err instanceof FeaturePause)) throw err;
+          // An edge that projects to no curve is left out; any other edge that cannot be projected pauses the face.
+          if (err instanceof NoProjectedCurve) continue;
+          if (err instanceof FeaturePause) return { pause: `an edge of that face cannot be projected: ${err.message}` };
+          throw err;
         }
       }
     } finally {
@@ -2642,7 +2633,9 @@ export class EvaluationService {
     try {
       try {
         handle = k.fromBREP(brep);
-      } catch {
+      } catch (e) {
+        // Another program's shape this kernel cannot read locates nothing.
+        if (!(e instanceof OcctError)) throw e;
         return indices === 'all' ? [] : indices.map(() => null);
       }
       const all = probe.subShapes(probe.addShape(handle, 'probe'));
@@ -3057,7 +3050,9 @@ export class EvaluationService {
     try {
       handle = k.fromBREP(brep);
       return measuresOf(k, [handle]);
-    } catch {
+    } catch (e) {
+      // Another program's shape this kernel cannot read or measure has no measures.
+      if (!(e instanceof OcctError)) throw e;
       return null;
     } finally {
       if (handle !== undefined) k.release(handle);
