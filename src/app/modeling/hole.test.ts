@@ -6,6 +6,7 @@ import { Editor, seededIds, type Doc, type Json } from '@tweakcad/editor';
 import { standardDocument } from '../../../lib/editor/src/testDocs';
 import { addParameter } from '../parameters';
 import { editTarget, exprText, ValueSlots, type PickedRef } from './feature';
+import { NOTHING_LEFT_OUT, type LeftOut } from './hiddenBodies';
 import {
   buildHole,
   clickEdge,
@@ -267,7 +268,11 @@ describe("a hole's target bodies (Objects To Cut)", () => {
     names: { [id]: { body: id } as Json },
     label,
   });
-  const hidden = [{ reference: { entity: { id: ['h_low'] } }, names: { h_low: { body: 'low' } as Json } }] as never[];
+  const hiddenBodies = [
+    { reference: { entity: { id: ['h_low'] } }, names: { h_low: { body: 'low' } as Json } },
+  ] as never[];
+  const hidden: LeftOut = { hidden: hiddenBodies, asStored: false };
+  const stored: LeftOut = { hidden: hiddenBodies, asStored: true };
   const setup = () => {
     const { doc, ids } = standardDocument();
     const editor = new Editor(doc, { ids: seededIds(5) });
@@ -283,7 +288,7 @@ describe("a hole's target bodies (Objects To Cut)", () => {
 
   it('cuts every body in its way, written as no targets, with none picked and none hidden', () => {
     const { build } = setup();
-    expect(build(formOn(face('top')), undefined, []).inputs.targets).toBeUndefined();
+    expect(build(formOn(face('top')), undefined, NOTHING_LEFT_OUT).inputs.targets).toBeUndefined();
   });
 
   it('leaves out the bodies hidden when the panel opened, with their names, and cuts the ones picked', () => {
@@ -296,27 +301,37 @@ describe("a hole's target bodies (Objects To Cut)", () => {
     expect(readHole(editor.document, ids.part, picked.inputs)?.targets.map((t) => t.reference)).toEqual([
       { entity: { id: ['b_high'] } },
     ]);
-    expect(readHole(editor.document, ids.part, left.inputs)?.leftOut.map((t) => t.reference)).toEqual([
-      { entity: { id: ['h_low'] } },
-    ]);
   });
 
-  it('keeps an edited hole as stored until its list changes: no targets stays none, hidden bodies or not', () => {
+  it('keeps an edited hole as stored until a body is shown or hidden: no targets stays none, hidden bodies or not', () => {
     const { build, editor, ids, target } = setup();
-    const first = build(formOn(face('top')), target, []);
+    const first = build(formOn(face('top')), target, NOTHING_LEFT_OUT);
     const base = first.inputs;
     const read = readHole(editor.document, ids.part, base) as HoleForm;
     expect(read.targets).toEqual([]);
-    expect(build(read, { ...target, base }, hidden, base).inputs.targets).toBeUndefined();
-    // Changed back to every body, the hole leaves out the bodies hidden when the panel opened.
-    expect(build({ ...read, targetsChanged: true }, { ...target, base }, hidden, base).inputs.targets).toEqual({
+    expect(build(read, { ...target, base }, stored, base).inputs.targets).toBeUndefined();
+    // Changed back to every body, it is every body as stored.
+    expect(build({ ...read, targetsChanged: true }, { ...target, base }, stored, base).inputs.targets).toBeUndefined();
+    // A body shown or hidden while the panel is open: the bodies hidden then.
+    expect(build(read, { ...target, base }, hidden, base).inputs.targets).toEqual({
       all: { except: { set: [{ entity: { id: ['h_low'] } }] } },
     });
-    const kept = build({ ...formOn(face('top')), targets: [body('b_high')], targetsChanged: true }, target, []);
+    const kept = build(
+      { ...formOn(face('top')), targets: [body('b_high')], targetsChanged: true },
+      target,
+      NOTHING_LEFT_OUT,
+    );
     const readKept = readHole(editor.document, ids.part, kept.inputs) as HoleForm;
-    expect(build(readKept, { ...target, base: kept.inputs }, hidden, kept.inputs).inputs.targets).toEqual(
+    expect(build(readKept, { ...target, base: kept.inputs }, stored, kept.inputs).inputs.targets).toEqual(
       kept.inputs.targets,
     );
+    // A stored list of bodies emptied falls back to the hidden bodies, which it never stored.
+    expect(
+      build({ ...readKept, targets: [], targetsChanged: true }, { ...target, base: kept.inputs }, stored, kept.inputs)
+        .inputs.targets,
+    ).toEqual({
+      all: { except: { set: [{ entity: { id: ['h_low'] } }] } },
+    });
   });
 });
 

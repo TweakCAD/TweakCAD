@@ -56,7 +56,7 @@ import {
 import { buildCoil, newCoilForm, type CoilSection, type CoilType } from '../app/modeling/coil';
 import { buildDraft, newDraftForm, planePick } from '../app/modeling/draft';
 import { buildHole, MAX_EDGES, newHoleForm, tapDrill, type HoleKind } from '../app/modeling/hole';
-import { hiddenBodiesBefore, leaveHiddenOut } from '../app/modeling/hiddenBodies';
+import { leftOutNow, leaveHiddenOut } from '../app/modeling/hiddenBodies';
 import { buildLoft, newLoftForm } from '../app/modeling/loft';
 import { planarFrame } from '../app/modeling/picks';
 import {
@@ -146,7 +146,7 @@ async function write(
   extra: Json = {},
 ): Promise<Json> {
   if (!built.ok) refused(built);
-  const written = leaveHiddenOut(ctx.services.editor.document, built, await hiddenBodiesBefore(ctx.services, target));
+  const written = leaveHiddenOut(ctx.services.editor.document, target, built, await leftOutNow(ctx.services, target));
   check(writeFeature(ctx.services.editor, target, type, written, baseName));
   return added(ctx, target.feature, { name: target.name, ...extra });
 }
@@ -266,7 +266,7 @@ export async function featureExtrude(ctx: AiContext, args: Args): Promise<Json> 
   const built = buildExtrude(doc, target, form, profiles, values);
   if (!built.ok) throw invalid(`${built.message}${built.field ? ` (${built.field})` : ''}`);
   withTargets(ctx, args, built);
-  const written = leaveHiddenOut(editor.document, built, await hiddenBodiesBefore(ctx.services, target));
+  const written = leaveHiddenOut(editor.document, target, built, await leftOutNow(ctx.services, target));
   check(writeExtrude(editor, target, written, profiles));
   return added(ctx, target.feature, { name: target.name });
 }
@@ -443,8 +443,8 @@ export async function featureHole(ctx: AiContext, args: Args): Promise<Json> {
   if (args.targets !== undefined) form.targets = picks(ctx, args, 'targets', ['body']);
   const target = newTarget(editor, faceEntry.part, 'Hole');
   const r = (v: readonly number[]) => v.map((n) => Math.round(n * 1e6) / 1e6);
-  const hidden = await hiddenBodiesBefore(ctx.services, target);
-  return write(ctx, target, 'core.hole', buildHole(editor.document, target, form, slots(editor), hidden), 'Hole', {
+  const leftOut = await leftOutNow(ctx.services, target);
+  return write(ctx, target, 'core.hole', buildHole(editor.document, target, form, slots(editor), leftOut), 'Hole', {
     frame: { origin: r(frame.origin), x: r(frame.x), y: r(frame.y), normal: r(frame.normal) },
   });
 }

@@ -12,8 +12,7 @@
  * face also writes that frame's origin and x as they are then (the hole's
  * `faceFrame`), so the frame follows the face as it tilts later.
  */
-import { isPlainObject, makeSet } from '@tweakcad/format';
-import type { PickedEntity } from '@tweakcad/worker/src/v2/service/types';
+import { isPlainObject } from '@tweakcad/format';
 import { bindExpression, withDefaultUnit, type Doc, type ExpressionScope, type Json } from '@tweakcad/editor';
 import { ISO_METRIC, threadSize } from '@tweakcad/worker/src/v2/threadTable';
 import {
@@ -40,6 +39,7 @@ import {
 } from './feature';
 import { clearanceText, handOf, writeClearance, writeHand, type ThreadHand } from './thread';
 import { mmVector } from './common';
+import { allBut, NOTHING_LEFT_OUT, type LeftOut } from './hiddenBodies';
 
 export type HoleKind = 'simple' | 'counterbore' | 'countersink';
 
@@ -157,8 +157,6 @@ export interface HoleForm {
   clearance: string;
   /** The bodies picked for the hole to cut (Objects To Cut); none: every body but those hidden. */
   targets: PickedRef[];
-  /** An edited hole's bodies left out (`targets.all.except`), as stored. */
-  leftOut: PickedRef[];
   /** Whether the target list was changed in the panel; until it is, an edited hole keeps its `targets` as stored. */
   targetsChanged: boolean;
 }
@@ -184,7 +182,6 @@ export function newHoleForm(): HoleForm {
     hand: 'right',
     clearance: '0',
     targets: [],
-    leftOut: [],
     targetsChanged: false,
   };
 }
@@ -342,25 +339,24 @@ const LENGTH_VECTOR = { type: 'vector', quantity: 'length' } as const;
 /**
  * The hole's `targets` (appendix A), and the name entries they use: as
  * stored for an edited hole whose list was not changed (absent stays
- * absent); otherwise the bodies picked, or with none every body but those
- * hidden when the panel opened (`hidden`), absent when none was.
+ * absent), or that is back to every body when it stores every body, while
+ * `leftOut.asStored`; otherwise the bodies picked, or with none every body
+ * but those hidden (`hiddenBodies.ts`), absent when none is.
  */
 export function holeTargets(
   form: HoleForm,
   edited: boolean,
   base: unknown,
-  hidden: readonly PickedEntity[],
+  leftOut: LeftOut,
 ): { targets?: Json; names: Json } {
-  if (edited && !form.targetsChanged) {
-    const stored = at(base, 'targets');
-    return stored === undefined ? { names: {} } : { targets: structuredClone(stored as Json), names: {} };
-  }
+  const stored = at(base, 'targets') as Json | undefined;
+  const asStored = () =>
+    stored === undefined ? { names: {} } : { targets: structuredClone(stored), names: {} as Json };
+  if (edited && leftOut.asStored && !form.targetsChanged) return asStored();
   if (form.targets.length > 0) return { targets: targetsInput(form.targets), names: namesOf(form.targets) };
-  if (hidden.length === 0) return { names: {} };
-  return {
-    targets: { all: { except: makeSet(hidden.map((h) => h.reference)) as unknown as Json } },
-    names: Object.assign({}, ...hidden.map((h) => h.names)) as Json,
-  };
+  if (edited && leftOut.asStored && (stored === undefined || 'all' in stored)) return asStored();
+  if (leftOut.hidden.length === 0) return { names: {} };
+  return allBut(leftOut.hidden);
 }
 
 export function buildHole(
@@ -368,7 +364,7 @@ export function buildHole(
   target: FeatureTarget,
   form: HoleForm,
   values: ValueSlots,
-  hidden: readonly PickedEntity[] = [],
+  leftOut: LeftOut = NOTHING_LEFT_OUT,
 ): Built {
   if (!form.face && !form.keptPlacement) return needsPick('Pick a face to drill', 'face');
   if (form.positions.length === 0) return needsPick('Click on the face where the hole goes', 'positions');
@@ -522,7 +518,7 @@ export function buildHole(
     );
     if (failed) return failed;
   } else inputs.thread = { none: {} };
-  const cut = holeTargets(form, target.base !== undefined, target.base, hidden);
+  const cut = holeTargets(form, target.base !== undefined, target.base, leftOut);
   if (cut.targets !== undefined) inputs.targets = cut.targets;
   return { ok: true, inputs, names: { ...namesOf([form.face, ...edges]), ...cut.names } };
 }
@@ -586,6 +582,5 @@ export function readHole(doc: Doc, _part: string, inputs: Json): HoleForm | null
   }
   const targets = inputs.targets as Json | undefined;
   if (targets && 'bodies' in targets) form.targets = picksOf(targets.bodies, 'Body');
-  else if (targets && 'all' in targets) form.leftOut = picksOf(at(targets, 'all', 'except'), 'Body');
   return form;
 }

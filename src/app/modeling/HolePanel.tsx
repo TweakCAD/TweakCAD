@@ -635,9 +635,7 @@ export function HolePanel(props: PanelProps) {
       )}
       <TargetBodies
         targets={form.targets}
-        leftOut={
-          panel.target.base !== undefined && !form.targetsChanged ? form.leftOut.map((b) => b.label) : panel.leftOut
-        }
+        leftOut={panel.leftOut}
         armed={armed === 'targets'}
         onArm={() => setArmed('targets')}
         onChange={(targets) => set({ targets, targetsChanged: true })}
