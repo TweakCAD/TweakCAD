@@ -17,7 +17,7 @@
  * x, then y, in the sketch frame (9.7's writing order), circles, ellipses and
  * their arcs counter-clockwise, an open B-spline from its smaller end and a
  * closed one counter-clockwise. A row that cannot be built (its external
- * link broken) pauses its sketch.
+ * link broken) is left out and named, and its sketch pauses (`sketch.ts`).
  *
  * An `intersect` or `silhouette` row follows its curve by `along`: the names
  * of the faces the curve lies on and of those at its ends, so a parameter
@@ -569,13 +569,27 @@ function selected(row: Json, shapes: CurveShape[]): CurveShape {
   return chosen.shape;
 }
 
-/** Every external row of a sketch, built in the sketch frame; a row that cannot be built pauses the sketch. */
-export function buildExternals(ctx: BuildContext, frame: Frame): ExternalCurve[] {
+/** An external row that could not be built: its id, its name as the sketch browser gives it, and why. */
+export interface BrokenExternal {
+  id: string;
+  name: string;
+  message: string;
+}
+
+/**
+ * Every external row of a sketch, built in the sketch frame, and the rows
+ * that cannot be built. A row is named as the sketch browser names it:
+ * "Projected curve" and its place among the sketch's external rows.
+ */
+export function buildExternals(ctx: BuildContext, frame: Frame): { built: ExternalCurve[]; broken: BrokenExternal[] } {
   const { values } = ctx.ev;
   const out: ExternalCurve[] = [];
+  const broken: BrokenExternal[] = [];
+  let number = 0;
   for (const row of ctx.inputs.curves as Json[]) {
     if (row.kind !== 'external') continue;
     const id = row.id as string;
+    number++;
     try {
       const mode = values.literal(row.mode, {
         type: 'choice',
@@ -595,9 +609,9 @@ export function buildExternals(ctx: BuildContext, frame: Frame): ExternalCurve[]
       const bounds = values.literal(row.defining, FLAG) === true && values.literal(row.construction, FLAG) !== true;
       out.push({ id, shape, bounds });
     } catch (e) {
-      if (e instanceof FeaturePause) throw new FeaturePause(`external curve ${id}: ${e.message}`);
-      throw e;
+      if (!(e instanceof FeaturePause)) throw e;
+      broken.push({ id, name: `Projected curve ${number}`, message: e.message });
     }
   }
-  return out;
+  return { built: out, broken };
 }

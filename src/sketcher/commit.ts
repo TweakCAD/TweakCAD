@@ -22,6 +22,8 @@ export interface SketchCommitTarget {
   stored: Json;
   /** External curves as the display built them, held in the solve. */
   externals?: readonly ExternalShape[];
+  /** External rows that did not build: the constraints naming them are left out of the solve. */
+  unresolved?: ReadonlySet<string>;
   /**
    * The glyph contours of the sketch's text for a solved state, or null when
    * they cannot be laid out (the solved sketch is then left out, and regions
@@ -45,11 +47,12 @@ const same = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Mat
 export function planSketchCommit(target: SketchCommitTarget, change: Change): PlannedSketchCommit {
   const { doc, gcs, stored } = target;
   const externals = target.externals ?? [];
+  const unresolved = target.unresolved ?? new Set<string>();
   const known = new Set(table(stored, 'constraints').map((c) => c.id as string));
   const collapsedBefore = new Set(collapsedCurves(stored, new WorkingValues(doc)));
   // A sketch a value change already folded (a parameter edited elsewhere) stays editable.
   const foldedBefore = () => {
-    const before = solveInputs(gcs, new WorkingValues(doc), stored, externals);
+    const before = solveInputs(gcs, new WorkingValues(doc), stored, externals, { unresolved });
     return before.ok && before.folded;
   };
   let attempt = change;
@@ -72,7 +75,7 @@ export function planSketchCommit(target: SketchCommitTarget, change: Change): Pl
     const keepSizes = new Set(
       (attempt.add?.constraints ?? []).length > 0 ? table(stored, 'curves').map((c) => c.id as string) : [],
     );
-    const solved = solveInputs(gcs, values, next, externals, { keepSizes });
+    const solved = solveInputs(gcs, values, next, externals, { keepSizes, unresolved });
     const optional = attempt.optional ?? new Set<string>();
     const added = (attempt.add?.constraints ?? []).map((c) => c.id as string).filter((id) => !known.has(id));
     const redundant = solved.ok ? new Set(solved.redundant.map((id) => id.split(':')[0] as string)) : new Set<string>();

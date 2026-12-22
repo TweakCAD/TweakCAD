@@ -537,6 +537,25 @@ export interface SolveOptions {
    * a circle's or arc's radius to the pointer's distance from its centre.
    */
   pull?: SolvePull;
+  /**
+   * External rows that did not build (their source is gone or ambiguous):
+   * the constraints naming them are left out of the solve, so an editor can
+   * work on the rest of the sketch until those rows are deleted or projected
+   * again. The rows themselves are not changed.
+   */
+  unresolved?: ReadonlySet<string>;
+}
+
+/** `inputs` without the constraints that name an external row in `unresolved`. */
+function withoutUnresolved(inputs: Json, unresolved: ReadonlySet<string> | undefined): Json {
+  if (!unresolved || unresolved.size === 0) return inputs;
+  const names = (v: unknown): boolean =>
+    typeof v === 'string'
+      ? unresolved.has(v)
+      : Array.isArray(v)
+        ? v.some(names)
+        : v !== null && typeof v === 'object' && Object.values(v).some(names);
+  return { ...inputs, constraints: (inputs.constraints as Json[]).filter((c) => !names(c)) };
 }
 
 /** Positions for points and radii for round curves, by row id, that a solve pulls toward. */
@@ -554,6 +573,7 @@ export function solveSketchPositions(
   externals: readonly ExternalCurve[] = [],
   options: SolveOptions = {},
 ): SolvedPositions {
+  inputs = withoutUnresolved(inputs, options.unresolved);
   const moved = solverSystemSize(inputs) > MAX_SOLVER_SYSTEM_SIZE ? [] : movedDimensions(inputs, values);
   if (!moved || moved.length === 0) return solveAt(inputs, values, gcs, externals, new Map(), options);
   // A signed dimension passing through zero turns what it measures round on purpose.

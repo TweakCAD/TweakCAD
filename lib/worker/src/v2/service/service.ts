@@ -135,6 +135,7 @@ import type {
   ResolveScope,
   Scope,
   ShapeMeasures,
+  PausedSketchDisplay,
   SketchDisplay,
   Style,
   ThreadAt,
@@ -1294,6 +1295,12 @@ export class EvaluationService {
     const sketches: SketchDisplay[] = [...def.shown.sketches].map(([feature, sketch]) =>
       this.sketchDisplay(def, feature, sketch),
     );
+    const pausedSketches: PausedSketchDisplay[] = [...def.shown.pausedSketches].map(([feature, p]) => ({
+      feature,
+      frame: frameOut(p.frame),
+      externals: p.externals.map((e) => ({ ...e })),
+      broken: p.broken.map((b) => ({ ...b })),
+    }));
     const construction: ConstructionDisplay[] = [...def.shown.construction].map(([id, output]) => {
       const feature = ((this.ev.names.get(output.ladder[0] as string) as Json | undefined)?.feature as Json | undefined)
         ?.id as string | undefined;
@@ -1317,6 +1324,7 @@ export class EvaluationService {
       ...(jointOrigins.length > 0 ? { jointOrigins } : {}),
       bodies,
       sketches,
+      pausedSketches,
       construction,
       threads: this.threadsDisplay(def, scope),
     };

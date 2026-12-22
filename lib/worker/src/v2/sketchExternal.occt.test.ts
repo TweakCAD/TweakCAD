@@ -194,16 +194,40 @@ describe('projected model edges', () => {
     });
   });
 
-  it('pauses the sketch, naming the row, when the projected edge is gone, and what is built on it', () => {
+  it('pauses the sketch, naming the curve as the sketch browser does, when the projected edge is gone, and what is built on it', () => {
     const edge = rightEdge();
     const { d, sketch } = bossed(WIDTH, edge);
     const doc = d.document();
-    const timeline = ((doc.parts as Json[])[0] as Json).timeline as Json[];
+    const part = (doc.parts as Json[])[0] as Json;
+    const timeline = part.timeline as Json[];
     // Suppressing the plate's extrude takes the edge away.
     (((timeline[1] as Json).suppressed as Json).def as Json).expr = { text: 'true', grammar: 1, refs: {} };
     const ev = evaluate(doc);
     expect(ev.pauses.map((p) => p.feature)).toEqual([sketch, timeline[3]!.id]);
-    expect(ev.pauses[0]!.message).toMatch(/^external curve crv_\w+: the source is gone/);
+    expect(ev.pauses[0]!.message).toBe('Projected curve 1: the source is gone');
+    // Its plane resolved, so it keeps what an editor needs to open it: the frame and the row that does not resolve.
+    const ext = ((timeline[2] as Json).inputs as Json).curves as Json[];
+    const paused = ev.parts.get(part.id as string)!.pausedSketches.get(sketch)!;
+    expect(paused.frame.normal).toEqual([0, 0, 1]);
+    expect(paused.externals).toEqual([]);
+    expect(paused.broken).toEqual([{ id: ext.find((c) => c.kind === 'external')!.id, message: 'the source is gone' }]);
+    expect(ev.parts.get(part.id as string)!.sketches.has(sketch)).toBe(false);
+  });
+
+  it('keeps the frame and the built projected curves of a sketch that does not solve, for an editor to open it', () => {
+    const { d, sketch } = bossed(WIDTH, rightEdge());
+    const doc = d.document();
+    const part = (doc.parts as Json[])[0] as Json;
+    const inputs = (part.timeline as Json[]).find((f) => f.id === sketch)!.inputs as Json;
+    // A second width beside the 6 mm one: the dimensions disagree.
+    const width = (inputs.constraints as Json[]).find((k) => k.kind === 'distanceX')!;
+    (inputs.constraints as Json[]).push({ ...width, id: d.id('con'), active: d.val('true'), value: d.val('7 mm') });
+    const ev = evaluate(doc);
+    expect(ev.pauses[0]?.feature).toBe(sketch);
+    const paused = ev.parts.get(part.id as string)!.pausedSketches.get(sketch)!;
+    expect(paused.frame.origin[2]).toBeCloseTo(5, 9);
+    expect(paused.externals.map((e) => e.shape.kind)).toEqual(['line']);
+    expect(paused.broken).toEqual([]);
   });
 
   /** A pocket bounded by the projected edge itself: a defining external curve closes a U of drawn lines. */

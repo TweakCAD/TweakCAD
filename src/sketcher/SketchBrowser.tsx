@@ -209,7 +209,9 @@ function Row({
         ...styles.row,
         ...(selected ? styles.rowSelected : {}),
         ...(row.active === false ? styles.rowInactive : {}),
+        ...(row.unresolved !== undefined ? styles.rowUnresolved : {}),
       }}
+      title={row.unresolved}
       onMouseEnter={() => session.highlight(row.id)}
       onClick={(e) => session.select([row.id], e.shiftKey)}
       onKeyDown={(e) => {
@@ -342,6 +344,7 @@ const styles: Record<string, CSSProperties> = {
   },
   rowSelected: { background: T.warningSoft, borderColor: T.warning },
   rowInactive: { opacity: 0.5 },
+  rowUnresolved: { color: T.danger },
   rowIcon: {
     display: 'inline-flex',
     alignItems: 'center',

@@ -99,6 +99,7 @@ function definitionOf(index: number, part: string, bodies: readonly EarlyBody[])
       },
     })),
     sketches: [],
+    pausedSketches: [],
     construction: [],
     threads: [],
   };

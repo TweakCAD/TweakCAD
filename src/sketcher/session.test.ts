@@ -780,6 +780,87 @@ describe('external curves moving', () => {
   });
 });
 
+describe('a projected curve that does not resolve', () => {
+  /** A sketch projecting two model edges, a circle 6 from the second: evaluation could not find the second's source. */
+  function lostProjection() {
+    const made = sketchDocument();
+    const sketch = ((made.doc.parts as Json[])[0]?.timeline as Json[]).find((f) => f.id === made.feature) as Json;
+    const inputs = sketch.inputs as Json;
+    const external = (name: string) => ({
+      id: made.t.id('crv'),
+      kind: 'external',
+      construction: made.t.flag(false),
+      origin: { drawn: {} },
+      source: { standard: { name } },
+      defining: made.t.flag(true),
+      mode: made.t.val('"project"'),
+    });
+    const [kept, lost] = [external('x'), external('y')];
+    const centre = { id: made.t.id('pt'), x: 6, y: 10 };
+    const circle = {
+      id: made.t.id('crv'),
+      kind: 'circle',
+      construction: made.t.flag(false),
+      origin: { drawn: {} },
+      center: centre.id,
+      radius: 2,
+    };
+    const distance = {
+      id: made.t.id('con'),
+      kind: 'distance',
+      active: made.t.flag(true),
+      a: { point: { id: centre.id } },
+      b: { external: { id: lost.id } },
+      value: made.t.val('6 mm'),
+      solved: 6,
+      label: { auto: {} },
+    };
+    (inputs.points as Json[]).push(centre);
+    (inputs.curves as Json[]).push(kept, lost, circle);
+    (inputs.constraints as Json[]).push(distance);
+    const t = openTestSession(gcs, made.doc, made.part, made.feature);
+    t.session.setExternals(
+      [{ id: kept.id, shape: { kind: 'line', start: [0, 0], end: [40, 0] }, bounds: true }],
+      [{ id: lost.id, message: 'the source is ambiguous' }],
+    );
+    return { t, lost: lost.id, distance: distance.id };
+  }
+
+  it('marks the curve and what names it, names it as the browser does, and keeps the rest of the sketch editable', () => {
+    const { t, lost, distance } = lostProjection();
+    expect(t.session.getState().message).toBe('Projected curve 2: the source is ambiguous');
+    const rows = t.session.browse();
+    expect(rows.geometry.find((r) => r.id === lost)).toMatchObject({
+      label: 'Projected curve 2',
+      unresolved: 'the source is ambiguous',
+    });
+    expect(rows.constraints.find((r) => r.id === distance)?.unresolved).toBe(
+      'Projected curve 2 does not resolve: the source is ambiguous',
+    );
+    // The rest solves without the dimension that names it, and takes new curves.
+    expect(t.session.getState().dof).not.toBeNull();
+    t.session.setTool('line');
+    t.click(20, 20);
+    t.click(30, 25);
+    t.key('Escape');
+    const inputs = t.inputs();
+    expect(rowsOf(inputs, 'curves').filter((c) => c.kind === 'line')).toHaveLength(1);
+    // The dimension stays in the document, as stored.
+    expect(rowsOf(inputs, 'constraints').find((c) => c.id === distance)).toMatchObject({ solved: 6 });
+    expect(readsClean(t.editor)).toBe(true);
+  });
+
+  it('goes quiet once the curve is deleted', () => {
+    const { t, lost, distance } = lostProjection();
+    expect(t.session.deleteRows([lost]).ok).toBe(true);
+    const inputs = t.inputs();
+    expect(rowsOf(inputs, 'curves').some((c) => c.id === lost)).toBe(false);
+    expect(rowsOf(inputs, 'constraints').some((c) => c.id === distance)).toBe(false);
+    expect(t.session.getState().message).toBeNull();
+    expect(t.session.browse().geometry.some((r) => r.unresolved !== undefined)).toBe(false);
+  });
+});
+
 describe('the banner', () => {
   it('drops a Project refusal when another tool is chosen', () => {
     const t = openTestSession(gcs);

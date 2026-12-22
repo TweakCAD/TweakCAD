@@ -41,12 +41,23 @@ export function createSessionStore(): SessionStore {
   return createStore(() => ({ session: null as SketchSession | null }));
 }
 
-/** The external curves the shown display built for a sketch. */
-function shownExternals(services: AppServices, part: string, feature: string): ExternalShape[] {
+/**
+ * The external curves the shown display built for a sketch, and, for a
+ * sketch that paused after its plane resolved, the external rows it could
+ * not build.
+ */
+function shownExternals(
+  services: AppServices,
+  part: string,
+  feature: string,
+): { externals: ExternalShape[]; unresolved: { id: string; message: string }[] } {
   const display = services.display.getState().display;
   const index = display?.parts[part];
   const definition = index === undefined ? undefined : display?.definitions[index];
-  return definition?.sketches.find((s) => s.feature === feature)?.externals ?? [];
+  const built = definition?.sketches.find((s) => s.feature === feature);
+  if (built) return { externals: built.externals, unresolved: [] };
+  const paused = definition?.pausedSketches.find((s) => s.feature === feature);
+  return { externals: paused?.externals ?? [], unresolved: paused?.broken ?? [] };
 }
 
 /**
@@ -121,7 +132,9 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
       }
       if (cancelled) return;
       if (!frame)
-        return leave('This sketch is not shown, so it cannot be edited: it is past the rollback or does not build.');
+        return leave(
+          'This sketch is not shown, so it cannot be edited: it is suppressed, past the rollback, or its plane does not resolve.',
+        );
       const s = await openSketchSession(
         {
           editor,
@@ -133,7 +146,7 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
           scene: () => sketchScene(viewport.getLook()),
           onSceneChange: (listener) => viewport.onLookChange(listener),
         },
-        { externals: shownExternals(services, part, feature) },
+        shownExternals(services, part, feature),
       );
       if (cancelled) {
         s.dispose();
@@ -170,8 +183,10 @@ export function SketchMode({ services, mode, viewport, sessions }: SketchSlotPro
   useEffect(() => {
     if (!session) return;
     return services.display.subscribe((state, prev) => {
-      if (state.display !== prev.display && !state.preview)
-        session.setExternals(shownExternals(services, part, feature));
+      if (state.display !== prev.display && !state.preview) {
+        const { externals, unresolved } = shownExternals(services, part, feature);
+        session.setExternals(externals, unresolved);
+      }
     });
   }, [session, services, part, feature]);
 

@@ -519,6 +519,7 @@ export function emptyPart(): PartResult {
     state: NamedState.empty(),
     shapes: new Map(),
     sketches: new Map(),
+    pausedSketches: new Map(),
     construction: new Map(),
     tools: new Map(),
     threads: new Map(),

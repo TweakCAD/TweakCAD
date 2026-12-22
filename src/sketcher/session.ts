@@ -248,6 +248,11 @@ export interface BrowsedRow {
   construction: boolean;
   /** For a constraint: whether it is active. */
   active?: boolean;
+  /**
+   * Why the row does not resolve: a projected curve whose source evaluation
+   * could not find, or a constraint naming one (left out of the solve).
+   */
+  unresolved?: string;
 }
 
 /** What the sketch browser calls each kind of row. */
@@ -378,6 +383,8 @@ export interface SketchSessionState {
 export interface SketchSessionOptions {
   /** External curves as evaluation built them, so the solve can hold them. */
   externals?: readonly ExternalShape[];
+  /** External rows evaluation could not build (their source is gone or ambiguous), with why. */
+  unresolved?: readonly { id: string; message: string }[];
 }
 
 /** What the session asks of the shell for tools that leave the sketch plane's rows. */
@@ -450,6 +457,12 @@ export class SketchSession {
   private readonly editor: Editor;
   private readonly gcs: GcsWrapper;
   private externals: readonly ExternalShape[];
+  /**
+   * External rows evaluation could not build, by id, with why: marked in the
+   * sketch browser, and the constraints naming them left out of the solve,
+   * until they are deleted or projected again.
+   */
+  private unresolved: ReadonlyMap<string, string> = new Map();
   /** The shell's handlers for the text tool. */
   events: SketchSessionEvents = {};
   private settings: ToolSettings = { sides: 6, offset: 5, offset2: 5, offsetDirection: 'one', fillet: 5 };
@@ -523,7 +536,7 @@ export class SketchSession {
   };
   /** What the banner says: the last refusal, or why the sketch as stored does not solve. */
   private message: string | null = null;
-  /** Why the sketch as stored does not solve; null when it solves. */
+  /** Why the sketch as stored does not solve, or which of its projected curves do not resolve; null when neither. */
   private unsolved: string | null = null;
   private dof: number | null = null;
   private crossing = false;
@@ -542,6 +555,7 @@ export class SketchSession {
     this.editor = host.editor;
     this.gcs = gcs;
     this.externals = options.externals ?? [];
+    this.unresolved = new Map((options.unresolved ?? []).map((u) => [u.id, u.message]));
     this.make = new RowMaker((kind) => this.editor.newId(kind));
     this.drawing = new SketchDrawing(host.group, host.frame);
     this.doc = this.editor.document;
@@ -830,12 +844,14 @@ export class SketchSession {
       if (shape?.kind === 'line') sub = `${formatNumber(near(shape.start, shape.end))} mm`;
       else if (shape?.kind === 'circle' || shape?.kind === 'arc')
         sub = `R ${formatNumber(this.geometry.radius(c.id) ?? 0)} mm`;
+      const unresolved = this.unresolvedIds().has(c.id) ? this.unresolved.get(c.id) : undefined;
       geometry.push({
         id: c.id,
         kind,
         label: `${KIND_TITLES[kind] ?? kind} ${numbered(kind)}`,
-        sub,
+        sub: unresolved ?? sub,
         construction: c.construction,
+        ...(unresolved !== undefined ? { unresolved } : {}),
       });
     }
     for (const t of table(this.stored, 'text')) {
@@ -849,6 +865,13 @@ export class SketchSession {
       });
     }
     const names = new Map(geometry.map((r) => [r.id, r.label]));
+    const lost = geometry.filter((r) => r.unresolved !== undefined);
+    // A constraint naming a projected curve that does not resolve is left out of the solve until it is repaired.
+    const unresolvedOf = (c: Json): { unresolved?: string } => {
+      const text = JSON.stringify(c);
+      const curve = lost.find((r) => text.includes(`"${r.id}"`));
+      return curve ? { unresolved: `${curve.label} does not resolve: ${curve.unresolved ?? ''}` } : {};
+    };
     const operandName = (v: unknown): string | null => {
       const standard = standardOf(v);
       if (standard) return STANDARD_TITLES[standard];
@@ -900,6 +923,7 @@ export class SketchSession {
         sub,
         construction: false,
         active: flagOn(this.values, c.active),
+        ...unresolvedOf(c),
       });
     }
     return { geometry, constraints };
@@ -1015,8 +1039,12 @@ export class SketchSession {
     return this.geometry;
   }
 
-  /** The external curves' shapes as evaluation built them, when a new evaluation shows the sketch. */
-  setExternals(given: readonly ExternalShape[]): void {
+  /** The external curves' shapes as evaluation built them, and the rows it could not build, when a new evaluation shows the sketch. */
+  setExternals(given: readonly ExternalShape[], unresolved: readonly { id: string; message: string }[] = []): void {
+    const next = new Map(unresolved.map((u) => [u.id, u.message]));
+    const sameUnresolved =
+      next.size === this.unresolved.size && [...next].every(([id, m]) => this.unresolved.get(id) === m);
+    if (!sameUnresolved) this.unresolved = next;
     // Curves added since keep the shapes they were added with until an evaluation builds them.
     const ids = new Set(given.map((e) => e.id));
     const live = new Set(table(this.stored, 'curves').map((c) => c.id as string));
@@ -1024,9 +1052,21 @@ export class SketchSession {
     const same =
       externals.length === this.externals.length &&
       externals.every((e, i) => JSON.stringify(e) === JSON.stringify(this.externals[i]));
-    if (same) return;
+    if (same && sameUnresolved) return;
     this.externals = externals;
     this.reload(true);
+  }
+
+  /** The projected curves that do not resolve, named as the sketch browser names them, with why; null when none. */
+  private unresolvedText(): string | null {
+    const lost = this.browse().geometry.filter((r) => r.unresolved !== undefined);
+    return lost.length === 0 ? null : lost.map((r) => `${r.label}: ${r.unresolved ?? ''}`).join('; ');
+  }
+
+  /** The external rows evaluation could not build that the sketch still has. */
+  private unresolvedIds(): ReadonlySet<string> {
+    const live = new Set(table(this.stored, 'curves').map((c) => c.id as string));
+    return new Set([...this.unresolved.keys()].filter((id) => live.has(id)));
   }
 
   /** Shows why something the shell tried for the session's tool did not happen. */
@@ -1476,7 +1516,7 @@ export class SketchSession {
     if (this.textEditing && !table(inputs, 'text').some((t) => t.id === this.textEditing)) this.stopEditingText();
     if (!this.committing && (this.toolState.kind === 'drag' || this.toolState.kind === 'press'))
       this.toolState = { kind: 'idle' };
-    const solved = solveInputs(this.gcs, this.values, inputs, this.externals);
+    const solved = solveInputs(this.gcs, this.values, inputs, this.externals, { unresolved: this.unresolvedIds() });
     this.base = solved.ok ? solved.inputs : inputs;
     this.working = this.base;
     this.geometry = this.geometryOf(this.base);
@@ -1492,7 +1532,7 @@ export class SketchSession {
     this.baseDof = this.dof;
     this.crossing = arrangementOf(this.base, this.values).crossings > 0;
     // An outside change (undo, redo, another panel) replaces the last refusal; a sketch that no longer solves says why.
-    this.unsolved = solved.ok ? null : solved.message;
+    this.unsolved = solved.ok ? this.unresolvedText() : solved.message;
     if (!this.committing) this.message = this.unsolved;
     this.changed();
   }
@@ -1564,6 +1604,7 @@ export class SketchSession {
         feature: this.host.feature,
         stored: this.stored,
         externals: this.externals,
+        unresolved: this.unresolvedIds(),
         glyphs: (inputs, values) => this.textCurves(inputs, values),
       },
       change,
@@ -1805,7 +1846,10 @@ export class SketchSession {
       }
       pull = { points: ends, radii: new Map([[s.drag.curve, radius]]) };
     }
-    const solved = solveInputs(this.gcs, this.values, this.working, this.externals, { pull });
+    const solved = solveInputs(this.gcs, this.values, this.working, this.externals, {
+      pull,
+      unresolved: this.unresolvedIds(),
+    });
     if (solved.ok) {
       this.working = solved.inputs;
       this.geometry = this.geometryOf(this.working);
