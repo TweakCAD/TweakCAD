@@ -45,6 +45,27 @@ export interface WorkingCopyRecord {
    * it since. Absent in records written before it was kept: taken as 0.
    */
   revision?: number;
+  /**
+   * On a cloud project's record, where its text stands against the cloud.
+   * Absent on other records, and on records written before it was kept:
+   * the cloud is taken to hold the text.
+   */
+  cloud?: CloudMark;
+}
+
+/** Where a cloud project's record stands against the cloud. */
+export interface CloudMark {
+  /** The etag of the project's live document the text builds on: what the next save of it says it replaces. */
+  etag: string | null;
+  /** Whether the cloud holds the text: the write of it reached the cloud. */
+  holds: boolean;
+}
+
+/** Whether `record` holds work its cloud project does not have, because its last write did not reach the cloud. */
+export function aheadOfCloud(
+  record: WorkingCopyRecord | undefined,
+): record is WorkingCopyRecord & { cloud: CloudMark } {
+  return record?.cloud?.holds === false;
 }
 
 /** The revision of `record` as a write is checked against it, or null for no record. */

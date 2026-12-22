@@ -677,15 +677,26 @@ export function AppShell(props: AppShellProps) {
       <ConflictBanner
         autosave={services.autosave}
         session={services.session}
-        mayReplace={() =>
-          confirm({
-            title: 'Open the other version?',
-            message:
-              'The changes made in this tab since it last saved are dropped. Keep this as a copy instead to keep them.',
-            confirmLabel: 'Open the other version',
-            cancelLabel: 'Back',
-            tone: 'danger',
-          })
+        mayReplace={(elsewhere) =>
+          confirm(
+            elsewhere === 'tab'
+              ? {
+                  title: 'Open the other version?',
+                  message:
+                    'The changes made in this tab since it last saved are dropped. Keep this as a copy instead to keep them.',
+                  confirmLabel: 'Open the other version',
+                  cancelLabel: 'Back',
+                  tone: 'danger',
+                }
+              : {
+                  title: 'Open the current version?',
+                  message:
+                    'The changes the cloud refused from this tab are dropped. Keep this as a copy instead to keep them.',
+                  confirmLabel: 'Open the current version',
+                  cancelLabel: 'Back',
+                  tone: 'danger',
+                },
+          )
         }
       />
       <div style={styles.main}>

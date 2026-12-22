@@ -16,12 +16,12 @@
  *   new document, with a notice either way.
  * Everything else goes through the working copy (`bootDocument`).
  */
-import type { IdGenerator } from '@tweakcad/editor';
+import { loadDocument, type IdGenerator } from '@tweakcad/editor';
 import { decideBoot } from '../../storage/bootIntent.ts';
 import { newDocument } from '../document';
 import { CloudDocumentError, plainMessage, type CloudProjects } from './cloud';
 import { bootDocument, cloudCopy, freshBoot, missingFilesNotice, type BootResult } from './session';
-import { cloudRecordId, revisionOf, type WorkingCopyStore } from './workingCopy';
+import { aheadOfCloud, cloudRecordId, revisionOf, type WorkingCopyStore } from './workingCopy';
 
 export type BootOutcome =
   | { kind: 'document'; boot: BootResult }
@@ -87,10 +87,28 @@ export async function resolveBoot(o: ResolveBootOptions): Promise<BootOutcome> {
     };
   }
 
+  // This browser's copy is written next to the project: a write checks it against the revision read here, before the project is.
+  const kept = await o.workingCopy.get(cloudRecordId(projectId)).catch(() => undefined);
+  if (aheadOfCloud(kept)) {
+    // Work the cloud has not got is in this copy only: it opens, and its next save is a change to the version it builds on.
+    const loaded = loadDocument(kept.text);
+    if (!loaded.ok) return { kind: 'load-failed', message: loaded.message };
+    o.cloud.resume(projectId, kept.cloud.etag);
+    const name = kept.storage.kind === 'cloud' ? kept.storage.name : kept.name;
+    return {
+      kind: 'document',
+      boot: {
+        doc: loaded.document,
+        localId: kept.id,
+        revision: revisionOf(kept),
+        storage: { kind: 'cloud', projectId, name },
+        session: { kind: 'cloud', projectId, name },
+        unsent: true,
+      },
+    };
+  }
   try {
     const opened = await o.cloud.open(projectId);
-    // This browser's copy is written next to the project: a write checks it against the revision read here.
-    const kept = await o.workingCopy.get(cloudRecordId(projectId)).catch(() => undefined);
     return {
       kind: 'document',
       boot: {

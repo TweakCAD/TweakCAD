@@ -255,6 +255,7 @@ export async function bootApp(o: BootAppOptions): Promise<BootedApp> {
     boot.revision,
   );
   cleanups.push(autosave.attach());
+  if (boot.unsent) autosave.changed(true);
   if (tabs) cleanups.push(tabs.attach(autosave));
 
   const session = new DocumentSession({

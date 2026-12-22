@@ -17,7 +17,13 @@
  * change to write, and a write still pending writes the live document held.
  */
 import { saveDocument, type Doc, type Editor } from '@tweakcad/editor';
-import { revisionOf, type StorageSnapshot, type WorkingCopyRecord, type WorkingCopyStore } from './workingCopy';
+import {
+  revisionOf,
+  type CloudMark,
+  type StorageSnapshot,
+  type WorkingCopyRecord,
+  type WorkingCopyStore,
+} from './workingCopy';
 
 export type AutosaveStatus =
   | { kind: 'idle' }
@@ -40,7 +46,9 @@ export type AutosaveStatus =
 
 /** Where a cloud project's live document is written. */
 export interface CloudWriter {
-  save(projectId: string, doc: Doc): Promise<unknown>;
+  save(projectId: string, doc: Doc): Promise<{ etag: string }>;
+  /** The etag of the project's live document as this tab last read or wrote it: what its next save says it replaces. */
+  etagOf(projectId: string): string | null;
 }
 
 export interface AutosaveOptions {
@@ -85,6 +93,10 @@ export class Autosave {
   private recorded: string | null = null;
   /** Whether another tab wrote the record since this one: nothing is written until the document is replaced (`reset`). */
   private stale = false;
+  /** Where the record stands against the cloud, as this session last wrote it. */
+  private mark: CloudMark | null = null;
+  /** The text last written to the record, and the document it is of. */
+  private written: { doc: Doc; text: string } | null = null;
 
   constructor(
     private readonly editor: Editor,
@@ -159,6 +171,7 @@ export class Autosave {
     this.sent = 0;
     this.edited = false;
     this.recorded = null;
+    this.mark = null;
     this.skipReplace = !keep;
     this.setStatus({ kind: 'idle' });
   }
@@ -301,11 +314,18 @@ export class Autosave {
     }
     const doc = this.editor.store.liveDocument;
     const edits = this.edits;
-    if (!(await this.writeRecord())) return;
     const project = this.cloudProject;
-    if (project !== null && this.options.cloud) {
+    const cloud = project !== null ? this.options.cloud : null;
+    // Until the cloud takes it, the record says it holds work the cloud lacks, and which version that work builds on.
+    if (
+      !(await this.writeRecord(cloud && project !== null ? { etag: cloud.etagOf(project), holds: false } : undefined))
+    )
+      return;
+    if (cloud && project !== null) {
       try {
-        await this.options.cloud.save(project, doc);
+        const { etag } = await cloud.save(project, doc);
+        if (!this.dirty && this.editor.store.liveDocument === doc && !(await this.writeRecord({ etag, holds: true })))
+          return;
       } catch (e) {
         if (this.options.isConflict?.(e)) {
           this.setStatus({ kind: 'conflict', elsewhere: 'cloud', message: e instanceof Error ? e.message : String(e) });
@@ -335,21 +355,28 @@ export class Autosave {
    * false, with the error shown, when that fails, and with this tab stopped
    * when another tab wrote the record since this one read or wrote it.
    */
-  private async writeRecord(): Promise<boolean> {
+  private async writeRecord(mark?: CloudMark): Promise<boolean> {
     const id = this.localId;
     if (id === null) return false;
     const doc = this.editor.store.liveDocument;
     const name = (doc.metadata as { name?: unknown } | undefined)?.name;
     const key = this.recordKey();
+    const project = this.cloudProject;
+    const cloud =
+      project === null || !this.options.cloud
+        ? undefined
+        : (mark ?? this.mark ?? { etag: this.options.cloud.etagOf(project), holds: false });
+    const text = this.written?.doc === doc ? this.written.text : saveDocument(doc);
     try {
       const outcome = await this.store.write(
         {
           id,
           name: typeof name === 'string' ? name : '',
-          text: saveDocument(doc),
+          text,
           updatedAt: new Date().toISOString(),
           storage: this.storage,
           edited: this.unsaved(),
+          ...(cloud ? { cloud } : {}),
         },
         this.base,
       );
@@ -360,6 +387,8 @@ export class Autosave {
       }
       this.base = outcome.revision;
       this.recorded = key;
+      this.mark = cloud ?? null;
+      this.written = { doc, text };
       this.options.onWritten?.(id, outcome.revision);
       return true;
     } catch (e) {

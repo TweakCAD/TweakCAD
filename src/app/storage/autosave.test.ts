@@ -51,6 +51,7 @@ function tabOn(store: MemoryWorkingCopy, boot: BootResult, o: { cloud?: CloudPro
     boot.revision,
   );
   const stop = autosave.attach();
+  if (boot.unsent) autosave.changed(true);
   const disk = new FakeDisk();
   const session = new DocumentSession({
     editor,
@@ -187,6 +188,31 @@ describe('two tabs on one browser document', () => {
     expect(nameIn(store.records.get('doc_1'))).toBe('Box + Fillet + Chamfer');
   });
 
+  it("opens the other tab's version from one read of the record, so a write landing after that read is refused, not replaced", async () => {
+    const { store, a, b } = await twoTabs();
+    b.editor.dispatch({ type: 'renameDocument', name: 'Box + Fillet' });
+    await vi.advanceTimersByTimeAsync(20);
+    a.editor.dispatch({ type: 'renameDocument', name: 'Box + Chamfer' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(a.autosave.stopped).toBe(true);
+    // Tab B writes again just after tab A reads the record to open it.
+    const get = store.get.bind(store);
+    vi.spyOn(store, 'get').mockImplementationOnce(async (id) => {
+      const read = await get(id);
+      b.editor.dispatch({ type: 'renameDocument', name: 'Box + Fillet 2' });
+      await b.autosave.flushNow();
+      return read;
+    });
+    expect(await a.session.openOtherVersion()).toEqual({ ok: true });
+    expect(nameOf(a.editor)).toBe('Box + Fillet');
+    expect(store.records.get('doc_1')).toMatchObject({ name: 'Box + Fillet 2', revision: 3 });
+    // Tab A holds revision 2's text at revision 2, so its next write is refused.
+    a.editor.dispatch({ type: 'renameDocument', name: 'Box + Fillet + A' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(a.autosave.getStatus()).toMatchObject({ kind: 'conflict', elsewhere: 'tab' });
+    expect(nameIn(store.records.get('doc_1'))).toBe('Box + Fillet 2');
+  });
+
   it("keeps this tab's version as a separate document, leaving the other tab's record as it was", async () => {
     const { store, a, b } = await twoTabs();
     b.editor.dispatch({ type: 'renameDocument', name: 'Box + Fillet' });
@@ -318,7 +344,8 @@ describe('two tabs on one cloud project', () => {
     const a = await cloudTab(api, store, id);
     a.editor.dispatch({ type: 'renameDocument', name: 'Plate A' });
     await vi.advanceTimersByTimeAsync(20);
-    expect(store.records.get(cloudRecordId(id))?.revision).toBe(1);
+    // Written before the cloud, then again to say the cloud has it.
+    expect(store.records.get(cloudRecordId(id))).toMatchObject({ revision: 2, cloud: { etag: 'e1', holds: true } });
 
     const b = await cloudTab(api, store, id);
     expect(nameOf(b.editor)).toBe('Plate A');
@@ -339,6 +366,101 @@ describe('two tabs on one cloud project', () => {
     await vi.advanceTimersByTimeAsync(20);
     expect(a.autosave.getStatus().kind).toBe('saved');
     expect(loadName(api.projects.get(id)!.text)).toBe('Plate B + A');
+  });
+
+  /** Tabs A and B on a project the cloud holds as "Plate A"; tab B then saves "Plate B offline" with the cloud out of reach, and is closed. */
+  async function offlineTab() {
+    const api = new FakeSite();
+    const store = new MemoryWorkingCopy();
+    const { id } = await new CloudProjects(api).create('Plate');
+    const a = await cloudTab(api, store, id);
+    a.editor.dispatch({ type: 'renameDocument', name: 'Plate A' });
+    await vi.advanceTimersByTimeAsync(20);
+    const b = await cloudTab(api, store, id);
+    api.offline = 1;
+    b.editor.dispatch({ type: 'renameDocument', name: 'Plate B offline' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(b.autosave.getStatus().kind).toBe('offline');
+    expect(store.records.get(cloudRecordId(id))).toMatchObject({
+      name: 'Plate B offline',
+      cloud: { etag: 'e1', holds: false },
+    });
+    b.stop();
+    expect(loadName(api.projects.get(id)!.text)).toBe('Plate A');
+    return { api, store, id, a };
+  }
+
+  it('opens the work a closed tab kept while the cloud was out of reach, which only the record holds, and sends it on', async () => {
+    const { api, store, id, a } = await offlineTab();
+    a.editor.dispatch({ type: 'renameDocument', name: 'Plate A2' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(a.autosave.getStatus()).toMatchObject({ kind: 'conflict', elsewhere: 'tab' });
+
+    expect(await a.session.openOtherVersion()).toEqual({ ok: true });
+    expect(nameOf(a.editor)).toBe('Plate B offline');
+    await vi.advanceTimersByTimeAsync(20);
+    expect(a.autosave.getStatus().kind).not.toBe('conflict');
+    expect(loadName(api.projects.get(id)!.text)).toBe('Plate B offline');
+    expect(store.records.get(cloudRecordId(id))).toMatchObject({ name: 'Plate B offline', cloud: { holds: true } });
+    a.editor.dispatch({ type: 'renameDocument', name: 'Plate B + A' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(loadName(api.projects.get(id)!.text)).toBe('Plate B + A');
+  });
+
+  it('sends that work as a change to the version it builds on, and stops at the cloud when the project moved on since', async () => {
+    const { api, store, id, a } = await offlineTab();
+    const device = new CloudProjects(api);
+    const there = await device.open(id);
+    await device.save(id, { ...there.doc!, metadata: { ...there.doc!.metadata, name: 'Plate elsewhere' } });
+    a.editor.dispatch({ type: 'renameDocument', name: 'Plate A2' });
+    await vi.advanceTimersByTimeAsync(20);
+
+    expect(await a.session.openOtherVersion()).toEqual({ ok: true });
+    expect(nameOf(a.editor)).toBe('Plate B offline');
+    await vi.advanceTimersByTimeAsync(20);
+    expect(a.autosave.getStatus()).toMatchObject({ kind: 'conflict', elsewhere: 'cloud' });
+    expect(loadName(api.projects.get(id)!.text)).toBe('Plate elsewhere');
+    expect(store.records.get(cloudRecordId(id))).toMatchObject({ name: 'Plate B offline', cloud: { holds: false } });
+  });
+
+  it('reopens the project on that work, not on the older version the cloud has, and sends it on', async () => {
+    const { api, store, id, a } = await offlineTab();
+    a.stop();
+    const c = await cloudTab(api, store, id);
+    expect(nameOf(c.editor)).toBe('Plate B offline');
+    await vi.advanceTimersByTimeAsync(20);
+    expect(loadName(api.projects.get(id)!.text)).toBe('Plate B offline');
+    expect(store.records.get(cloudRecordId(id))).toMatchObject({ cloud: { holds: true } });
+  });
+
+  it("reads the record's revision before the project, so a write landing while the project opens is refused, not replaced", async () => {
+    const api = new FakeSite();
+    const store = new MemoryWorkingCopy();
+    const { id } = await new CloudProjects(api).create('Plate');
+    const a = await cloudTab(api, store, id);
+    a.editor.dispatch({ type: 'renameDocument', name: 'Plate A' });
+    await vi.advanceTimersByTimeAsync(20);
+    const b = await cloudTab(api, store, id);
+    b.editor.dispatch({ type: 'renameDocument', name: 'Plate B' });
+    await vi.advanceTimersByTimeAsync(20);
+    a.editor.dispatch({ type: 'renameDocument', name: 'Plate A2' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(a.autosave.stopped).toBe(true);
+    // Tab B saves again once tab A has the project's document, before it takes the record's revision.
+    const open = a.cloud.open.bind(a.cloud);
+    vi.spyOn(a.cloud, 'open').mockImplementationOnce(async (projectId) => {
+      const opened = await open(projectId);
+      b.editor.dispatch({ type: 'renameDocument', name: 'Plate B2' });
+      await b.autosave.flushNow();
+      return opened;
+    });
+    expect(await a.session.openOtherVersion()).toEqual({ ok: true });
+    expect(nameOf(a.editor)).toBe('Plate B');
+    a.editor.dispatch({ type: 'renameDocument', name: 'Plate B + A' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(a.autosave.getStatus()).toMatchObject({ kind: 'conflict', elsewhere: 'tab' });
+    expect(loadName(api.projects.get(id)!.text)).toBe('Plate B2');
+    expect(nameIn(store.records.get(cloudRecordId(id)))).toBe('Plate B2');
   });
 });
 

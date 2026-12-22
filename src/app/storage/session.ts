@@ -16,7 +16,14 @@ import type { OpenedFile, SavedFile } from './disk';
 import { safeFileName } from './disk';
 import type { Autosave } from './autosave';
 import type { CloudProjects, CloudRevision } from './cloud';
-import { cloudRecordId, isCloudRecord, revisionOf, type StorageSnapshot, type WorkingCopyStore } from './workingCopy';
+import {
+  aheadOfCloud,
+  cloudRecordId,
+  isCloudRecord,
+  revisionOf,
+  type StorageSnapshot,
+  type WorkingCopyStore,
+} from './workingCopy';
 
 /**
  * Where Save writes: nowhere yet, a file on disk (its handle, where the
@@ -99,6 +106,8 @@ export interface BootResult {
   session: DocumentStorage;
   /** Whether the document holds changes Save has not written: a restored record that says so, or says nothing. */
   edited?: boolean;
+  /** The document is this browser's copy of a cloud project, holding work the cloud has not got: autosave sends it straight away. */
+  unsent?: boolean;
   /** Something to tell the user about what boot opened. */
   /** `reopen`: the notice offers to open the original file again. */
   notice?: { title?: string; message: string; reopen?: boolean };
@@ -542,7 +551,10 @@ export class DocumentSession {
    * After a conflict, the version the other tab or device wrote replaces
    * this tab's, which then saves again on top of it: a cloud project as the
    * cloud has it now, otherwise the working-copy record as the other tab
-   * left it. A preview ends with it.
+   * left it. Another tab's work on a cloud project that the cloud has not
+   * got is in the record only, so that is what opens, and is then sent to
+   * the cloud as a change to the version it builds on. A preview ends with
+   * it.
    */
   async openOtherVersion(): Promise<FileOutcome> {
     const autosave = this.autosave;
@@ -550,10 +562,14 @@ export class DocumentSession {
     if (this.editor.store.inTransaction) return { ok: false, message: 'An edit is still running. Finish it first.' };
     const localId = autosave.recordId;
     const project = this.cloudProject;
+    // Read once, first: the text and the revision are of one record, and a write landing after this is another tab's.
+    const record = localId === null ? undefined : await autosave.storedRecord();
+    const revision = revisionOf(record);
+    const resume = project !== null && autosave.stopped && aheadOfCloud(record) ? record.cloud.etag : undefined;
     let doc: Doc;
     let storage = this.storage;
     let edited = false;
-    if (project !== null && this.cloud) {
+    if (project !== null && this.cloud && resume === undefined) {
       let opened;
       try {
         opened = await this.cloud.open(project);
@@ -563,22 +579,21 @@ export class DocumentSession {
       if (!opened.doc) return { ok: false, message: 'The project has no document to open.' };
       doc = opened.doc;
     } else {
-      const record = localId === null ? undefined : await autosave.storedRecord();
       if (!record) return { ok: false, message: "The other tab's version is no longer in this browser." };
       const loaded = loadDocument(record.text);
       if (!loaded.ok) return { ok: false, message: `The other tab's version could not be opened. ${loaded.message}` };
       doc = loaded.document;
-      edited = record.edited !== false;
+      edited = resume === undefined && record.edited !== false;
       // The file this tab has open stays attached when the other tab's version is kept for the same file.
       const same =
         record.storage.kind === 'disk' && storage.kind === 'disk' && storage.filename === record.storage.filename;
-      if (!same) storage = sessionOf(record.storage);
+      if (!same && resume === undefined) storage = sessionOf(record.storage);
     }
     if (this.autosave !== autosave || autosave.recordId !== localId) return { ok: 'cancelled' };
-    const revision = localId === null ? null : revisionOf(await autosave.storedRecord());
     this.previewTurn++;
     autosave.reset(localId, snapshotOf(storage), true, project, revision);
-    autosave.skipNextReplace();
+    if (resume === undefined) autosave.skipNextReplace();
+    else if (project !== null) this.cloud?.resume(project, resume);
     this.editor.store.replace(doc);
     this.saved = edited ? null : this.editor.store.liveDocument;
     this.state.setState({ preview: null });

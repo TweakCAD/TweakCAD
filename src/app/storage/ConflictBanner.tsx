@@ -13,8 +13,8 @@ import type { DocumentSession, FileOutcome } from './session';
 interface ConflictBannerProps {
   autosave: Autosave;
   session: DocumentSession;
-  /** Asks before this tab's changes not yet written are dropped; false keeps them. */
-  mayReplace: () => Promise<boolean>;
+  /** Asks before changes of this tab's that the other version lacks are dropped; false keeps them. */
+  mayReplace: (elsewhere: 'tab' | 'cloud') => Promise<boolean>;
 }
 
 export function ConflictBanner({ autosave, session, mayReplace }: ConflictBannerProps) {
@@ -34,9 +34,11 @@ export function ConflictBanner({ autosave, session, mayReplace }: ConflictBanner
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setBusy(false));
   };
+  // The cloud refused this tab's changes, so its version never has them; another tab's lacks only those not yet written.
+  const drops = !tab || autosave.unwritten;
   const openOther = () =>
     run(async () =>
-      !autosave.unwritten || (await mayReplace()) ? session.openOtherVersion() : { ok: 'cancelled' as const },
+      !drops || (await mayReplace(status.elsewhere)) ? session.openOtherVersion() : { ok: 'cancelled' as const },
     );
   return (
     <div style={styles.bar} role="alert" aria-label="Saved elsewhere">
