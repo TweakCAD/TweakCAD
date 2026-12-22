@@ -41,8 +41,13 @@ const same = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Mat
 /**
  * Solves the sketch as `change` leaves it and builds the command that
  * writes it. New constraints the solver finds conflicting or redundant
- * refuse the change; optional ones (from snaps and inference) are left out
- * instead.
+ * refuse the change; optional ones (from snaps and inference, trim and
+ * extend, and the copies of an offset) are left out instead. Where the
+ * solve goes through, they are left out one at a time, the last added
+ * first, and only where the sketch keeps the same freedom without them:
+ * the solver counts equations, and a row it calls redundant may hold
+ * another one that nothing else does (a line's offset holds its direction
+ * and its distance).
  */
 export function planSketchCommit(target: SketchCommitTarget, change: Change): PlannedSketchCommit {
   const { doc, gcs, stored } = target;
@@ -51,35 +56,37 @@ export function planSketchCommit(target: SketchCommitTarget, change: Change): Pl
   const known = new Set(table(stored, 'constraints').map((c) => c.id as string));
   const collapsedBefore = new Set(collapsedCurves(stored, new WorkingValues(doc)));
   // A sketch a value change already folded (a parameter edited elsewhere) stays editable.
+  let folded: boolean | null = null;
   const foldedBefore = () => {
-    const before = solveInputs(gcs, new WorkingValues(doc), stored, externals, { unresolved });
-    return before.ok && before.folded;
+    if (folded === null) {
+      const before = solveInputs(gcs, new WorkingValues(doc), stored, externals, { unresolved });
+      folded = before.ok && before.folded;
+    }
+    return folded;
   };
-  let attempt = change;
-  for (;;) {
+  const attempt = (edit: Change) => {
     let values: WorkingValues;
     try {
       values = new WorkingValues(
         doc,
-        attempt.overrides,
-        [attempt.add?.constraints ?? [], attempt.add?.curves ?? []],
-        updatedDefinitions(attempt),
+        edit.overrides,
+        [edit.add?.constraints ?? [], edit.add?.curves ?? []],
+        updatedDefinitions(edit),
       );
     } catch (e) {
-      if (e instanceof ValuePause) return { ok: false, message: plainMessage(e), code: 'bad-argument' };
+      if (e instanceof ValuePause) return { pause: plainMessage(e) } as const;
       throw e;
     }
-    const next = applyLocally(stored, attempt);
+    const next = applyLocally(stored, edit);
     // New constraints are met keeping the sizes of the curves drawn before where they can be (`solveAt`), turning and
     // moving them rather than shrinking one; curves this edit draws are free to take their constraints.
     const keepSizes = new Set(
-      (attempt.add?.constraints ?? []).length > 0 ? table(stored, 'curves').map((c) => c.id as string) : [],
+      (edit.add?.constraints ?? []).length > 0 ? table(stored, 'curves').map((c) => c.id as string) : [],
     );
     const solved = solveInputs(gcs, values, next, externals, { keepSizes, unresolved });
-    const optional = attempt.optional ?? new Set<string>();
-    const added = (attempt.add?.constraints ?? []).map((c) => c.id as string).filter((id) => !known.has(id));
+    const optional = edit.optional ?? new Set<string>();
+    const added = (edit.add?.constraints ?? []).map((c) => c.id as string).filter((id) => !known.has(id));
     const redundant = solved.ok ? new Set(solved.redundant.map((id) => id.split(':')[0] as string)) : new Set<string>();
-    const optionalRedundant = added.filter((id) => redundant.has(id) && optional.has(id));
     let failure: string | null = null;
     if (!solved.ok) failure = solved.message;
     else if (added.some((id) => redundant.has(id) && !optional.has(id)))
@@ -87,29 +94,49 @@ export function planSketchCommit(target: SketchCommitTarget, change: Change): Pl
     else if (collapsedCurves(solved.inputs, values).some((id) => !collapsedBefore.has(id)))
       failure = 'That would shrink a curve to nothing';
     else if (solved.folded && !foldedBefore()) failure = 'That would fold the outline over itself';
-    if (solved.ok && failure === null) {
-      if (optionalRedundant.length === 0) {
-        const glyphs =
-          table(solved.inputs, 'text').length === 0 ? [] : (target.glyphs?.(solved.inputs, values) ?? null);
-        const command = sketchCommand(
-          target.feature,
-          stored,
-          attempt,
-          solved.inputs,
-          solvedSketchOf(solved.inputs, values, externals, glyphs),
-          sketchBefore(target, attempt),
-        );
-        return { ok: true, command, before: attempt.before ?? [], dof: solved.dof };
+    const optionalAdded = added.filter((id) => optional.has(id));
+    const optionalRedundant = optionalAdded.some((id) => redundant.has(id));
+    return failure === null && solved.ok
+      ? ({ ok: true, edit, values, solved, optionalAdded, optionalRedundant } as const)
+      : ({ ok: false, edit, failure, optionalAdded } as const);
+  };
+  let tried = attempt(change);
+  /** Optional rows found to hold something no other row does. */
+  const needed = new Set<string>();
+  for (;;) {
+    if ('pause' in tried) return { ok: false, message: tried.pause, code: 'bad-argument' };
+    if (!tried.ok) {
+      if (tried.optionalAdded.length === 0)
+        return { ok: false, message: tried.failure ?? 'The sketch does not solve with that', code: 'not-allowed' };
+      tried = attempt({ ...withoutConstraints(tried.edit, new Set(tried.optionalAdded)), optional: new Set() });
+      continue;
+    }
+    const { edit, values, solved } = tried;
+    let fewer: typeof tried | null = null;
+    if (tried.optionalRedundant)
+      for (const id of [...tried.optionalAdded].reverse()) {
+        if (needed.has(id)) continue;
+        const without = attempt(withoutConstraints(edit, new Set([id])));
+        if (!('pause' in without) && without.ok && without.solved.dof === solved.dof) {
+          fewer = without;
+          break;
+        }
+        needed.add(id);
       }
-      attempt = withoutConstraints(attempt, new Set(optionalRedundant));
+    if (fewer) {
+      tried = fewer;
       continue;
     }
-    const leftOut = added.filter((id) => optional.has(id));
-    if (leftOut.length > 0) {
-      attempt = { ...withoutConstraints(attempt, new Set(leftOut)), optional: new Set() };
-      continue;
-    }
-    return { ok: false, message: failure ?? 'The sketch does not solve with that', code: 'not-allowed' };
+    const glyphs = table(solved.inputs, 'text').length === 0 ? [] : (target.glyphs?.(solved.inputs, values) ?? null);
+    const command = sketchCommand(
+      target.feature,
+      stored,
+      edit,
+      solved.inputs,
+      solvedSketchOf(solved.inputs, values, externals, glyphs),
+      sketchBefore(target, edit),
+    );
+    return { ok: true, command, before: edit.before ?? [], dof: solved.dof };
   }
 }
 

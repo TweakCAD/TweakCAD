@@ -580,6 +580,74 @@ describe('offset', () => {
     expect(width(4) - width(0)).toBeCloseTo(8, 6);
     expect(width(0) - width(8)).toBeCloseTo(8, 6);
   });
+
+  describe('a heart: two lobe arcs meeting at a dip, lines down to a cusp, fully defined', () => {
+    let made = 0;
+    const m = new RowMaker((kind) => {
+      const bytes = new Uint8Array(16);
+      bytes[0] = 0xde;
+      new DataView(bytes.buffer).setUint32(12, ++made);
+      return `${kind}_${base32Encode(bytes)}`;
+    });
+    const P = (row: Json) => pointOperand(row.id as string);
+    const C = (row: Json) => curveOperand(row.id as string);
+
+    /** Lobes of radius 8 about (±7, 0), meeting at the dip (0, 3.873) on the y axis; the cusp at (0, -14). */
+    function heart() {
+      const [cusp, left, right, dip] = [m.point(0, -14), m.point(-7, 0), m.point(7, 0), m.point(0, Math.sqrt(15))];
+      const [t1, t2] = [
+        m.point(-11.321656707233696, -6.73225692504542),
+        m.point(11.321656707233696, -6.73225692504542),
+      ];
+      const line1 = m.line(cusp.id as string, t1.id as string);
+      // Counter-clockwise from the dip over the left lobe, and from the right lobe's foot over to the dip.
+      const lobe1 = m.arc(left.id as string, dip.id as string, t1.id as string);
+      const lobe2 = m.arc(right.id as string, t2.id as string, dip.id as string);
+      const line2 = m.line(t2.id as string, cusp.id as string);
+      const tangent = (a: Json, b: Json) => {
+        const row = m.geometric('tangent', { a: C(a), b: C(b) });
+        row.internal = m.flag(false);
+        return row;
+      };
+      const rows = {
+        points: [cusp, left, right, dip, t1, t2],
+        curves: [line1, lobe1, lobe2, line2],
+        constraints: [
+          ...[cusp, left, right].map((p) => m.geometric('fixed', { point: P(p) })),
+          ...[lobe1, lobe2].map((a) => m.dimension('radius', { curve: C(a) }, m.value('8 mm'), 8)),
+          tangent(line1, lobe1),
+          tangent(lobe2, line2),
+        ],
+      };
+      const t = openTestSession(gcs);
+      expect(t.session.insert({ label: 'Draw', add: rows }).ok).toBe(true);
+      expect(t.session.getState().dof).toBe(0);
+      return { t };
+    }
+
+    const radius = (inputs: Json, arc: Json) => {
+      const [c, s] = [xy(inputs, arc.center), xy(inputs, arc.start)];
+      return Math.hypot(s[0] - c[0], s[1] - c[1]);
+    };
+
+    it('offsets outward and stays fully defined: every copy follows the distance', () => {
+      const { t } = heart();
+      t.session.setSettings({ offset: 2.5 });
+      const inputs = use(t, 'offset', [[-5.88, -10.71]], ok(t));
+      const curves = rowsOf(inputs, 'curves');
+      expect(curves).toHaveLength(8);
+      const copies = curves.filter((c) => c.kind === 'arc').slice(2);
+      for (const arc of copies) expect(radius(inputs, arc)).toBeCloseTo(10.5, 6);
+      expect(t.session.getState().dof).toBe(0);
+      const label = t.session.labels().find((l) => l.text === '2.5 mm');
+      const result = t.session.setDimension(label?.id as string, '3');
+      expect(result.ok, result.ok ? '' : result.error.message).toBe(true);
+      const after = t.inputs();
+      for (const arc of copies)
+        expect(radius(after, rowsOf(after, 'curves').find((c) => c.id === arc.id) as Json)).toBeCloseTo(11, 6);
+      expect(t.session.getState().dof).toBe(0);
+    });
+  });
 });
 
 describe('mirror', () => {
