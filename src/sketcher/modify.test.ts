@@ -622,13 +622,48 @@ describe('offset', () => {
       const t = openTestSession(gcs);
       expect(t.session.insert({ label: 'Draw', add: rows }).ok).toBe(true);
       expect(t.session.getState().dof).toBe(0);
-      return { t };
+      return { t, dip: dip.id as string };
     }
 
     const radius = (inputs: Json, arc: Json) => {
       const [c, s] = [xy(inputs, arc.center), xy(inputs, arc.start)];
       return Math.hypot(s[0] - c[0], s[1] - c[1]);
     };
+
+    it('offsets inward past where the shrunk lobes part, joining them round the dip with an arc of the distance', () => {
+      const { t, dip } = heart();
+      const corner = xy(t.inputs(), dip);
+      t.session.setSettings({ offset: 2.5 });
+      // Just inside the left line.
+      const inputs = use(t, 'offset', [[-5.44, -10.03]], ok(t));
+      const curves = rowsOf(inputs, 'curves');
+      expect(curves).toHaveLength(9);
+      const [lobe1, lobe2, join] = curves.filter((c) => c.kind === 'arc').slice(2) as [Json, Json, Json];
+      expect([radius(inputs, lobe1), radius(inputs, lobe2)]).toEqual([expect.closeTo(5.5, 6), expect.closeTo(5.5, 6)]);
+      expect(near2(xy(inputs, join.center), corner)).toBe(true);
+      expect(radius(inputs, join)).toBeCloseTo(2.5, 6);
+      // Counter-clockwise below the dip, inside the heart: from the left copy's end to the right one's start.
+      const [s, e] = [xy(inputs, join.start), xy(inputs, join.end)];
+      const below = corner[1] - (2.5 * corner[1]) / 8;
+      expect(s).toEqual([expect.closeTo(-2.1875, 6), expect.closeTo(below, 6)]);
+      expect(e).toEqual([expect.closeTo(2.1875, 6), expect.closeTo(below, 6)]);
+      expect(lobe1.start).toBe(join.start);
+      expect(lobe2.end).toBe(join.end);
+      expect(t.session.getState().dof).toBe(0);
+      // The copies and the join follow the distance.
+      const label = t.session.labels().find((l) => l.text === '2.5 mm');
+      const result = t.session.setDimension(label?.id as string, '3');
+      expect(result.ok, result.ok ? '' : result.error.message).toBe(true);
+      const after = t.inputs();
+      const now = (row: Json) => rowsOf(after, 'curves').find((c) => c.id === row.id) as Json;
+      expect([radius(after, now(lobe1)), radius(after, now(lobe2))]).toEqual([
+        expect.closeTo(5, 6),
+        expect.closeTo(5, 6),
+      ]);
+      expect(radius(after, now(join))).toBeCloseTo(3, 6);
+      expect(near2(xy(after, join.center), corner)).toBe(true);
+      expect(t.session.getState().dof).toBe(0);
+    });
 
     it('offsets outward and stays fully defined: every copy follows the distance', () => {
       const { t } = heart();
